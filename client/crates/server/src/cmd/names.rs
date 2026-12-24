@@ -6,14 +6,85 @@ use serde_json::{Map, Value, json};
 use super::args::{int_text, onoff, strip};
 use super::options::AUTOSWITCH_MODES;
 
-/// 은퇴한 REC 명령에 답하는 안내의 열쇠.
-pub const RETIRED_KEY: &str = "ccmsg.retired_rec";
-pub const RETIRED_EN: &str = "Output capture (REC) and replay have been retired. \
-                              Pane output is no longer recorded to files.";
+/// 은퇴한 기능이 답하는 안내 하나 — i18n 열쇠와 두 언어의 글. 정본 `claude/cmdmap.py` 의 은퇴 표.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Retired {
+    pub key: &'static str,
+    pub ko: &'static str,
+    pub en: &'static str,
+}
+
+/// 출력 캡처(REC)·replay(pytmux-930).
+pub const RETIRED_REC: Retired = Retired {
+    key: "ccmsg.retired_rec",
+    ko: base::cmdline::RETIRED_REC_NOTICE,
+    en: "Output capture (REC) and replay have been retired. \
+         Pane output is no longer recorded to files.",
+};
+
+/// Mdir III 풍 파일 관리자 `mdir`(pytmux-1057).
+pub const RETIRED_MDIR: Retired = Retired {
+    key: "ccmsg.retired_mdir",
+    ko: base::cmdline::RETIRED_MDIR_NOTICE,
+    en: "The file manager (mdir) has been retired. Open the directory tree with ncd.",
+};
+
+/// 디렉토리별 이름 동기화 `namesync`(pytmux-1056).
+pub const RETIRED_NAMESYNC: Retired = Retired {
+    key: "ccmsg.retired_namesync",
+    ko: base::cmdline::RETIRED_NAMESYNC_NOTICE,
+    en: "Per-directory name sync (namesync) has been retired. Tab, pane and Claude session names \
+         are no longer changed automatically (your saved rules were not deleted).",
+};
+
+/// 은퇴한 파일 관리자의 화면 id(판 · 압축 보기 · 덮어쓰기 물음). 정본 `cmdmap.RETIRED_MDIR_SCREENS`.
+pub const RETIRED_MDIR_SCREENS: [&str; 3] = ["mdir", "mdir-arc", "mdir-ow"];
+
+/// 은퇴한 파일 관리자의 요청 action(옛 정본 클라가 보낸다). 정본 `cmdmap.RETIRED_MDIR_REQUESTS`.
+pub const RETIRED_MDIR_REQUESTS: [&str; 4] =
+    ["request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc"];
+
+/// 은퇴한 규칙 편집기의 화면 id(규칙 표 · 규칙 하나의 폼/물음). 정본 `cmdmap.RETIRED_NAMESYNC_SCREENS`.
+pub const RETIRED_NAMESYNC_SCREENS: [&str; 2] = ["namesync", "namesync-form"];
+
+/// 은퇴한 이름 동기화의 요청 action(옛 클라의 편집기 · 설정 판 토글). 정본
+/// `cmdmap.RETIRED_NAMESYNC_REQUESTS`. 실려 온 규칙·값은 읽지 않는다.
+pub const RETIRED_NAMESYNC_REQUESTS: [&str; 3] = ["namesync_get", "namesync_set", "set_namesync_auto"];
+
+/// 은퇴한 명령 이름이면 그 이름이 답할 안내. 정본 `cmdmap.retired`.
+pub fn retired(name: &str) -> Option<&'static Retired> {
+    let name = strip(name).to_lowercase();
+    if base::cmdline::RETIRED_REC_COMMANDS.contains(&name.as_str()) {
+        Some(&RETIRED_REC)
+    } else if base::cmdline::RETIRED_MDIR_COMMANDS.contains(&name.as_str()) {
+        Some(&RETIRED_MDIR)
+    } else if base::cmdline::RETIRED_NAMESYNC_COMMANDS.contains(&name.as_str()) {
+        Some(&RETIRED_NAMESYNC)
+    } else {
+        None
+    }
+}
 
 pub fn is_retired(name: &str) -> bool {
-    let name = strip(name).to_lowercase();
-    base::cmdline::RETIRED_REC_COMMANDS.contains(&name.as_str())
+    retired(name).is_some()
+}
+
+/// 은퇴한 기능의 화면 id 면 그 안내. 정본 `cmdmap.retired_screen` — 와이어 값이라 글자 그대로 본다.
+pub fn retired_screen(id: &str) -> Option<&'static Retired> {
+    if RETIRED_MDIR_SCREENS.contains(&id) {
+        Some(&RETIRED_MDIR)
+    } else {
+        RETIRED_NAMESYNC_SCREENS.contains(&id).then_some(&RETIRED_NAMESYNC)
+    }
+}
+
+/// 은퇴한 기능의 요청 action 이면 그 안내. 정본 `cmdmap.retired_request`.
+pub fn retired_request(action: &str) -> Option<&'static Retired> {
+    if RETIRED_MDIR_REQUESTS.contains(&action) {
+        Some(&RETIRED_MDIR)
+    } else {
+        RETIRED_NAMESYNC_REQUESTS.contains(&action).then_some(&RETIRED_NAMESYNC)
+    }
 }
 
 /// `claude-auto-redraw` 의 세 갈래. None 이면 다음 값으로 돈다.

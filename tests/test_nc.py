@@ -380,9 +380,10 @@ async def test_cd_command_windows_neutralizes_powershell_injection():
     종전 테스트(neutralizes_quote_break)는 코드와 **같은 cmd.exe 가정**(`&` 는 큰따옴표
     안 리터럴)을 인코딩해 이 클래스를 못 봤다 — 초록불 위장. 이 테스트가 그 갭을 닫는다."""
     from pytmuxlib.ncd import _cd_command as ncd_cd
-    from pytmuxlib.mdir import _cd_command as mdir_cd
     DANGEROUS = '"$`%!&|<>^()'
-    for cd in (ncd_cd, mdir_cd):
+    # (같은 규율의 둘째 사본이던 파일 관리자 mdir 의 `_cd_command` 는 pytmux-1057 에서 그 기능과
+    #  함께 사라졌다 — 패널에 `cd` 를 치는 자리는 이제 ncd 하나다.)
+    for cd in (ncd_cd,):
         for attack in (r"C:\a$(calc.exe)b", "C:\\x`nfoo", 'C:\\a" & calc & "b',
                        "C:\\%USERPROFILE%", "C:\\a|calc", "C:\\a&calc",
                        "C:\\a^calc.exe", "C:\\a<nul", "C:\\a>out"):
@@ -393,8 +394,6 @@ async def test_cd_command_windows_neutralizes_powershell_injection():
         for ok in (r"C:\Users\woojin\Documents", r"D:\work\proj-1",
                    "C:\\Program Files"):
             assert cd(ok, nt=True) == f'cd /d "{ok}"\n', ok
-    # 두 사본은 동일 규율(플러그인끼리 import 안 함 — 표류 방지 회귀).
-    assert ncd_cd(r"C:\a$(x)b", nt=True) == mdir_cd(r"C:\a$(x)b", nt=True)
 
 
 async def test_ncd_cd_quotes_spaces():

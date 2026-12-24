@@ -54,48 +54,16 @@ _STATE_SEL = "claude_turns_sel"
 #: 태그에 이름이 없어 후속이다(pytmux-705 코멘트).
 _MARK = {"prompt": "", "command": "⌘ ", "notice": "↺ "}
 
-i18n.register({
-    "ko": {
-        "turns.title": "Claude 턴",
-        "turns.hint": "↑↓ 이동 · Enter 상세 · c 턴 복사 · p 프롬프트 · r 답 · Esc 닫기",
-        "turns.nothing": "복사할 글이 없다(빈 {what})",
-        "turns.conf_sure": "이 패널의 세션",
-        "turns.conf_guess": "세션 추정(입력 이력 없음)",
-        "turns.conf_unsure": "⚠ 다른 패널의 세션일 수 있음",
-        "turns.what_prompt": "프롬프트",
-        "turns.what_answer": "답",
-        "turns.detail_hint": "↑↓ 스크롤 · Esc 목록으로",
-        "turns.detail_title": "턴 #{n}",
-        "turns.answer": "──── 답 ────",
-        "turns.tools": "──── 도구 {n} ────",
-        "turns.interrupted": "(중단됨)",
-        "turns.empty": "이 세션에는 아직 턴이 없다",
-        "turns.no_pane": "Claude 패널이 아니다 — Claude 가 도는 패널에서 연다",
-        "turns.no_file": "이 패널의 Claude 세션 기록을 못 찾았다",
-        "turns.meta": "답 {chars}자 · 도구 {tools}",
-        "cmd.turns": "Claude 턴 목록 판 — 세션 기록에서 지난 턴을 보고 고른다(별칭 claude-turns)",
-    },
-    "en": {
-        "turns.title": "Claude turns",
-        "turns.hint": "↑↓ move · Enter detail · c copy turn · p prompt · r answer · Esc close",
-        "turns.nothing": "Nothing to copy (empty {what})",
-        "turns.conf_sure": "this pane's session",
-        "turns.conf_guess": "session guessed (no input history)",
-        "turns.conf_unsure": "⚠ may be another pane's session",
-        "turns.what_prompt": "prompt",
-        "turns.what_answer": "answer",
-        "turns.detail_hint": "↑↓ scroll · Esc back to list",
-        "turns.detail_title": "Turn #{n}",
-        "turns.answer": "──── answer ────",
-        "turns.tools": "──── tools {n} ────",
-        "turns.interrupted": "(interrupted)",
-        "turns.empty": "No turns in this session yet",
-        "turns.no_pane": "Not a Claude pane — open this from a pane running Claude",
-        "turns.no_file": "Couldn't find this pane's Claude session transcript",
-        "turns.meta": "answer {chars} chars · tools {tools}",
-        "cmd.turns": "Claude turn list — browse past turns from the session transcript (alias claude-turns)",
-    },
-})
+# ★ 자리(`{n}` 등)가 있는 글은 **`i18n.phrase` 로 재료째** 싣는다(pytmux-1046). 완성된 글만 보내면
+#   서버 로케일(ko)로 굳어 영어 클라에 한국어가 뜬다 — 원문이 키가 못 돼 클라가 못 옮긴다.
+#   번역할 조각을 **인자로 넘기지 않는다**(`phrase` 머리말): 그래서 판 위 한 줄은 확신도마다
+#   글 하나(`head_*`)이고, 빈 복사 알림은 갈래마다 자리 없는 글 하나다(`nothing_*`).
+#
+# ⛔ 이 판의 글(`turns.*`)은 **여기서 등록하지 않는다** — `pytmuxlib/claude/__init__.py` 에 있다.
+#   이 모듈은 서버가 판을 열 때에야 import 되므로(`plugin_screen`), 등록이 여기 있으면 **클라
+#   프로세스의 카탈로그에 그 글이 없다**. 클라는 서버가 지은 글을 제 카탈로그로 옮기므로
+#   (알림 = 키 · 스펙 판 = 원문/재료 — `i18n.say`) 없는 글은 영어 클라에 한국어로 남는다.
+#   같은 함정을 `cmd.turns`(2026-12-07) · `turns.nothing_*`(pytmux-1046) 가 한 번씩 밟았다.
 
 
 def pane_arg(args):
@@ -303,22 +271,47 @@ def _hhmm(at):
 
 
 def _label(turn):
+    """줄의 글과 그 재료 `(글, 재료 | None)`.
+
+    글은 프롬프트 첫 줄이라 **자료**다(클라가 번역하지 않는다 — `PluginRow::say_label`). 끊긴
+    턴에만 «(중단됨)» 이라는 **말**이 붙으므로 그때만 재료를 싣는다."""
     first = _turns._one_line(turn.prompt) or "…"
-    mark = _MARK.get(turn.kind, "")
-    tail = f"  {i18n.t('turns.interrupted')}" if turn.interrupted else ""
-    return f"{mark}{first}{tail}"
+    label = f"{_MARK.get(turn.kind, '')}{first}"
+    if turn.interrupted:
+        return i18n.phrase("turns.label_cut", label=label)
+    return label, None
+
+
+def _head(path, conf):
+    """판 위 한 줄(세션 파일 · 짝 확신도)과 그 재료. 갈래마다 키를 **글자로** 적는다 —
+    서버 글 생성기(`gen_server_strings.py`)가 `phrase("…")` 꼴만 읽어 재료 표에 싣는다."""
+    name = os.path.basename(path)
+    if conf == "sure":
+        return i18n.phrase("turns.head_sure", file=name)
+    if conf == "guess":
+        return i18n.phrase("turns.head_guess", file=name)
+    return i18n.phrase("turns.head_unsure", file=name)
 
 
 def _list_spec(pane_id, selected, path, found, conf, why):
-    head = f"{os.path.basename(path)} · {i18n.t('turns.conf_' + conf)}" if path else ""
+    carried = {}
+    head = ""
+    if path:
+        head, carried["head"] = _head(path, conf)
     rows = []
     for i, t in enumerate(found or ()):
+        label, label_spec = _label(t)
+        meta, meta_spec = i18n.phrase("turns.meta", chars=len(t.answer), tools=len(t.tools))
+        # 칸의 재료는 `col<차례>` 로 싣는다(`PluginRow::say_cols` · pytmux-618) — 셋째 칸이 말이다.
+        row_carried = {"col2": meta_spec}
+        if label_spec:
+            row_carried["label"] = label_spec
         rows.append({
             "key": f"{pane_id}:{i}",
-            "label": _label(t),
+            "label": label,
             "more": [],
-            "cols": [str(i + 1), _hhmm(t.at),
-                     i18n.t("turns.meta", chars=len(t.answer), tools=len(t.tools))],
+            "cols": [str(i + 1), _hhmm(t.at), meta],
+            "i18n": row_carried,
         })
     sel = len(rows) - 1 if selected is None else int(selected)
     note = "" if rows else i18n.t(why or "turns.empty")
@@ -329,25 +322,46 @@ def _list_spec(pane_id, selected, path, found, conf, why):
         "rows": rows, "text": "", "note": note,
         "selected": max(0, min(sel, len(rows) - 1)),
         "keys": {"enter": "detail", "c": "copy", "p": "copy-prompt", "r": "copy-answer"},
-        "i18n": {},
+        "i18n": carried,
     }
 
 
-def detail_text(turn) -> str:
-    """상세 글 판의 본문 — 프롬프트 전문 · 답 전문 · 도구 목록."""
-    parts = [turn.prompt]
+def _detail_body(turn):
+    """상세 글 판의 본문과 **줄 재료** `(본문, {"line<줄 번호>": 재료})`.
+
+    본문은 프롬프트 · 답 · 도구 목록이라 거의 다 **자료**다. 그 사이의 구분줄(«──── 답 ────» ·
+    «──── 도구 N ────»)과 «(중단됨)» 만 **말**이라, 그 줄만 줄 번호(0 부터 · `\\n` 으로 센다)로
+    재료를 싣는다 — 줄의 칸을 `col<차례>` 로 싣는 것과 같은 모양이다(`PluginScreen::say_text`).
+    본문 통째의 재료(`i18n.text`)로는 못 싣는다: 자료(답 전문)까지 인자가 돼 글이 두 번 실리고,
+    클라의 자리 채우기가 자료 안의 `{…}` 를 건드린다."""
+    parts, carried = [], {}
+
+    def say(pair):
+        text, spec = pair
+        carried["line%d" % sum(p.count("\n") + 1 for p in parts)] = spec
+        parts.append(text)
+
+    parts.append(turn.prompt)
     if turn.interrupted:
-        parts.append(i18n.t("turns.interrupted"))
+        say(i18n.phrase("turns.interrupted"))
     if turn.answer:
-        parts += ["", i18n.t("turns.answer"), turn.answer]
+        parts.append("")
+        say(i18n.phrase("turns.answer"))
+        parts.append(turn.answer)
     if turn.tools:
-        parts += ["", i18n.t("turns.tools", n=len(turn.tools))]
+        parts.append("")
+        say(i18n.phrase("turns.tools", n=len(turn.tools)))
         for tool in turn.tools:
             line = f"[{tool.state}] {tool.name}"
             if tool.summary:
                 line += f"  {tool.summary}"
             parts.append(line)
-    return "\n".join(parts)
+    return "\n".join(parts), carried
+
+
+def detail_text(turn) -> str:
+    """상세 글 판의 본문 — 프롬프트 전문 · 답 전문 · 도구 목록."""
+    return _detail_body(turn)[0]
 
 
 def _split_key(key):
@@ -360,14 +374,17 @@ def _split_key(key):
 
 def _detail_spec(found, why, index):
     turn = found[index] if found and 0 <= index < len(found) else None
+    title, title_spec = i18n.phrase("turns.detail_title", n=index + 1)
+    text, carried = _detail_body(turn) if turn is not None else ("", {})
+    carried["title"] = title_spec
     return {
         "t": "plugin_screen", "id": DETAIL_ID, "kind": "text",
-        "title": i18n.t("turns.detail_title", n=index + 1),
+        "title": title,
         "hint": i18n.t("turns.detail_hint"),
         "scroll_hint": "", "head": "", "tabs": [], "rows": [],
-        "text": detail_text(turn) if turn is not None else "",
+        "text": text,
         "note": "" if turn is not None else i18n.t(why or "turns.empty"),
-        "selected": 0, "keys": {}, "i18n": {},
+        "selected": 0, "keys": {}, "i18n": carried,
     }
 
 
@@ -398,9 +415,14 @@ def _copy_reply(found, pane_id, index, do):
     what = _COPY[do]
     text = copy_text(found[index], what)[:MAX_CLIP]
     if not text.strip():
-        label = i18n.t("turns.what_answer" if what == "answer" else "turns.what_prompt")
-        return {"t": "notice", "sev": "warn", "key": "turns.nothing", "kw": {"what": label},
-                "text": i18n.t("turns.nothing", what=label)}
+        # 갈래마다 **자리 없는 글 하나**다(pytmux-1046). 종전에는 «빈 {what}» 의 `what` 에 이
+        # 프로세스 로케일로 지은 낱말을 넣어 보내, 클라가 제 말로 다시 지어도 그 낱말만 서버
+        # 말로 남았다. 자리가 없으면 원문이 곧 키라 재료 없이도 클라가 옮긴다(로케일 ⓐ).
+        if what == "answer":
+            key, said = "turns.nothing_answer", i18n.t("turns.nothing_answer")
+        else:
+            key, said = "turns.nothing_prompt", i18n.t("turns.nothing_prompt")
+        return {"t": "notice", "sev": "warn", "key": key, "kw": {}, "text": said}
     return [{"t": "clipboard", "pane": int(pane_id or 0), "src": "user",
              "data": base64.b64encode(text.encode("utf-8")).decode("ascii")}]
 

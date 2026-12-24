@@ -1,5 +1,11 @@
 #!/bin/sh
-# 배포용 GUI 이진을 굽는다 — `build/` 에 넣을 것을 만드는 **유일한 길**.
+# 배포용 이진을 굽는다 — `build/` 에 넣을 것을 만드는 **유일한 길**.
+#
+# ★ 굽는 것은 둘이다(pytmux-1044): GUI `pytmux-gui` 와 Rust 서버 `pytmux-server`.
+#   `PYTMUX_RELEASE` 로 고른다 — `all`(기본 · 둘 다) · `gui` · `server`.
+#   서버는 **맨 이진** `build/pytmux-server-<플랫폼>` 으로 놓는다. 맥에서도 `.app` 번들에 넣지
+#   않는다 — 번들 안 파일은 서명이 봉인해서, 서버만 다시 구워도 번들을 다시 서명해야 하고 그러면
+#   GUI 이진(25MB)의 서명 바이트까지 바뀐다(까닭 전문 = `build/README.md` §Rust 서버).
 #
 # 손으로 `cargo build --release -p gui` 를 돌리면 안 되는 이유가 하나 있다. rustc 는
 # 패닉 위치·`file!()` 을 위해 **컴파일 시점의 절대경로를 이진에 박는다.** 그 경로에는
@@ -25,6 +31,17 @@ set -eu
 cd "$(dirname "$0")/.."          # client/
 CLIENT="$(pwd)"
 REPO="$(cd .. && pwd)"
+
+# 무엇을 굽나(머리말). 모르는 값은 **멈춘다** — 오타 하나로 「구웠다」고 믿는 것이 가장 나쁘다.
+case "${PYTMUX_RELEASE:-all}" in
+all)    BAKE_GUI=1; BAKE_SERVER=1 ;;
+gui)    BAKE_GUI=1; BAKE_SERVER=0 ;;
+server) BAKE_GUI=0; BAKE_SERVER=1 ;;
+*)
+    echo "build_release: PYTMUX_RELEASE 는 all · gui · server 중 하나다 (받은 값: $PYTMUX_RELEASE)" >&2
+    exit 2
+    ;;
+esac
 
 # 파이썬을 «어떻게 고르나» 는 저장소에 한 자리다(`scripts/pick_python.sh` 머리말 ·
 # pytmux-383). 굽는 자리라 조용한 실패가 특히 나쁘다 — 고지를 안 재고 이진이 나간다.
@@ -66,6 +83,8 @@ Linux/aarch64)  OUT=pytmux-gui-linux-arm64 ;;
     exit 2
     ;;
 esac
+# 서버 이진의 이름은 GUI 것에서 «무엇» 만 바꾼다 — 플랫폼 표를 두 벌 두지 않는다.
+OUT_SERVER="pytmux-server-${OUT#pytmux-gui-}"
 
 # cargo 홈은 환경변수가 있으면 그것이 정본이다(CI·격리 빌드가 옮겨 쓴다).
 CARGO_ROOT="${CARGO_HOME:-$HOME/.cargo}"
@@ -78,7 +97,10 @@ RUSTUP_ROOT="${RUSTUP_HOME:-$HOME/.rustup}"
 RUSTFLAGS="--remap-path-prefix=$REPO=/pytmux --remap-path-prefix=$CARGO_ROOT=/cargo --remap-path-prefix=$RUSTUP_ROOT=/rustup $EXTRA"
 export RUSTFLAGS
 
-echo "build_release: $OUT"
+NAMES=""
+[ "$BAKE_GUI" = 1 ] && NAMES="$OUT"
+[ "$BAKE_SERVER" = 1 ] && NAMES="${NAMES:+$NAMES · }$OUT_SERVER"
+echo "build_release: $NAMES"
 echo "  워크스페이스 $REPO -> /pytmux"
 echo "  cargo 홈     $CARGO_ROOT -> /cargo"
 
@@ -88,9 +110,11 @@ echo "  cargo 홈     $CARGO_ROOT -> /cargo"
 # 굽는다. ⛔ 못 구우면 **멈춘다**(ps1 과 같다). 다른 플랫폼은 덩어리 판이 없어 런타임 없이 굽는다 —
 # 그때 `PYTMUX_GUI_RUNTIME` 이 세워져 있으면 그대로 물려준다(시험용).
 RUNTIME_TARGET=""
-case "$OUT" in
-pytmux-gui-macos-arm64) RUNTIME_TARGET=macos-arm64; RUNTIME_INTERP="python/bin/python3" ;;
-esac
+if [ "$BAKE_GUI" = 1 ]; then
+    case "$OUT" in
+    pytmux-gui-macos-arm64) RUNTIME_TARGET=macos-arm64; RUNTIME_INTERP="python/bin/python3" ;;
+    esac
+fi
 if [ -n "$RUNTIME_TARGET" ]; then
     PY=$(pick_python) || {
         echo "build_release: 쓸 만한 파이썬 3 을 못 찾았다 — 내장 서버 런타임을 못 굽는다" >&2
@@ -109,10 +133,20 @@ fi
 
 # 남은 인자는 cargo 로 넘긴다 — CI 는 `--locked` 를 붙여 Cargo.lock 이 조용히 움직이는
 # 것을 막는다(사람이 손으로 구울 때는 대개 안 붙인다).
-cargo build --release -p gui "$@"
+PACKAGES=""
+[ "$BAKE_GUI" = 1 ] && PACKAGES="-p gui"
+[ "$BAKE_SERVER" = 1 ] && PACKAGES="$PACKAGES -p server"
+# shellcheck disable=SC2086  # 낱말로 쪼개져야 한다(-p gui -p server)
+cargo build --release $PACKAGES "$@"
 
 BIN="target/release/pytmux-gui"
-[ -f "$BIN" ] || { echo "build_release: $BIN 이 안 나왔다" >&2; exit 1; }
+BIN_SERVER="target/release/pytmux-server"
+BAKED=""
+[ "$BAKE_GUI" = 1 ] && BAKED="$BIN"
+[ "$BAKE_SERVER" = 1 ] && BAKED="$BAKED $BIN_SERVER"
+for b in $BAKED; do
+    [ -f "$b" ] || { echo "build_release: $b 이 안 나왔다" >&2; exit 1; }
+done
 
 # 굽자마자 **같은 자**로 잰다 — 미러 문턱(`scripts/check_mirror.py` ⑤)이 쓰는 규칙
 # 그대로다. 자가 한 벌이라 여기서 통과한 것이 저기서 떨어지는 일이 없다.
@@ -133,11 +167,13 @@ if [ -n "$RUNTIME_TARGET" ]; then
         exit 1
     fi
 fi
-if ! "$PY" "$REPO/scripts/check_mirror.py" --scan "$CLIENT/$BIN"; then
-    echo "build_release: 갓 구운 이진에 이 상자의 경로가 남았다 — build/ 에 넣지 않는다." >&2
-    echo "  remap 이 안 먹었다는 뜻이다(cargo 홈이 다른 데 있나? CARGO_HOME 확인)." >&2
-    exit 1
-fi
+for b in $BAKED; do
+    if ! "$PY" "$REPO/scripts/check_mirror.py" --scan "$CLIENT/$b"; then
+        echo "build_release: 갓 구운 이진($b)에 이 상자의 경로가 남았다 — build/ 에 넣지 않는다." >&2
+        echo "  remap 이 안 먹었다는 뜻이다(cargo 홈이 다른 데 있나? CARGO_HOME 확인)." >&2
+        exit 1
+    fi
+done
 
 # 방금 링크된 서드파티 크레이트가 **전부** 저작권 고지 안에 있나(pytmux-193).
 #
@@ -152,6 +188,9 @@ if ! "$PY" scripts/third_party_notices.py --covers; then
     exit 1
 fi
 
+SHIP=""
+SHIP_BIN=""
+if [ "$BAKE_GUI" = 1 ]; then
 case "$OUT" in
 pytmux-gui-macos-*)
     # ★ 맥 선빌드는 맨 이진이 아니라 **`.app` 번들**이다(pytmux-849 · 사용자 지시 2026-12-09).
@@ -177,6 +216,14 @@ pytmux-gui-macos-*)
     SHIP_BIN="$SHIP"
     ;;
 esac
+fi
+
+# Rust 서버(pytmux-1044) — 어느 OS 에서나 맨 이진이다(머리말). 런처는 이 이름으로 찾는다
+# (`pytmuxlib/proc.py` `server_bin_candidates`).
+if [ "$BAKE_SERVER" = 1 ]; then
+    cp "$BIN_SERVER" "build/$OUT_SERVER"
+    chmod +x "build/$OUT_SERVER"         # `cp` 는 있던 대상의 모드를 유지한다(위 ⚠ 와 같다)
+fi
 
 # 고지를 이진 옆에 둔다. 정본은 `client/THIRD-PARTY-NOTICES.md` 한 벌이고 이것은 그
 # 사본이다 — 이진과 **같은 순간에** 놓이므로 배포 디렉터리 안에서 둘의 짝이 맞는다.
@@ -184,8 +231,13 @@ esac
 # 합집합을 담아 상자와 무관하게 같은 파일을 낸다 — 그래서 서로의 커밋을 안 덮는다).
 cp THIRD-PARTY-NOTICES.md build/THIRD-PARTY-NOTICES.md
 
-echo "build_release: $SHIP ($(wc -c < "$SHIP_BIN" | tr -d ' ') bytes) — p4 edit/add 후 제출할 것"
+if [ -n "$SHIP" ]; then
+    echo "build_release: $SHIP ($(wc -c < "$SHIP_BIN" | tr -d ' ') bytes) — p4 edit/add 후 제출할 것"
+fi
 case "$SHIP" in
 *.app) echo "build_release: 번들 안 파일은 서명이 봉인한다 — p4 는 binary(실행 파일은 binary+x)로 담을 것" ;;
 esac
+if [ "$BAKE_SERVER" = 1 ]; then
+    echo "build_release: build/$OUT_SERVER ($(wc -c < "build/$OUT_SERVER" | tr -d ' ') bytes) — p4 는 binary+x 로 담을 것"
+fi
 echo "build_release: build/THIRD-PARTY-NOTICES.md 도 함께 갱신했다 — 같이 제출할 것"

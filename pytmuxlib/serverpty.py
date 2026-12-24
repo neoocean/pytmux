@@ -648,7 +648,9 @@ class ServerPtyMixin:
             expected = self._sshwrap_token()
             if not expected or not hmac.compare_digest(tok, expected):
                 return
-            dest, jump = sshwrap.parse_dest_jump([s for s in lines[1:] if s])
+            # 래퍼의 줄들을 argv(첫 칸 = 프로그램 이름)로 세운 뒤 읽는다 — 옛 래퍼는
+            # 인자만 실어 그대로 주면 한 칸씩 밀렸다(pytmux-1045 · `report_argv`).
+            dest, jump = sshwrap.parse_dest_jump(sshwrap.report_argv(lines[1:]))
             if dest:
                 pane._ssh_dest = dest
                 # §10-15 P3: `ssh -J B C` 의 `-J` 도 함께 기록해 자동승격이 우리 ssh

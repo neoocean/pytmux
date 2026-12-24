@@ -484,9 +484,18 @@ fn close_question_matches_in_both_languages() {
         let action = row[1].as_str().unwrap();
         let mut ctx = sim.ctx();
         ctx.locale = if en { Locale::En } else { Locale::Ko };
-        if action == "retired" {
-            let reply = handle_control(&mut ctx, &json!("replay")).unwrap();
-            assert_eq!(json!(reply), row[3]);
+        // 은퇴한 이름은 로케일에 맞는 안내로 답한다 — 기능마다 제 글이다(REC · 파일 관리자 · 이름 동기화).
+        let retired = [
+            ("retired", "replay"),
+            ("retired-mdir", "mdir"),
+            ("retired-namesync", "namesync"),
+            ("retired-namesync", " NSync x"),
+        ];
+        if retired.iter().any(|(tag, _)| *tag == action) {
+            for (_, line) in retired.iter().filter(|(tag, _)| *tag == action) {
+                let reply = handle_control(&mut ctx, &json!(line)).unwrap();
+                assert_eq!(json!(reply), row[3], "{line}");
+            }
             continue;
         }
         if action == "kill_pane" && procs.len() > 1 {

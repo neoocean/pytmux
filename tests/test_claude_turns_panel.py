@@ -209,7 +209,15 @@ async def test_copy_keys_send_the_user_clipboard_with_the_right_text():
         assert whole.startswith("질문 본문") and "답 본문" in whole and "ls -la" in whole
         none = await _action(srv, sess, {"id": "claude-turns", "do": "copy-answer", "row": 1,
                                         "input": "1:1"}, state)
-        assert none["t"] == "notice" and none["key"] == "turns.nothing", none
+        assert none["t"] == "notice" and none["key"] == "turns.nothing_answer", none
+        # pytmux-1046: 갈래마다 자리 없는 글 하나 — 서버 로케일 낱말을 `kw` 로 실어 보내지 않는다.
+        assert none["kw"] == {} and none["text"] == panel.i18n.t("turns.nothing_answer"), none
+        # 빈 프롬프트는 다른 글이다(턴 전체 · 프롬프트 복사가 같은 갈래).
+        blank = [SimpleNamespace(prompt="  ", answer="", tools=[], interrupted=False)]
+        for do in ("copy", "copy-prompt"):
+            said = panel._copy_reply(blank, 1, 0, do)
+            assert said["key"] == "turns.nothing_prompt" and said["kw"] == {}, said
+            assert said["text"] == panel.i18n.t("turns.nothing_prompt"), said
     finally:
         os.unlink(path)
 
@@ -235,17 +243,17 @@ async def test_pairing_picks_the_session_whose_turns_match_what_was_typed():
         spec = await _open(srv, sess, ())
         assert [r["label"] for r in spec["rows"]] == ["내 패널의 질문"], spec["rows"]
         assert spec["head"].startswith("mine.jsonl") and \
-            panel.i18n.t("turns.conf_sure") in spec["head"], spec["head"]
+            spec["head"] == panel.i18n.t("turns.head_sure", file=spec["head"].split(" · ")[0]), spec["head"]
         # 이력이 비면 추정 — 폴백 파일 그대로.
         pane._ph_history = []
         spec = await _open(srv, sess, ())
         assert spec["head"].startswith("theirs.jsonl") and \
-            panel.i18n.t("turns.conf_guess") in spec["head"], spec["head"]
+            spec["head"] == panel.i18n.t("turns.head_guess", file=spec["head"].split(" · ")[0]), spec["head"]
         # 어디에도 없는 글이면 처음 파일 그대로, 경고를 단다.
         pane._ph_history = ["아무도 안 친 글"]
         spec = await _open(srv, sess, ())
         assert spec["head"].startswith("theirs.jsonl") and \
-            panel.i18n.t("turns.conf_unsure") in spec["head"], spec["head"]
+            spec["head"] == panel.i18n.t("turns.head_unsure", file=spec["head"].split(" · ")[0]), spec["head"]
     finally:
         for p in (mine, theirs):
             os.unlink(p)
@@ -330,7 +338,7 @@ async def test_a_folder_named_by_another_spelling_of_the_same_cwd_is_found():
         pane._ph_history = ["내 질문"]
         spec = await _open(_Srv(), _Sess([pane]), ())
         assert [r["label"] for r in spec["rows"]] == ["내 질문"], spec
-        assert panel.i18n.t("turns.conf_sure") in spec["head"], spec["head"]
+        assert spec["head"] == panel.i18n.t("turns.head_sure", file=spec["head"].split(" · ")[0]), spec["head"]
     finally:
         if saved is None:
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
@@ -668,3 +676,108 @@ async def test_a_late_detail_reply_does_not_move_the_row_chosen_after_it():
         assert back["selected"] == 1
     finally:
         os.unlink(path)
+
+
+# ── pytmux-1046: 자리 있는 글은 재료째 싣는다 ─────────────────────────────────
+def _said_in(loc, phrase):
+    """클라가 하는 일을 흉내낸다 — 실려 온 재료(`{fmt, args}`)로 `loc` 로케일의 글을 짓는다.
+
+    네이티브 클라는 **한국어 원문 포맷을 키로** 제 표에서 번역을 찾는다(`base::i18n::tf`).
+    여기서는 정본 카탈로그가 그 표다: `fmt` 와 같은 ko 글의 열쇠를 찾아 그 열쇠의 `loc` 글에
+    인자를 채운다. 열쇠를 못 찾으면 그 재료로는 아무도 번역을 못 한다 — 그것이 곧 결함이다."""
+    cat = panel.i18n._CATALOG
+    keys = [k for k, v in cat["ko"].items() if v == phrase["fmt"]]
+    assert keys, "재료의 원문 포맷이 카탈로그에 없다 — 클라가 못 옮긴다: %r" % (phrase,)
+    assert all(isinstance(v, str) for v in phrase["args"].values()), phrase
+    return cat[loc][keys[0]].format(**phrase["args"])
+
+
+async def test_strings_with_slots_carry_the_ingredients_to_rebuild_them_in_english():
+    """pytmux-1046: 서버 로케일은 ko 다. 자리(`{n}`)가 있는 글을 완성된 글로만 보내면 영어 GUI 가
+    원문을 못 찾아 한국어가 그대로 뜬다 — 재료(`i18n`)를 함께 실어야 클라가 제 말로 다시 짓는다.
+
+    재는 것은 **재료로 지은 영어**다(값을 만드는 `phrase` 가 아니라 스펙에 실린 것)."""
+    assert panel.i18n.get_locale() == "ko"
+    path, srv, sess = _setup(_user("첫 질문") + _answer("첫 답", tool="t1")
+                             + _user("둘째") + _answer("둘째 답"))
+    try:
+        state = {}
+        spec = await _open(srv, sess, (), state=state)
+        # ① 목록 줄의 셋째 칸(`turns.meta`) — 줄의 `i18n.col2`.
+        row = spec["rows"][0]
+        assert row["cols"][2] == "답 3자 · 도구 1", row
+        assert _said_in("en", row["i18n"]["col2"]) == "answer 3 chars · tools 1", row
+        assert _said_in("ko", row["i18n"]["col2"]) == row["cols"][2], row
+        # 끊기지 않은 줄의 글은 자료다 — 재료가 없어야 클라가 번역하지 않는다.
+        assert "label" not in row["i18n"], row
+        # 판 위 한 줄(파일 · 확신도) — `i18n.head`.
+        name = os.path.basename(path)
+        assert spec["head"] == f"{name} · 세션 추정(입력 이력 없음)", spec["head"]
+        assert _said_in("en", spec["i18n"]["head"]) == \
+            f"{name} · session guessed (no input history)", spec["i18n"]
+
+        detail = await _action(srv, sess, {"id": "claude-turns", "do": "detail", "row": 0,
+                                          "input": "1:0"}, state)
+        # ② 상세 판 제목(`turns.detail_title`) — `i18n.title`.
+        assert detail["title"] == "턴 #1"
+        assert _said_in("en", detail["i18n"]["title"]) == "Turn #1", detail["i18n"]
+        # ③ 본문의 구분줄(`turns.tools` · `turns.answer`) — 그 **줄 번호**로 실린다.
+        lines = detail["text"].split("\n")
+        said = {int(k[4:]): v for k, v in detail["i18n"].items() if k.startswith("line")}
+        assert sorted(lines[i] for i in said) == ["──── 답 ────", "──── 도구 1 ────"], (lines, said)
+        english = [_said_in("en", said[i]) if i in said else line for i, line in enumerate(lines)]
+        assert english == ["첫 질문", "", "──── answer ────", "첫 답", "",
+                           "──── tools 1 ────", "[running] Bash  ls -la"], english
+        # 재료로 ko 를 지으면 서버가 지은 글 그대로다(줄 번호가 어긋나면 여기서 운다).
+        assert [_said_in("ko", said[i]) if i in said else line
+                for i, line in enumerate(lines)] == lines
+    finally:
+        os.unlink(path)
+
+
+async def test_line_ingredients_point_at_the_right_line_when_the_prompt_has_many():
+    """본문의 줄 번호는 `\\n` 으로 센다 — 프롬프트·답이 여러 줄이어도 말인 줄을 가리킨다.
+    끊긴 턴의 «(중단됨)» 은 줄의 글(`i18n.label`)과 본문(`line<n>`) 둘 다에 재료가 실린다."""
+    turn = SimpleNamespace(prompt="한 줄\n두 줄\n\n넷째 줄", answer="답 하나\n답 둘", interrupted=True,
+                           kind="prompt", at="", tools=[
+                               SimpleNamespace(state="ok", name="Bash", summary="a\nb"),
+                               SimpleNamespace(state="error", name="Read", summary="")])
+    text, carried = panel._detail_body(turn)
+    lines = text.split("\n")
+    assert {k: lines[int(k[4:])] for k in carried} == {
+        "line4": "(중단됨)", "line6": "──── 답 ────", "line10": "──── 도구 2 ────"}, (lines, carried)
+    assert panel.detail_text(turn) == text                      # 복사하는 글 = 판에 보이는 글
+    assert _said_in("en", carried["line4"]) == "(interrupted)"
+    assert _said_in("en", carried["line10"]) == "──── tools 2 ────"
+
+    spec = panel._list_spec(1, None, "/x/s.jsonl", [turn], "sure", "")
+    row = spec["rows"][0]
+    assert row["label"] == "한 줄  (중단됨)", row
+    assert _said_in("en", row["i18n"]["label"]) == "한 줄  (interrupted)", row
+    assert _said_in("en", spec["i18n"]["head"]) == "s.jsonl · this pane's session", spec
+    # 기록을 못 찾은 판에는 머리줄도 그 재료도 없다(빈 재료는 클라가 빈 글로 덮는다).
+    assert panel._list_spec(1, None, None, (), "", "turns.no_file")["i18n"] == {}
+
+
+async def test_the_empty_copy_notice_is_translated_by_a_client_that_never_opened_the_panel():
+    """pytmux-1046: 정본 클라는 알림을 `key` 로 제 카탈로그에서 찾는다(`client._notice_text`).
+    `turnspanel` 은 **서버가 판을 열 때에야** import 되므로, 알림 키의 등록이 거기 있으면 클라
+    카탈로그에 그 키가 없어 서버가 지은 글(한국어)이 영어 클라에 그대로 뜬다. 등록은 클라가 늘
+    읽는 `pytmuxlib.claude` 에 있어야 한다 — **서브프로세스**에서 그 모듈만 import 해 잰다
+    (이름 동기화의 저장 알림 `nsmsg.saved` 가 먼저 밟은 함정이다 — 그 알림과 시험은 pytmux-1056 에서 은퇴)."""
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = (
+        "import importlib, sys;"
+        "importlib.import_module('pytmuxlib.claude');"
+        "from pytmuxlib import i18n;"
+        "assert 'pytmuxlib.claude.turnspanel' not in sys.modules, '판 모듈이 import 됨(격리 실패)';"
+        "i18n.set_locale('en');"
+        "got=[i18n.has(k) and i18n.t(k) for k in ('turns.nothing_prompt','turns.nothing_answer')];"
+        "assert got==['Nothing to copy (empty prompt)','Nothing to copy (empty answer)'], got;"
+        "print('OK')"
+    )
+    r = subprocess.run([sys.executable, "-c", code], cwd=root,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "OK" in r.stdout, (r.stdout, r.stderr)

@@ -218,6 +218,15 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.path.insert(0, os.path.abspath(args.pytmux))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    # `tables` 의 글자 분류(assigned·word …)는 이 파이썬의 유니코드 표를 그대로 뜬다 — 판이 다르면
+    # 구간이 갈린다(15.0 → 15.1 에서 U+2FFC..2FFF 가 배정됐다). 폭 표와 같은 기준 판에서만 뽑고,
+    # 다른 상자에서는 「못 잰다」(rc 3)로 답한다 — 신선도 게이트가 낡음으로 읽지 않게(pytmux-224).
+    from gen_vt_width_tables import RC_WRONG_VERSION, wrong_version
+    why = wrong_version()
+    if why:
+        print(why, file=sys.stderr)
+        return RC_WRONG_VERSION
     warnings.simplefilter("ignore")          # 「Possible nested set」 류
     from pytmuxlib import cellwidth, model, server
     cellwidth.set_ambiguous_wide(False)
@@ -249,7 +258,8 @@ def main():
         fp.write("{\n%s\n}\n" % ",\n".join(parts))
     bad = sum(a[1] is not None for a in answers)
     print(f"검색어 {len(answers)}(오류 {bad}) · 글 {len(texts)} → {args.out} ({os.path.getsize(args.out) / 1024:.0f} KB)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -57,10 +57,6 @@ pub static EN: &[(&str, &str)] = &[
         "In auto mode, auto-confirm a yes/no prompt whose selector already sits on the plain Yes on/off (claude-auto-yes on|off|toggle, default off)",
     ),
     (
-        "namesync",
-        "Per-directory name sync rules — when Claude runs in a listed path, unify the pytmux tab/pane and Claude session names by keyword (alias nsync)",
-    ),
-    (
         "prompt-history",
         "Claude prompt-history popup (preview while typing; alias prompts·ph)",
     ),
@@ -95,10 +91,6 @@ pub static EN: &[(&str, &str)] = &[
     (
         "ime-autoswitch",
         "IME auto-switch — correct words typed with the wrong keyboard layout when you type a space or . , ? ! [on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default on)",
-    ),
-    (
-        "mdir",
-        "Mdir III style file manager — multi-column list · tags · copy/move/delete · sort/filter · viewer · archives · F10 tree · F4 cd in the pane (alias m)",
     ),
     (
         "ncd",

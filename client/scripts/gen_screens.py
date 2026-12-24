@@ -26,16 +26,17 @@
 옆 생성기 둘은 정본을 **불러서**(`handle_command`·`plugin_screen`) 판정한다. 여기서는
 그 길이 통째로 막힌다:
 
- · 스펙을 내는 자리의 절반이 **비동기**다(`mdir`·`ncd`·`p4changes`·`claude-resume` 는
+ · 스펙을 내는 자리의 절반이 **비동기**다(`ncd`·`p4changes`·`claude-resume` 는
    코루틴/Future 를 돌려준다 — 파일시스템·p4 를 executor 로 넘긴다). 인형 앱에
    대고 부르면 `kind` 가 든 dict 는 **영영 안 나온다**.
- · 나머지도 **열기(`do=open`) 한 갈래만** 답한다. `prompt`·`confirm` 은 화면 **안**에서
-   답을 물을 때만 나오는 모양이라(`mdir` 의 이름 묻기·지움 확인), 열기만 눌러서는
-   한 번도 안 보인다.
+ · 나머지도 **열기(`do=open`) 한 갈래만** 답한다. `confirm` 은 화면 **안**에서 답을 물을
+   때만 나오는 모양이라(닫기 확인), 열기만 눌러서는 한 번도 안 보인다. (같은 부류이던
+   `prompt` — 이름 동기화 규칙 편집기의 디렉토리 묻기 — 는 pytmux-1056 에서 그 기능과 함께
+   사라져, 지금 정본이 내는 모양은 `confirm`·`list`·`text` 셋이다.)
 
 그래서 부르는 대신 **읽는다**. `"t": "plugin_screen"` 이 든 dict 리터럴을 AST 로 찾아
 그 `kind` 자리를 본다. 값이 글자면 그대로 받고, 값이 **매개변수**면(스펙을 한 곳에서
-짓는 공장 — `screenspec._spec` · `mdir._ask` · `namesync._ask`) 그 공장의 **호출부**를
+짓는 공장 — `screenspec._spec`) 그 공장의 **호출부**를
 다시 훑어 실제로 실리는 글자를 모은다.
 
 ⛔ **못 푼 자리를 초록으로 위장하지 않는다**(저장소 규율). 글자가 아닌 것이 실리면
@@ -107,7 +108,7 @@ def _call_name(call: ast.Call) -> str | None:
     """`f(...)` · `self.f(...)` · `mod.f(...)` 를 전부 `f` 로 읽는다.
 
     ⚠ 이름만으로 이으면 **남의 동명 함수**를 끌어온다 — 실측으로 물렸다:
-    `mdir._spec(mine, row, note)` 의 둘째 자리는 줄 번호인데, `screenspec._spec(sid,
+    (은퇴한 파일 관리자의) `mdir._spec(mine, row, note)` 의 둘째 자리는 줄 번호인데, `screenspec._spec(sid,
     kind, …)` 의 둘째 자리가 `kind` 라서 mdir 의 호출 열둘이 통째로 *"kind 가 글자가
     아니다"* 로 셌다. 그래서 호출부는 **공장을 정의한 파일 안에서** 찾는다(아래
     `collect` ②) — 이 공장들은 전부 `_` 로 시작하는 모듈 안쪽 함수다."""
@@ -143,7 +144,7 @@ def feature_dirs(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
 def feature_files(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
     """기능 패키지들의 `.py` 전부 — 패키지 차례대로, 패키지 안은 경로 정렬."""
     # 기능 패키지가 다른 기능 패키지를 품을 수 있다(pytmux-806 S07 — `pytmuxlib/claude/` 아래
-    # `exitbang`·`namesync`…). 품은 쪽에서는 그 하위 패키지 파일을 빼야 한 파일이 두 번 안
+    # `exitbang`·`prompthistory`…). 품은 쪽에서는 그 하위 패키지 파일을 빼야 한 파일이 두 번 안
     # 읽히고, 차례도 FEATURE_PACKAGES 그대로 남는다.
     dirs = feature_dirs(pytmux_root)
     out: list[pathlib.Path] = []
@@ -156,8 +157,18 @@ def feature_files(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
     return out
 
 
+def core_files(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
+    """코어 모듈(`pytmuxlib/*.py`) — 기능 패키지 밖에서 판 스펙을 짓는 자리도 센다.
+
+    닫기 확인 판(`closeask.spec` · `confirm`)이 그 자리다. 종전에는 같은 모양을 파일 관리자
+    (`mdir`)도 내서 기능 패키지만 훑어도 `confirm` 이 세졌는데, 그 기능이 은퇴하자(pytmux-1057)
+    «정본이 `confirm` 을 안 낸다» 로 읽혀 GUI 의 그 갈래가 고아로 몰렸다 — 닫기 확인은 여전히
+    그 모양으로 온다."""
+    return sorted((pytmux_root / "pytmuxlib").glob("*.py"))
+
+
 def collect(pytmux_root: pathlib.Path) -> dict:
-    files = feature_files(pytmux_root)
+    files = feature_files(pytmux_root) + core_files(pytmux_root)
     trees: list[tuple[pathlib.Path, ast.AST]] = []
     for path in files:
         try:

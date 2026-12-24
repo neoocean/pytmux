@@ -104,7 +104,12 @@ impl Spot {
     }
 
     fn host_with(&self, cfg: HostConfig) -> Local {
-        let host = Host::start(cfg).unwrap();
+        self.keep(Host::start(cfg).unwrap())
+    }
+
+    /// 이미 뜬 호스트의 살림(고아 워치독)을 돌린다. 뜨는 것과 나눠 둔 까닭은
+    /// [`an_orphaned_host_stops_itself`] 에 있다.
+    fn keep(&self, host: Host) -> Local {
         let done = Flag::default();
         let set = done.clone();
         std::thread::spawn(move || {
@@ -462,6 +467,13 @@ fn survives_a_server_restart(spot: &Spot, launch: Vec<String>) {
     assert_eq!(
         screen.expect_end(),
         Err(std::io::ErrorKind::ConnectionReset)
+    );
+    // 끊은 연결로는 그 뒤의 출력이 오지 않는다. 호스트가 끊긴 것을 못 보면 틈의 출력이 모이지 않고
+    // 이리로 새서, 다시 붙은 쪽에는 영영 안 온다(pytmux-1058 — 복제한 소켓의 `shutdown` 이 조용히
+    // 실패했고 이 줄까지 30초가 걸렸다).
+    assert!(
+        !screen.has("GAP-OK"),
+        "끊은 연결로 그 뒤의 출력이 왔다 — 호스트가 끊긴 것을 못 봤다"
     );
     drop((pane, link));
 
@@ -869,8 +881,12 @@ fn an_orphaned_host_stops_itself() {
             grace,
             ..spot.config()
         };
-        let host = spot.host_with(cfg);
+        // 워치독은 호스트가 **뜬 때부터** 유예를 센다 — 그 안에 아무도 안 붙으면 주인 없는 호스트는
+        // (맞게) 내려간다. 붙는 데 0.4초가 넘게 걸리는 상자에서는 이 시험이 그 경주에 져 60초 뒤에
+        // 떨어졌다(pytmux-1058 · 예순 번쯤에 한 번). 재려는 것은 «붙은 뒤» 이므로 붙고 나서 살림을 돌린다.
+        let host = Host::start(cfg).unwrap();
         let mut raw = Raw::login(&spot.paths, Some(owner));
+        let host = spot.keep(host);
         raw.send(&ToHost::Spawn {
             pane: 1,
             cols: 80,

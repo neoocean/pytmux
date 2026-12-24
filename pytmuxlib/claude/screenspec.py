@@ -74,7 +74,7 @@ def _spec(sid, kind, title, hint, rows=(), text="", note="", keys=None, selected
     `rows`·`text` 를 늘 싣는 이유: 클라 파서가 `default` 로 채우긴 하지만, 빠진 칸은
     "안 온 것"과 "빈 것"의 구분을 사람이 못 하게 만든다.
 
-    `head` 는 판 **위** 한 줄이다(`PluginScreen::head` — `mdir` 의 볼륨 줄이 그 자리다).
+    `head` 는 판 **위** 한 줄이다(`PluginScreen::head`).
     ⛔ `note` 와 다른 것이다: 저것은 실패·빈 목록이라 평상시엔 비고, 이것은 평상시에 늘
     있는 자료다(그 구분은 `proto::session` 의 `head`/`note` 주석이 못박아 뒀다).
 

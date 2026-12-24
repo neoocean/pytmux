@@ -80,7 +80,7 @@ def no_filesystem_offload():
 
     # 왜 필요한가
 
-    `mdir`·`ncd` 의 화면 스펙은 디렉터리 나열이 딸려 있고, `p4-show-submitted-changelists`
+    `ncd` 의 화면 스펙은 디렉터리 나열이 딸려 있고, `p4-show-submitted-changelists`
     는 p4 를 부른다. 스텁이 `MagicMock` 이라 경로 해석이 엉뚱한 곳으로 떨어지는데,
     그 자들은 없는 경로를 만나면 **위로 거슬러 올라가며** 훑는다 — 실측(2026-08-09 ·
     이 맥) `os.scandir` 90회가 `/`·`/Users/<계정>`·`/Applications` 로 나갔고, 그중
@@ -182,11 +182,11 @@ def collect(pytmux_root: pathlib.Path) -> dict:
             if disp is not None:
                 server_runnable.append(name)
 
-    # REC 은퇴 안내는 광고 밖의 이름과 번역 열쇠를 함께 고정한다.
+    # 은퇴 안내(REC · 파일 관리자 · 이름 동기화 — pytmux-1056)는 광고 밖의 이름과 번역 열쇠를 함께 고정한다.
     from pytmuxlib.claude import cmdmap
 
-    retired = sorted(cmdmap.RETIRED_REC_COMMANDS)
-    retired_notice = {name: cmdmap.RETIRED_REC_COMMANDS[name] for name in retired}
+    retired = sorted(cmdmap.RETIRED_COMMANDS)
+    retired_notice = {name: cmdmap.RETIRED_COMMANDS[name] for name in retired}
 
     return {
         "advertised": advertised,

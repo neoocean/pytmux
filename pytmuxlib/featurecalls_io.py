@@ -7,8 +7,8 @@
 # 차례
 
 함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
-(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → clock →
-ime → mdir → ncd → p4changes). 그 차례에 기대는 것이 있다:
+(blocks → calendar → claude → exitbang → prompthistory → resume → clock →
+ime → ncd → p4changes). 그 차례에 기대는 것이 있다:
 
 - `server_input`·`server_paste` 는 claude → exitbang → prompthistory. exitbang 의 `server_input` 은
   `server_input_filter` 가 방금 바꾼 프레임(`_xb_own`)을 알아본다 — 거르기가 먼저, 부수효과가 다음.
@@ -36,17 +36,17 @@ from __future__ import annotations
 # ---- 주기 스캔 · 상태 ----
 
 def server_scan(server, sess, win) -> bool:
-    """30Hz flush 의 스캔(claude 상태·사용량·자동개입 → exitbang 예약 발화 → namesync 이름 동기화).
+    """30Hz flush 의 스캔(claude 상태·사용량·자동개입 → exitbang 예약 발화).
 
-    셋 다 부른다(앞이 True 여도 뒤를 건너뛰지 않는다). 하나라도 바뀌었으면 True."""
+    둘 다 부른다(앞이 True 여도 뒤를 건너뛰지 않는다). 하나라도 바뀌었으면 True.
+    (셋째였던 디렉토리별 이름 동기화 스캔은 pytmux-1056 에서 그 기능과 함께 걷었다 — 규칙이
+    저장돼 있어도 Claude 가 뜬 패널의 탭 이름·패널 제목·세션 이름을 건드리지 않는다.)"""
     from . import claude
-    from .claude import exitbang, namesync
+    from .claude import exitbang
     changed = False
     if claude.server_scan(server, sess, win):
         changed = True
     if exitbang.server_scan(server, sess, win):
-        changed = True
-    if namesync.server_scan(server, sess, win):
         changed = True
     return changed
 
@@ -210,9 +210,25 @@ def plugin_command_action(name, args):
 
 
 def retired_command(name):
-    """REC 은퇴 이름에 해당하는 안내 열쇠를 돌려준다."""
+    """은퇴한 이름(REC · 파일 관리자 mdir · 이름 동기화)의 안내 열쇠를 돌려준다. 아니면 `None`."""
     from .claude import cmdmap
     return cmdmap.retired(name)
+
+
+def retired_screen(screen_id):
+    """은퇴한 기능의 화면 id(pytmux-1057 — 파일 관리자 판 `mdir`·`mdir-arc`·`mdir-ow` · pytmux-1056 —
+    이름 동기화 규칙 편집기 `namesync`·`namesync-form`)에 해당하는 안내 열쇠. 아니면 `None`.
+    옛 판 클라가 그 판에서 보내는 `plugin_action` 이 이 길로 답을 받는다."""
+    from .claude import cmdmap
+    return cmdmap.retired_screen(screen_id)
+
+
+def retired_request(action):
+    """은퇴한 기능의 요청 액션(pytmux-1057 — 파일 관리자 `request_mdir_list`·`_op`·`_view`·`_arc` ·
+    pytmux-1056 — 이름 동기화 `namesync_get`·`namesync_set`·`set_namesync_auto`)에 해당하는 안내 열쇠.
+    아니면 `None`."""
+    from .claude import cmdmap
+    return cmdmap.retired_request(action)
 
 
 # ---- 서버 명령의 주인(`servercmd` 의 기능 줄이 부른다) ----
@@ -240,9 +256,8 @@ def ime_command(server, client, sess, action, msg):
     return ime.server_command(server, client, sess, action, msg)
 
 
-def namesync_request(server, sess, action, msg):
-    from .claude import namesync
-    return namesync.handle_server_request(server, sess, action, msg)
+# (`namesync_request` — `:namesync` 편집기의 열기·저장 요청 — 은 pytmux-1056 에서 그 기능과 함께
+#  걷었다. 옛 클라가 보내는 그 액션은 코어 표의 은퇴 안내 핸들러가 받는다: `servercmd`.)
 
 
 def resume_request(server, sess, action, msg):
@@ -250,9 +265,8 @@ def resume_request(server, sess, action, msg):
     return resume.handle_server_request(server, sess, action, msg)
 
 
-def mdir_request(server, sess, action, msg):
-    from . import mdir
-    return mdir.handle_server_request(server, sess, action, msg)
+# (`mdir_request` — 파일 관리자의 나열·조작·보기·압축 목록 요청 `request_mdir_*` — 은 pytmux-1057 에서
+#  그 기능과 함께 걷었다. 옛 클라가 보내는 그 액션은 코어 표의 은퇴 안내 핸들러가 받는다: `servercmd`.)
 
 
 def ncd_request(server, sess, action, msg):

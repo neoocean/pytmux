@@ -75,7 +75,7 @@ ASKS = [
     ("screen", None, {"id": "p4changes", "do": "describe"}),
     ("screen", None, {"id": "p4changes", "do": "close"}),
     ("screen", None, {"id": "p4changes", "do": "zzz"}),
-    ("screen", None, {"id": "mdir", "do": "close"}),
+    ("screen", None, {"id": "ncd", "do": "close"}),
 ]
 
 

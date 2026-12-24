@@ -109,8 +109,87 @@ def shell_argv(cmd: str) -> List[str]:
     return ["/bin/sh", "-c", cmd]
 
 
+# ── Rust 서버 이진을 찾는다(pytmux-1044) ────────────────────────────────────────
+#
+# 누가 부르나: 런처(`launcher.resolve_server_bin`)가 설정 `set server-impl rust` 를 봤을 때.
+# `PYTMUX_SERVER_BIN` 은 **경로를 직접** 주는 길이라 여기를 안 지난다(`server_argv`).
+SERVER_BIN_NAME = "pytmux-server"
+
+
+def server_platform_tag(system: Optional[str] = None,
+                        machine: Optional[str] = None) -> Optional[str]:
+    """`client/build/` 선빌드 이름의 꼬리표 — `windows-x64` · `macos-arm64` · `linux-x64` …
+
+    `client/scripts/build_release.{sh,ps1}` 가 붙이는 이름과 **같은 표**다. 모르는 OS·CPU 는
+    `None`(그 상자에는 선빌드가 없다 — 꼬리표 없는 이름과 PATH 만 본다).
+    """
+    import platform
+    system = (system or platform.system()).lower()
+    machine = (machine or platform.machine()).lower()
+    osname = {"windows": "windows", "darwin": "macos", "linux": "linux"}.get(system)
+    arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
+    if not osname or not arch:
+        return None
+    return f"{osname}-{arch}"
+
+
+def server_bin_candidates(*, env: Optional[dict] = None, entry_dir: Optional[str] = None,
+                          tag: Optional[str] = None, exe: Optional[str] = None) -> List[str]:
+    """Rust 서버 이진을 찾아볼 **자리들**(차례대로 · 파일이 있는지는 안 본다).
+
+      ① `$PYTMUX_SERVER_DIR` — 이진이 든 폴더를 알려 주는 힌트(GUI 가 제 실행 파일의 폴더를 싣는다)
+      ② 런처 옆(`pytmux.py` 가 있는 폴더)
+      ③ 런처 옆의 `client/build/` — 저장소에 든 선빌드
+    각 폴더에서 `pytmux-server` 와 `pytmux-server-<플랫폼>` 두 이름을 본다(Windows 는 `.exe`).
+    PATH 는 `find_server_bin` 이 맨 끝에 본다.
+
+    ⛔ `client/target/` 의 개발 빌드는 **안 본다** — 거기 것은 언제 구웠는지 아무도 모르고,
+    낡은 서버가 조용히 뜨는 것이 못 찾는 것보다 나쁘다. 개발 빌드를 쓰려면 `PYTMUX_SERVER_BIN`
+    으로 경로를 직접 준다.
+    """
+    env = os.environ if env is None else env
+    exe = (".exe" if IS_WINDOWS else "") if exe is None else exe
+    tag = server_platform_tag() if tag is None else tag
+    if entry_dir is None:
+        entry_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    names = [SERVER_BIN_NAME + exe]
+    if tag:
+        names.append(f"{SERVER_BIN_NAME}-{tag}{exe}")
+    dirs = []
+    hint = (env.get("PYTMUX_SERVER_DIR") or "").strip()
+    if hint:
+        dirs.append(hint)
+    dirs.append(entry_dir)
+    dirs.append(os.path.join(entry_dir, "client", "build"))
+    out: List[str] = []
+    for d in dirs:
+        for name in names:
+            path = os.path.join(d, name)
+            if path not in out:
+                out.append(path)
+    return out
+
+
+def find_server_bin(*, env: Optional[dict] = None, entry_dir: Optional[str] = None,
+                    tag: Optional[str] = None, exe: Optional[str] = None,
+                    which=None) -> tuple:
+    """Rust 서버 이진을 찾는다 → `(경로 | None, 찾아본 자리들)`.
+
+    못 찾았을 때 **어디를 봤는지**를 함께 돌려준다 — 부른 쪽(런처)이 그것을 그대로 말한다.
+    """
+    import shutil
+    looked = server_bin_candidates(env=env, entry_dir=entry_dir, tag=tag, exe=exe)
+    for path in looked:
+        if os.path.isfile(path):
+            return path, looked
+    found = (which or shutil.which)(SERVER_BIN_NAME)
+    looked.append(f"PATH 의 {SERVER_BIN_NAME}")
+    return (found or None), looked
+
+
 def server_argv(sock_path: str, *, python: Optional[str] = None,
-                entry: Optional[str] = None) -> List[str]:
+                entry: Optional[str] = None,
+                server_bin: Optional[str] = None) -> List[str]:
     """서버를 전경 실행하는 하위명령 argv 를 만든다(`pytmux --socket .. server`).
 
     entry: pytmux.py 진입점 경로(기본 = 이 패키지 상위의 pytmux.py).
@@ -119,8 +198,12 @@ def server_argv(sock_path: str, *, python: Optional[str] = None,
     ``pytmux-server``). 값은 이진의 경로이고 ``python=`` 인자보다 먼저다 — 시험 하니스가
     ``python=`` 을 넘겨도 스위치 하나로 서버만 갈아 끼울 수 있어야 하기 때문이다.
     기본값(변수 없음)은 종전과 같은 파이썬 서버다.
+
+    ``server_bin=`` 은 런처가 설정(`set server-impl rust`)으로 고른 이진이다(pytmux-1044).
+    차례는 **환경 변수 → 이 인자 → 파이썬** — 사람이 그 자리에서 세운 변수가 설정 파일을 이긴다.
     """
-    server_bin = os.environ.get("PYTMUX_SERVER_BIN", "").strip()
+    env_bin = os.environ.get("PYTMUX_SERVER_BIN", "").strip()
+    server_bin = env_bin or (server_bin or "").strip()
     if server_bin:
         return [server_bin, "--socket", sock_path, "server"]
     # 백그라운드 데몬은 창 없는 pythonw.exe 를 선호(없으면 sys.executable).
@@ -439,7 +522,7 @@ def long_path(path: Optional[str]) -> Optional[str]:
     왜 필요한가: Windows 는 프로세스의 cwd 를 PEB 에 **넣어 준 문자열 그대로** 들고
     있다. 셸을 단축 경로로 띄웠거나(에이전트 셸의 `TMP=C:\Users\WOOJIN~1\...` 같은 환경)
     사용자가 단축 이름으로 `cd` 했으면 그 표기가 그대로 나온다. 그런데 그 값을 쓰는
-    쪽(ncd 트리·mdir·default-path=current)은 그것을 `os.scandir` 의 **긴 이름**과
+    쪽(ncd 트리·default-path=current)은 그것을 `os.scandir` 의 **긴 이름**과
     맞춰야 하고, `normcase` 는 대소문자만 흡수하므로 `WOOJIN~1` != `woojinkim` 에서
     사슬이 끊긴다 — 증상은 ncd 가 현재 자리를 못 찾아 **드라이브 목록으로 떨어지는**
     것이다(pytmux-237·-436..441).

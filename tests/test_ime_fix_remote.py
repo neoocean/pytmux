@@ -282,7 +282,7 @@ async def test_remote_view_keeps_the_local_users_settings():
         a.shell_integration, a._ph_max_lines = False, 7
         b.ime_autoswitch, b.ime_autoswitch_mode, b.ime_show = "off", "off", True
         b.shell_integration, b._ph_max_lines = True, 3
-        for opt in ("exit_empty", "exit_bang", "namesync_auto", "prompt_history_bar"):
+        for opt in ("exit_empty", "exit_bang", "prompt_history_bar"):
             want[opt] = False
             setattr(a, opt, False)
             setattr(b, opt, True)

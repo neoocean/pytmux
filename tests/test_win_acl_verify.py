@@ -144,6 +144,11 @@ def test_native_acl_keeps_explicit_aces():
                 path.mkdir()
             else:
                 path.touch()
+            # 두 측정의 출발점을 같게 한다(pytmux-1060). 파이썬 3.12.4+ 의 mkdtemp 는 보호
+            # DACL 인데 auto-inherited 표시가 없는 디렉터리를 만든다. 그 아래에서는 첫
+            # `/grant` 가 상속 ACE 를 명시 ACE 로 한 벌 굳히고, 아래 기준값은 `/reset` 뒤에
+            # 재므로 그 사본이 없다 — 제품이 아니라 출발점이 달라서 갈린다.
+            icacls(path, "/reset")
             icacls(path, "/grant", "*S-1-5-18:(R)", "*S-1-1-0:(R)", user + ":(R)",
                    "/deny", "*S-1-5-19:(W)")
             with patch.object(subprocess, "run") as run:

@@ -47,8 +47,6 @@ SHIPPED = {
     "pscreen": "claude-code 의 Tier C 화면 스펙(제목·힌트·열 이름)",
     "p4cl": "p4changes 의 Tier C 화면 스펙",
     "ph": "prompt-history 의 Tier C 화면 스펙",
-    "mdir": "mdir 의 Tier C 화면 스펙(제목·안내·물음·결과·실패 사유)",
-    "nsync": "claude-name-sync 의 Tier C 화면 스펙(규칙 판의 제목·안내·물음)",
     "claude": "claude-code 의 상태줄 배지(P6 후반이 Tier B 로 옮길 것)",
     "ccmsg": "claude-code 가 클라에 보내는 안내 줄",
     # ★ 2026-08-25 에 더했다(pytmux-371). 한 줄뿐이지만 그 한 줄이 **한도 판의 꼬리줄**
@@ -60,10 +58,12 @@ SHIPPED = {
     #   `i18n_coverage` 가 「영어 짝이 없다」로 울었다 — 정본 서버도 이미 보내던 글이다.
     "turns": "claude-code 턴 목록·상세 판의 Tier C 화면 스펙과 복사 알림",
     "cresume": "claude-resume 의 Tier C 화면 스펙",
-    "nsmsg": "claude-name-sync 의 저장 알림",
 }
 
 # 서버가 **판을 열 때에야** import 하는 모듈 — `features.import_all()` 로는 `register` 가 안 돈다.
+# (`turns.*` 의 등록은 `pytmuxlib/claude/__init__.py` 로 옮겼다 — 판 모듈에 있으면 **클라 프로세스의
+#  카탈로그**에 그 글이 없어 영어 정본 클라가 스펙 판을 못 옮긴다 · `tests/test_client_spec_i18n.py`.
+#  이 import 는 판 모듈이 다시 글을 등록하게 돼도 픽스처가 그것을 놓치지 않게 남긴 안전망이다.)
 LAZY_MODULES = ("pytmuxlib.claude.turnspanel",)
 
 

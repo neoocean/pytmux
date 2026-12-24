@@ -1162,7 +1162,7 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_shell_integration", value=val)
-        elif c in ("prompt-history-bar", "namesync-auto", "claude-restore"):
+        elif c in ("prompt-history-bar", "claude-restore"):
             # Claude 관련 서버 옵션은 opts.json 에 저장된다. 인자가 없으면 toggle.
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None

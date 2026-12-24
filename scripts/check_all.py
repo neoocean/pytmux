@@ -183,6 +183,29 @@ def srvperf_verdict(out, rc):
     return rc_verdict(out, rc)
 
 
+def blackbox_rust_verdict(out, rc):
+    """`blackbox_servers.py --server rust` — 블랙박스 시험을 Rust 서버 대상으로 돈 결과(pytmux-1043).
+
+    - rc 3 은 **사유가 붙은 SKIP** 이다(`blackbox_servers: SKIP — …` · cargo 도 이진도 없다 ·
+      Windows 인데 번들 ConPTY 가 없다). 정당한 면제가 아니라 「못 쟀다」라 게이트는 rc 3 이 된다.
+    - ⛔ **어느 구현이 답했는지 확인한 줄**(`서버 구현 확인(rust): rust`)이 없으면 통과가 아니다.
+      스위치(`PYTMUX_SERVER_BIN`)가 안 먹으면 같은 시험이 파이썬 서버를 상대로 전부 통과하고, 그
+      초록은 Rust 서버에 대해 아무 말도 안 한 것이다.
+    - 그 밖은 파이썬 스위트와 같다 — **요약줄**로 판정한다(통과 0건 · 절단도 실패)."""
+    lines = [l.strip() for l in (out or "").splitlines() if l.strip()]
+    if rc == 3:
+        why = next((l.split("SKIP — ", 1)[1] for l in lines
+                    if l.startswith("blackbox_servers: SKIP — ")), "사유 줄이 없다")
+        return Skipped(why)
+    cause = next((l for l in lines if l.startswith("FAIL: ")), None)
+    if not any(l.startswith("서버 구현 확인(rust): rust") for l in lines):
+        return cause or "Rust 서버가 답했다는 확인 줄이 없다 — 어느 서버를 쟀는지 모른다"
+    verdict = python_suite_verdict(out, rc)
+    if verdict and cause:
+        return f"{verdict} — {cause}"
+    return verdict
+
+
 def cargo_verdict(out, rc):
     """`cargo test` 는 rc 가 정직하다. 다만 **한 건도 안 돌았으면** 고장이다."""
     if rc != 0:
@@ -395,6 +418,17 @@ def steps():
             "파이썬 스위트", [sys.executable, os.path.join("tests", "run.py")], ROOT,
             "정본(서버 + Textual 클라) 전체 — **요약줄**로 판정한다",
             check=python_suite_verdict, slow=True,
+        ),
+        Step(
+            "블랙박스(Rust 서버)",
+            [sys.executable, os.path.join("scripts", "blackbox_servers.py"), "--server", "rust"],
+            ROOT,
+            "소켓만 쓰는 시험 전부를 `PYTMUX_SERVER_BIN` 으로 Rust 서버(`pytmux-server`)에 그대로"
+            " 돌린다 — 두 서버가 같은 시험을 받는다(pytmux-1043 · 서버를 굽고, Windows 는 번들"
+            " ConPTY 를 세운다)",
+            # cargo·이진·번들 ConPTY 가 없으면 스크립트가 rc 3 과 사유 줄을 낸다(실행 뒤 SKIP).
+            # 면제(skip_ok)는 안 단다 — 그 SKIP 은 「못 쟀다」다.
+            check=blackbox_rust_verdict, slow=True,
         ),
         Step(
             "성능 회귀",

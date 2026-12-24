@@ -620,6 +620,7 @@ pub fn run_restart_cold_helper(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    hint_server_dir(&mut command);       // 완전 재시작도 서버를 새로 띄운다 — 같은 자리를 알려 준다
     no_window(&mut command);
     let mut launcher_child = command.spawn().map_err(|err| format!("{}: {err}", argv[0]))?;
     let status = wait_for_cold_child(&mut launcher_child, Instant::now() + COLD_LAUNCHER_TIMEOUT, None)
@@ -702,6 +703,26 @@ pub fn start_server_with_at(search: &Search, socket: Option<&str>) -> Result<(),
     })
 }
 
+/// 런처가 Rust 서버 이진을 찾을 폴더를 받는 환경 변수(정본 `pytmuxlib/proc.py::server_bin_candidates`).
+pub const SERVER_DIR_ENV: &str = "PYTMUX_SERVER_DIR";
+
+/// 런처에 «Rust 서버 이진이 있을 만한 폴더» 로 **이 실행 파일의 폴더**를 알려 준다(pytmux-1044).
+///
+/// 설정이 `set server-impl rust` 면 런처는 `pytmux-server` 를 제 옆과 `client/build/` 에서 찾는다.
+/// 그런데 배포 이진이 부르는 런처는 **내장 런타임**이라 그 «옆» 이 캐시 폴더다 — 사용자가 GUI
+/// 이진 옆에 놓은 서버 이진을 못 본다. 그래서 띄우는 쪽이 제 자리를 싣는다. 무엇을 띄울지는
+/// 여전히 런처가 정한다(기본값은 파이썬 서버 — 이 값은 «어디서 찾나» 일 뿐이다).
+/// 사람이 이미 세운 값은 그대로 둔다.
+fn hint_server_dir(command: &mut Command) {
+    if std::env::var_os(SERVER_DIR_ENV).is_some_and(|given| !given.is_empty()) {
+        return;
+    }
+    let exe = std::env::current_exe().ok();
+    if let Some(dir) = exe.as_deref().and_then(|exe| exe.parent()) {
+        command.env(SERVER_DIR_ENV, dir);
+    }
+}
+
 /// 런처 하나로 `start-server` 를 부르고 끝나기를 기다린다.
 fn run_launcher(launcher: &Launcher, socket: Option<&str>) -> Result<(), BootError> {
     let argv = launcher.start_server_argv_at(socket);
@@ -712,6 +733,7 @@ fn run_launcher(launcher: &Launcher, socket: Option<&str>) -> Result<(), BootErr
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    hint_server_dir(&mut command);
     no_window(&mut command);
     let mut child = command.spawn().map_err(|source| BootError::Spawn {
         argv: shown.clone(),

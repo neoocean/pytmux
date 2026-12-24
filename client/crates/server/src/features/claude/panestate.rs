@@ -64,7 +64,6 @@ pub struct ClaudePane {
     pub hdr_claude_miss: u32,
     /// 마지막으로 읽은 출력 판. 아직이면 `None`(정본의 -1).
     pub scan_seq: Option<u64>,
-    pub cc_titled: Option<String>,
 }
 
 impl Default for ClaudePane {
@@ -108,7 +107,6 @@ impl Default for ClaudePane {
             hdr_claude: false,
             hdr_claude_miss: 0,
             scan_seq: None,
-            cc_titled: None,
         }
     }
 }
@@ -132,7 +130,6 @@ impl ClaudePane {
             busy_exit_miss: 0,
             hdr_claude: false,
             hdr_claude_miss: 0,
-            cc_titled: None,
             ..std::mem::take(self)
         };
     }

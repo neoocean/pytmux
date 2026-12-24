@@ -105,13 +105,17 @@ async def test_retired_allowlist_names_only_retired_option_lines():
     token_names = {bridge, *RETIRED_B2, *RETIRED_B3, *RETIRED_B4,
                    *RETIRED_USAGE, *RETIRED_MODEL, *account_and_debug}
     assert all(cmdmap.retired(name) is None for name in token_names)
-    retired_names = token_names | cmdmap.RETIRED_REC_COMMANDS.keys()
+    # (REC — pytmux-930 · 파일 관리자 — pytmux-1057 · 이름 동기화 — pytmux-1056 — 의 이름은 안내로
+    #  답한다: `RETIRED_COMMANDS`.)
+    retired_names = token_names | cmdmap.RETIRED_COMMANDS.keys()
     assert sg.RETIRED_REMOVALS, "비었으면 이 시험이 공허하다"
     retired_actions = {x.split("->", 1)[1] for x in sg.RETIRED_REMOVALS
                        if x.startswith("action:")
                        and _retired_command_of(x) in retired_names}
     # 은퇴한 화면이 직접 내던 조회 요청 → 그 화면의 명령(pytmux-884).
-    screen_requests = {"request_token_log": "claude-token-log"}
+    # pytmux-1057: 파일 관리자의 요청 넷(`cmdmap.RETIRED_MDIR_REQUESTS`) → `mdir`.
+    screen_requests = {"request_token_log": "claude-token-log",
+                       **{action: "mdir" for action in cmdmap.RETIRED_MDIR_REQUESTS}}
     retired_actions |= {a for a, cmd in screen_requests.items()
                         if cmd in retired_names}
     bad = sorted(x for x in sg.RETIRED_REMOVALS

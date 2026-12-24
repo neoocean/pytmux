@@ -48,7 +48,6 @@
     "layout-save": "레이아웃",
     "list-commands": "설정/기타",
     "list-keys": "설정/기타",
-    "mdir": "탐색",
     "merge-remote-tab": "설정/기타",
     "monitor-activity": "모니터",
     "monitor-bell": "모니터",
@@ -58,8 +57,6 @@
     "move-tab-last": "탭",
     "move-tab-left": "탭",
     "move-tab-right": "탭",
-    "namesync": "Claude",
-    "namesync-auto": "설정/기타",
     "ncd": "탐색",
     "nest-auto-attach": "설정/기타",
     "new-claude-tab": "탭",
@@ -167,7 +164,6 @@
     "mouse": "입력",
     "mouse-drag-copy": "입력",
     "mouse-drag-threshold": "입력",
-    "namesync-auto": "동작",
     "nest-auto-attach": "동작",
     "pane-border-status": "표시",
     "prefix": "입력",
@@ -411,11 +407,6 @@
       "cat": "Claude"
     },
     {
-      "name": "namesync",
-      "desc": "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux 탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)",
-      "cat": "Claude"
-    },
-    {
       "name": "prompt-history",
       "desc": "Claude 프롬프트 히스토리 팝업(`:`서 작성 중엔 직전 프롬프트 미리보기; 별칭 prompts·ph)",
       "cat": "Claude"
@@ -461,11 +452,6 @@
       "cat": "설정/기타"
     },
     {
-      "name": "mdir",
-      "desc": "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·정렬/필터·뷰어·압축 보기·F10 트리·F4 패널 cd(별칭 m)",
-      "cat": "탐색"
-    },
-    {
       "name": "ncd",
       "desc": "디렉토리 트리(Norton Change Directory 풍) — 루트→cwd 펼침·↑↓ 탐색·타이핑 찾기·Enter cd·⇧Enter/^O 새 패널(별칭 nc)",
       "cat": "탐색"
@@ -495,12 +481,8 @@
     "ime-autoswitch",
     "ime-autoswitch-mode",
     "ime-indicator",
-    "m",
-    "mdir",
-    "namesync",
     "nc",
     "ncd",
-    "nsync",
     "open-cal",
     "open-calendar",
     "open-clock",
@@ -592,7 +574,6 @@
     "exit-bang",
     "shell-integration",
     "prompt-history-bar",
-    "namesync-auto",
     "claude-restore",
     "win-mouse-motion",
     "vt-parser",

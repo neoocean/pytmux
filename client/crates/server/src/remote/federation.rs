@@ -35,7 +35,6 @@ const LOCAL_STATUS_KEYS: &[&str] = &[
     "exit_empty",
     "exit_bang",
     "history_limit",
-    "namesync_auto",
     "claude_restore",
     "shell_integration",
     "prompt_history_bar",

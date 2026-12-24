@@ -9,8 +9,7 @@ GUI 가 기능을 받는 길 — 서버가 화면 스펙(`plugin_screen`)·셀 �
 # 이름
 
 함수 이름은 와이어 훅 이름 그대로다(`plugin_screen` …). 와이어 메시지·액션 이름·스펙 모양은
-바꾸지 않는다(사용자 결정 D1 — 이름 정리는 S19). 그래서 코어의 호출 자리를 재는 시험
-(`test_screen_specs` 의 «닫혔다를 흘리는 자리가 하나») 과 GUI 대장의 다리 이름
+바꾸지 않는다(사용자 결정 D1 — 이름 정리는 S19). 그래서 GUI 대장의 다리 이름
 (`client/scripts/gen_feature_surface.py` 가 이 파일의 최상위 `def plugin_*` 를 AST 로 읽는다)이 그대로 산다.
 
 # 화면 — «이름/id → 담당» 표
@@ -24,9 +23,14 @@ GUI 가 기능을 받는 길 — 서버가 화면 스펙(`plugin_screen`)·셀 �
 종전 순회에서 걷은 것 둘:
 
 - `plugin_reopen`(«남의 화면으로 넘긴다» · `Registry._reopen`) — 그 응답을 내는 기능이 0 이었다
-  (죽은 길). mdir 의 `F10`(트리 → ncd)은 ncd 를 직접 부른다(`mdir/__init__.py` `do == "tree"`).
-- 비담당 기능의 곁일 — mdir·ncd 는 이름을 보기 **전에** `state.setdefault(...)` 를 해서, 남의 화면
+  (죽은 길).
+- 비담당 기능의 곁일 — ncd 는 이름을 보기 **전에** `state.setdefault(...)` 를 해서, 남의 화면
   요청이 지나가기만 해도 그 클라 보관함에 빈 칸이 생겼다. 와이어에는 안 나가는 칸이다.
+
+그 뒤에 걷은 것 하나(pytmux-1057): «화면이 값을 남기고 닫혔다» 를 듣는 길(`SCREEN_CLOSED` 표 ·
+`plugin_screen_closed`). 듣는 기능이 파일 관리자(mdir) 하나였다 — `F10` 으로 연 ncd 트리에서 고른
+자리로 그 판이 옮겨 가는 연동(pytmux-207). mdir 이 은퇴해 듣는 쪽이 0 이 됐으므로 표·함수·코어의
+부르는 자리(`servercmd._send_plugin_screen_response`)를 함께 걷었다.
 
 # 오버레이·배지 — 와이어 이름 + 차례 튜플
 
@@ -52,12 +56,10 @@ from __future__ import annotations
 _MODULES = {
     "calendar": "pytmuxlib.overlays.calendar",
     "claude-code": "pytmuxlib.claude",
-    "claude-name-sync": "pytmuxlib.claude.namesync",
     "claude-prompt-history": "pytmuxlib.claude.prompthistory",
     "claude-resume": "pytmuxlib.claude.resume",
     "clock": "pytmuxlib.overlays.clock",
     "ime-indicator": "pytmuxlib.ime",
-    "mdir": "pytmuxlib.mdir",
     "ncd": "pytmuxlib.ncd",
     "p4-show-submitted-changelists": "pytmuxlib.p4changes",
 }
@@ -73,8 +75,10 @@ def _feature(name):
 
 #: (담당, 여는 이름들, 화면 id 들) — 차례는 종전 순회 차례. 글자는 각 기능의 표와 같아야 한다
 #: (claude: `turnspanel.NAMES`·`screenspec` 이름 표 / `turnspanel.IDS`·`screenspec.IDS` ·
-#: namesync: `screenspec.NAMES` / `SID`·`FORM_ID` · prompt-history `_OPEN_ALIASES` · resume `_ALIASES` ·
-#: mdir `ARC_ID`·`OW_ID` · p4changes `_ALIASES`) — 시험이 대조한다.
+#: prompt-history `_OPEN_ALIASES` · resume `_ALIASES` ·
+#: p4changes `_ALIASES`) — 시험이 대조한다.
+#: (파일 관리자 `mdir`·`m` / `mdir`·`mdir-arc`·`mdir-ow` 줄은 pytmux-1057 에서 은퇴했다 — 그 이름과
+#: 화면 id 는 표 밖이고, 은퇴 표 `claude.cmdmap` 이 안내로 답한다: `servercmd`.)
 SCREEN_OWNERS = (
     ("claude-code",
      ("claude-turns", "turns",
@@ -82,10 +86,8 @@ SCREEN_OWNERS = (
       "claude-perm-mode", "claude-remote-control"),
      ("claude-turns", "claude-turn-detail",
       "pc-queue", "claude-perm-mode", "claude-remote-control")),
-    ("claude-name-sync", ("namesync", "nsync"), ("namesync", "namesync-form")),
     ("claude-prompt-history", ("prompt-history", "prompts", "ph"), ("prompt-history",)),
     ("claude-resume", ("claude-resume", "claude-sessions", "cr"), ("claude-resume",)),
-    ("mdir", ("mdir", "m"), ("mdir", "mdir-arc", "mdir-ow")),
     ("ncd", ("ncd", "nc"), ("ncd",)),
     ("p4-show-submitted-changelists", ("p4changes", "submitted", "p4-changes"),
      ("p4changes",)),
@@ -108,10 +110,6 @@ def _index(col):
 SCREEN_BY_NAME = _index(1)
 SCREEN_BY_ID = _index(2)
 
-#: 화면이 값을 남기고 닫혔을 때 듣는 기능(ncd 트리 → mdir 이동 · pytmux-207).
-SCREEN_CLOSED = ("mdir",)
-
-
 def _owner(table, key):
     # 와이어 값이다 — 목록 같은 해시 불가 값이 와도 넘어지지 않게(종전 `in 튜플` 비교와 같은 답).
     return table.get(key) if isinstance(key, str) else None
@@ -129,17 +127,6 @@ def plugin_screen(server, sess, req):
     if owner is None:
         return None
     return _feature(owner).plugin_screen(server, sess, req)
-
-
-def plugin_screen_closed(server, sess, req, closed) -> list:
-    """한 화면이 값을 남기고 닫혔다(`closed` = 나가는 `plugin_screen_close`) — 듣는 기능이 낸
-    새 스펙(또는 awaitable)의 목록. 아무도 안 집으면 빈 목록."""
-    out = []
-    for name in SCREEN_CLOSED:
-        got = _feature(name).plugin_screen_closed(server, sess, req, closed)
-        if got is not None:
-            out.append(got)
-    return out
 
 
 # ---- 오버레이(Tier B/D) ----

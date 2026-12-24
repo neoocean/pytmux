@@ -4,7 +4,7 @@
 
 종전에는 렌더·상태줄·키·클릭·틱마다 클라가 레지스트리의 `client_*(…)` 를 불러
 «이 훅을 가진 플러그인» 을 `getattr` 로 찾았고, 기능의 진입점(`toggle_clock`·
-`request_mdir_list` …)은 `attach_client` 가 앱 인스턴스에 **런타임에** 붙였다. 그래서 코어의
+`request_nc_list` …)은 `attach_client` 가 앱 인스턴스에 **런타임에** 붙였다. 그래서 코어의
 호출 자리마다 «없으면 None» 인 `getattr` 방어가 퍼져 있었다.
 
 이제 기능은 코어 패키지이고(S06·S07) 늘 실린다. 그래서:
@@ -36,9 +36,9 @@ import** 다 — 최상단에서 읽으면 `client` ↔ `clientfeatures` 순환�
 """
 from __future__ import annotations
 
-from . import ime, mdir, ncd, p4changes
+from . import ime, ncd, p4changes
 from . import claude as _claude
-from .claude import namesync, prompthistory, resume
+from .claude import prompthistory, resume
 from .overlays import calendar as _calendar
 from .overlays import clock
 
@@ -57,8 +57,8 @@ CAPS = ("blocks",)
 
 #: `init_state` 의 차례 — 종전 `attach_client` 순회 차례(`FEATURE_PACKAGES` 에서 진입점 없는
 #: `claude.exitbang` 을 뺀 것). 차례 오라클이 `FEATURE_PACKAGES` 와 대조한다.
-INIT_ORDER = (_blocks_pkg, _calendar, _claude, namesync, prompthistory, resume,
-              clock, ime, mdir, ncd, p4changes)
+INIT_ORDER = (_blocks_pkg, _calendar, _claude, prompthistory, resume,
+              clock, ime, ncd, p4changes)
 
 
 def caps():
@@ -85,10 +85,14 @@ def unload(app):
 def handle_command(app, c, args):
     """명령 프롬프트의 명령 `c` 를 처리한 기능이 있으면 True(첫 처리자가 먹는다)."""
     b = _blocks()
+    # (`namesync`·`nsync`·`namesync-auto` 는 pytmux-1056 에서 은퇴했다 — 은퇴 표
+    #  `claude.cmdmap.RETIRED_COMMANDS` 를 보는 `_claude.handle_command` 가 안내로 답한다.)
+    # (`mdir`·`m` 은 pytmux-1057 에서 은퇴했다 — 은퇴 표 `claude.cmdmap.RETIRED_COMMANDS` 를 보는
+    #  `_claude.handle_command` 가 안내로 답한다. 서버로는 아무것도 안 보낸다.)
     for fn in (b.handle_command, _calendar.handle_command, _claude.handle_command,
-               namesync.handle_command, prompthistory.handle_command, resume.handle_command,
+               prompthistory.handle_command, resume.handle_command,
                clock.handle_command, ime.handle_command,
-               mdir.handle_command, ncd.handle_command, p4changes.handle_command):
+               ncd.handle_command, p4changes.handle_command):
         if fn(app, c, args):
             return True
     return False
@@ -98,8 +102,12 @@ def handle_message(app, msg):
     """코어가 모르는 서버 메시지(t)를 처리한 기능이 있으면 True(첫 처리자가 먹는다)."""
     b = _blocks()
     # (claude 의 `token_log` 갈래는 pytmux-884 에서 토큰 팝업과 함께 걷었다.)
-    for fn in (b.handle_message, namesync.handle_message,
-               resume.handle_message, mdir.handle_message, ncd.handle_message,
+    # (이름 동기화의 `namesync_config`·`namesync_saved` 갈래는 pytmux-1056 에서 걷었다 — 새 서버는
+    #  그 프레임을 내지 않는다.)
+    # (파일 관리자의 `mdir_list`·`mdir_result`·`mdir_view`·`mdir_arc` 갈래는 pytmux-1057 에서 걷었다 —
+    #  새 서버는 그 프레임을 내지 않는다.)
+    for fn in (b.handle_message,
+               resume.handle_message, ncd.handle_message,
                p4changes.handle_message):
         if fn(app, msg):
             return True
@@ -400,9 +408,6 @@ class FeatureAppMixin:
         """사용량 배지·esc 동선 «사용량» — `:claude-usage` 와 같은 길(pytmux-884 §13 Q2)."""
         return _claude.refresh_usage(self)
 
-    def open_namesync(self):
-        namesync.open_namesync(self)
-
     def open_prompt_history(self, pane_id=None):
         prompthistory.open_prompt_history(self, pane_id)
 
@@ -410,18 +415,6 @@ class FeatureAppMixin:
         resume.request_claude_sessions(self)
 
     # ---- 탐색 · Perforce ----
-    def request_mdir_list(self, path=None):
-        mdir.request_mdir_list(self, path)
-
-    def request_mdir_op(self, **kw):
-        mdir.request_mdir_op(self, **kw)
-
-    def request_mdir_view(self, path):
-        mdir.request_mdir_view(self, path)
-
-    def request_mdir_arc(self, path):
-        mdir.request_mdir_arc(self, path)
-
     def request_nc_list(self, path=None):
         ncd.request_nc_list(self, path)
 

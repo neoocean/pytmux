@@ -426,7 +426,7 @@ pub static LEDGER: &[Row] = &[
     r(
         Axis::Screen,
         "SpecView",
-        Class::SameFeature("command_cats:mdir"),
+        Class::SameFeature("command_cats:ncd"),
         "정본도 플러그인 화면을 그린다 — 다만 저쪽은 **플러그인마다 다른 Textual 클래스**라 \
          이름이 하나로 안 정해진다(우리는 한 판이 여러 모양을 다 그린다). 모양·`do` 배선·\
          줄의 어휘를 재는 자는 따로 셋이다(`spec_screen_conformance` · \
@@ -706,15 +706,7 @@ pub static LEDGER: &[Row] = &[
          탭 칩 안의 × (같은 뜻·같은 확인 갈래·늘 그림 · pytmux-594)",
         "없음 — 같은 길이 다른 자리에 있다",
     ),
-    // ── 판의 손 ───────────────────────────────────────────────────────────────
-    d(
-        Axis::ScreenHand,
-        "PluginView:name-sync-form",
-        Class::Pixels,
-        "규칙 폼 — 정본 `RuleFormScreen` 은 칸마다 입력란이고, GUI 는 줄마다 값이 붙은 판에서 `Enter` 가 \
-         그 칸을 묻는다(TUI 식 입력 위젯을 흉내내지 않는다 · pytmux-615). 칸 넷·`Ctrl+S` 저장·비면 거절은 같다",
-        "없음 — 같은 칸·같은 저장·같은 거절",
-    ),
+    // (판의 손 `PluginView:name-sync-form` — 이름 동기화 규칙 폼 — 은 pytmux-1056 에서 그 화면과 함께 걷었다.)
     // ── 판의 항목 ─────────────────────────────────────────────────────────────
     d(
         Axis::ScreenItems,

@@ -222,6 +222,10 @@ pub static EN: &[(&str, &str)] = &[
     ("사용량을 다시 부릅니다… (OAuth 사용량 API)", "Refreshing usage… (OAuth usage API)"),
     // pytmux-930 — 출력 캡처(REC)·replay 은퇴 안내(`ccmsg.retired_rec`).
     ("출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.", "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files."),
+    // pytmux-1057 — 파일 관리자(mdir) 은퇴 안내(`ccmsg.retired_mdir`).
+    ("파일 관리자(mdir)는 은퇴했습니다. 디렉터리 트리는 ncd 로 엽니다.", "The file manager (mdir) has been retired. Open the directory tree with ncd."),
+    // pytmux-1056 — 디렉토리별 이름 동기화(namesync) 은퇴 안내(`ccmsg.retired_namesync`).
+    ("디렉토리별 이름 동기화(namesync)는 은퇴했습니다. 탭·패널·Claude 세션 이름을 자동으로 바꾸지 않습니다(저장해 둔 규칙은 지우지 않았습니다).", "Per-directory name sync (namesync) has been retired. Tab, pane and Claude session names are no longer changed automatically (your saved rules were not deleted)."),
     ("삭제 {n}건", "Deleted {n}"),
     ("삭제 {n}건 · 실패 {f}건", "Deleted {n} · {f} failed"),
     ("새 디렉터리 {n}건", "Created {n}"),
@@ -242,7 +246,6 @@ pub static EN: &[(&str, &str)] = &[
     ("이동 {n}건", "Moved {n}"),
     ("이동 {n}건 · 실패 {f}건", "Moved {n} · {f} failed"),
     ("이동 — 대상 디렉터리 ({n}개)", "Move — destination directory ({n})"),
-    ("이름 동기화 규칙", "Name sync rules"),
     ("이름 변경 {n}건", "Renamed {n}"),
     ("이름 변경 {n}건 · 실패 {f}건", "Renamed {n} · {f} failed"),
     ("이름 변경은 하나씩만 됩니다", "Rename takes one at a time"),
@@ -284,7 +287,7 @@ pub static EN: &[(&str, &str)] = &[
     ("프롬프트 클리어 큐", "Prompt-clear queue"),
     ("프롬프트 히스토리", "Prompt history"),
     ("항목이 너무 많아 일부만 보입니다", "Too many entries — showing only some"),
-    // ── 스펙 판 정본 맞추기(pytmux-611~616) — mdir·ncd·p4·namesync·프롬프트 이력 ──
+    // ── 스펙 판 정본 맞추기(pytmux-611~616) — mdir·ncd·p4·프롬프트 이력 ──
     ("Enter 들어가기 · Backspace/. 상위 · \\ 최상위 · Esc 나가기", "Enter open · Backspace/. up · \\ top · Esc leave"),
     ("지원하지 않는 압축 형식", "Unsupported archive format"),
     ("찾기", "Find"),
@@ -296,18 +299,7 @@ pub static EN: &[(&str, &str)] = &[
     ("건너뛰기", "Skip"),
     ("대상에 같은 이름이 있습니다", "Destination has same name(s)"),
     ("압축 보기: 읽기전용", "Archive view: read-only"),
-    ("규칙이 없습니다. [a] 또는 [Enter](현재 cwd)로 추가하세요.", "No rules. Add with [a] or [Enter] (current cwd)."),
-    ("경로와 키워드는 필수입니다.", "Path and keyword are required."),
-    ("규칙 추가 — Ctrl+S 저장 · Esc 취소", "Add rule — Ctrl+S save · Esc cancel"),
-    ("규칙 수정 — Ctrl+S 저장 · Esc 취소", "Edit rule — Ctrl+S save · Esc cancel"),
-    ("Enter 그 칸 고치기 · Ctrl+S 저장 · Esc 취소", "Enter edit that field · Ctrl+S save · Esc cancel"),
-    ("↑↓ 이동 · [a]추가 [e]수정 [d]삭제 · [Enter] 현재 cwd 로 추가 · [Esc] 저장·닫기", "↑↓ move · [a]add [e]edit [d]delete · [Enter] add current cwd · [Esc] save & close"),
-    ("호스트(비우면 모든 머신)", "Host (blank = any machine)"),
-    ("키워드(탭·패널·Claude 세션 이름)", "Keyword (tab · pane · Claude session name)"),
-    ("OS: darwin/linux/windows(비우면 모든 OS)", "OS: darwin/linux/windows (blank = any OS)"),
-    ("경로(정확히 이 디렉토리에서 실행 시)", "Path (matched when Claude runs in exactly this directory)"),
     ("저장", "Save"),
-    ("namesync — 이름 동기화 규칙", "namesync — name-sync rules"),
     ("새 탭에서 세션 리줌: {title}", "Resuming in new tab: {title}"),
     ("압축 보기 — {path}", "Archive — {path}"),
     ("{n}개를 지웁니다 — 되돌릴 수 없습니다\n디렉토리 {d}개 포함 — 하위까지 영구 삭제됩니다", "Deleting {n} — this cannot be undone\n{d} director(y/ies) included — deleted permanently"),
@@ -421,9 +413,12 @@ pub static EN: &[(&str, &str)] = &[
         "↑↓ 이동 · Enter 상세 · c 턴 복사 · p 프롬프트 · r 답 · Esc 닫기",
         "↑↓ move · Enter detail · c copy turn · p prompt · r answer · Esc close",
     ),
-    ("이 패널의 세션", "this pane's session"),
-    ("세션 추정(입력 이력 없음)", "session guessed (no input history)"),
-    ("⚠ 다른 패널의 세션일 수 있음", "⚠ may be another pane's session"),
+    // 판 위 한 줄(세션 파일 · 짝 확신도)과 끊긴 턴의 줄 — 자리가 있어 서버가 **재료째** 싣는다
+    // (pytmux-1046). 확신도를 인자로 넘기면 그 조각만 서버 말로 남으므로 갈래마다 글 하나다.
+    ("{file} · 이 패널의 세션", "{file} · this pane's session"),
+    ("{file} · 세션 추정(입력 이력 없음)", "{file} · session guessed (no input history)"),
+    ("{file} · ⚠ 다른 패널의 세션일 수 있음", "{file} · ⚠ may be another pane's session"),
+    ("{label}  (중단됨)", "{label}  (interrupted)"),
     ("답 {chars}자 · 도구 {tools}", "answer {chars} chars · tools {tools}"),
     ("턴 #{n}", "Turn #{n}"),
     ("──── 답 ────", "──── answer ────"),
@@ -435,13 +430,13 @@ pub static EN: &[(&str, &str)] = &[
         "Not a Claude pane — open this from a pane running Claude",
     ),
     ("이 패널의 Claude 세션 기록을 못 찾았다", "Couldn't find this pane's Claude session transcript"),
-    ("복사할 글이 없다(빈 {what})", "Nothing to copy (empty {what})"),
-    ("프롬프트", "prompt"),
-    ("답", "answer"),
+    // 빈 복사 알림은 갈래마다 **자리 없는 글 하나**다(pytmux-1046 — 종전 «빈 {what}» 은 `what` 에
+    // 서버 로케일 낱말이 실려 `Nothing to copy (empty 답)` 이 됐다). 자리가 없어 원문이 곧 키다 —
+    // 재료를 안 싣는 옛 판 서버의 같은 글도 이 두 줄로 옮겨진다.
+    ("복사할 글이 없다(빈 프롬프트)", "Nothing to copy (empty prompt)"),
+    ("복사할 글이 없다(빈 답)", "Nothing to copy (empty answer)"),
     // ── claude-resume · 세션 리줌 판(`cresume.*`) ──
     ("Claude 세션 리줌", "Resume Claude session"),
     ("↑↓ 이동 · Enter 새 탭에서 리줌 · Esc 닫기", "↑↓ move · Enter resume in new tab · Esc close"),
     ("(이 머신에 리줌할 세션이 없습니다)", "(no resumable sessions on this machine)"),
-    // ── claude-name-sync · 저장 알림(`nsmsg.saved`) ──
-    ("namesync: 규칙 {n}개 저장됨", "namesync: {n} rule(s) saved"),
 ];

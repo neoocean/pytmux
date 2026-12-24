@@ -751,6 +751,14 @@ def nests(m):
                f"\x1bP>|pytmux-ssh;{b(tok + chr(10) + 'ssh' + chr(10) + '-J')}{st}", f"\x1bP>|pytmux-ssh;{b(tok + chr(10) + '-p' + chr(10) + '22' + chr(10) + 'h')}{st}", "\x1bP>|pytmux-nest;Q" + st, "\x1bP>|pytmux-nest;QQ" + st,
                "\x1bP>|pytmux-nest;QQ=QUFB" + st, "\x1bP>|pytmux-nest;=QUFB" + st, "\x1bP>|pytmux-nest;QUFBQ===QUFB" + st,
                "\x1bP>|pytmux-nest;/w==" + st, "\x1bP>|pytmux-nest;" + st]
+    # 래퍼가 실제로 보내는 꼴(pytmux-1045). 첫 줄이 프로그램 이름인 지금 래퍼와, 인자만 싣던 옛 래퍼
+    # 둘 다 같은 목적지로 읽혀야 한다 — 옛 래퍼 파일은 패널을 새로 띄울 때까지 남는다.
+    typed = [["myhost"], ["-p", "22", "myhost"], ["-J", "jump", "myhost"], ["myhost", "ls"], ["-4", "myhost"]]
+    reports = [[name] + args for name in ("ssh", "autossh") for args in typed] + typed
+    reports += [["autossh", "-M", "0", "myhost"], ["-M", "0", "myhost"], [], ["ssh"], ["ssh", "ssh"], ["", "ssh", "", "h"],
+                ["/usr/bin/ssh", "h"], ["ssh.exe", "h"], ["--", "ssh"]]
+    report = [{"lines": r, "argv": sw.report_argv(r), "out": list(sw.parse_dest_jump(sw.report_argv(r)))} for r in reports]
+    streams += [f"\x1bP>|pytmux-ssh;{b(chr(10).join([tok] + r))}{st}" for r in reports]
     rng = random.Random(7)
     scans = []
     Pty = m.serverpty.ServerPtyMixin
@@ -777,7 +785,8 @@ def nests(m):
                           "dest": pane._ssh_dest, "jump": pane._ssh_jump, "asked": asked})
     long = {str(i): s for i, s in enumerate(streams) if len(s) >= 200}
     folded = {k: s.replace("A" * 8192, "{A8192}") for k, s in long.items()}
-    return {"parse": parse, "tree": tree, "match": match, "local": local, "token": tok, "scans": scans, "long": folded,
+    return {"parse": parse, "tree": tree, "report": report, "match": match, "local": local, "token": tok, "scans": scans,
+            "long": folded,
             "ack": sw.NEST_ACK.decode(),
             "wrapper": sw._WRAPPER_SH % {"marker": sw.NEST_MARKER, "tokenv": sw.NEST_TOKEN_ENV},
             "env": [sw.NEST_MARKER, sw.NEST_TOKEN_ENV]}

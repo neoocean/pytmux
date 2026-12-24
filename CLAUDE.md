@@ -20,6 +20,7 @@ Python/Textual 기반 tmux 유사 터미널 멀티플렉서. 단일 서버(데�
 | 서버 | 파이썬 데몬(정본) | `pytmux.py` · `pytmuxlib/` |
 | 클라 1 | 파이썬 Textual — **의미의 권위** | `pytmuxlib/client*.py` |
 | 클라 2 | Rust GUI `pytmux-gui` | `client/crates/gui/` |
+| 서버 2 | Rust 서버 `pytmux-server` — **고른 사람에게만**(`set server-impl rust` · 기본값은 파이썬) | `client/crates/server/` · 선빌드 `client/build/` |
 
 둘 다 **같은 소켓 프로토콜**로 같은 서버에 **동시에** 붙는다(회귀시키지 않는다). 파이썬이
 정본이라는 뜻은 *무엇이 맞는가*의 권위라는 것이지 유일한 제품이라는 뜻이 아니다 — 새 조작
@@ -92,6 +93,25 @@ GUI 의 것으로 얹는다(TUI 식 텍스트 위젯을 흉내내지 않는다).
     발견). 실험용으로 띄울 땐 **항상** `PYTMUX_HOME` 을 먼저 세운다. 반대로 클라 이진
     자체를 이름으로 치우는 건 안전하다(`pytmux-gui` 는 우리 것뿐) —
     위험한 것은 **`pythonw`·`python`** 이다.
+  - ☠ **Rust 서버(`pytmux-server`)도 같은 규칙이다 — 이름으로 죽이지 않는다**(pytmux-1044).
+    사용자가 설정에 `set server-impl rust` 를 두면 **라이브 서버와 그 pty-host 의 이름이
+    `pytmux-server`(Windows 선빌드는 `pytmux-server-windows-x64.exe`)다** — 위의 `pythonw` 와
+    똑같이 내 실험 서버와 구분되지 않는다. Windows 의 `OpenConsole.exe` 도 마찬가지다(서버의
+    번들 ConPTY 이고 Windows Terminal 도 같은 이름을 쓴다). 격리·내리기·확인은 위와 한 글자도
+    다르지 않다: `PYTMUX_HOME=<스크래치>` 로 띄우고 · 그 홈에서 `pytmux.py kill-server --yes`
+    (Rust 서버도 이 명령에 답하고 제 pty-host 까지 거둔다) · 그 홈의 상태 파일로 확인 · 남으면 pid 로만.
+  - ★ **어느 서버가 뜨는지는 런처가 정한다 — 그래서 `PYTMUX_CONFIG` 까지 세운다.** 차례는
+    `PYTMUX_SERVER_BIN=<이진 경로>` → 설정 파일의 `set server-impl rust` → **파이썬(기본값)**.
+    `PYTMUX_HOME` 만 세우고 `PYTMUX_CONFIG` 를 안 세우면 런처는 탐색 차례를 따라 **이 상자의
+    진짜 설정**을 읽는다 — 거기 `set server-impl rust` 가 있으면 «파이썬 서버를 띄웠다» 고 믿은
+    실험이 Rust 서버로 돈다(반대도 같다). 값은 **실제로 만든 빈 파일**의 경로다(없는 파일을
+    가리키면 그 자리를 건너뛴다 — 아래 `child_env` ☠ 와 같은 함정).
+    ⛔ `rust` 를 골랐는데 이진이 없으면 런처는 **실패한다** — 파이썬 서버로 대신 띄우지 않는다
+    (어느 구현이 도는지 모르고 쓰게 하지 않으려는 것 · 사유에 찾아본 자리가 실린다). 이진을 찾는
+    자리는 `$PYTMUX_SERVER_DIR` → 런처 옆 → `client/build/` → PATH 이고 `client/target/` 의 개발
+    빌드는 **안 본다**(개발 빌드는 `PYTMUX_SERVER_BIN` 으로 준다). `server-impl` 은 서버를 **새로
+    띄울 때만** 본다 — `restart-server` 는 도는 구현을 유지한다. 전문 = `client/build/README.md`
+    §Rust 서버 · 재는 것은 `tests/test_server_impl.py`.
   - 증상 참고: 서버가 밖에서 강제 종료되면 클라는 재접속 실패 후
     `msg.server_lost`("…재접속에 실패했습니다 — …강제 종료됐는지 확인")를 남기고 끝난다.
     bye 경로(`msg.server_terminated` = 의도된 종료)와 이 문구로 갈린다.
@@ -243,7 +263,7 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   프로세스 pty-host).
 - **기능(feature) = 코어 내장 패키지**(플러그인 제거 시리즈 완료 · 시나리오 = 트래커 문서
   `pytmux/plugin_removal_scenario_2026-12-06`): `pytmuxlib/{blocks, overlays/clock,
-  overlays/calendar, ime, mdir, ncd, p4changes, claude, claude/{exitbang, namesync,
+  overlays/calendar, ime, ncd, p4changes, claude, claude/{exitbang,
   prompthistory, resume}}`. 목록은 `pytmuxlib/features.py` 의 `FEATURE_PACKAGES`
   한 곳이고 `import_all()` 이 서버·클라 시작 때 전부 import 한다 — ⛔ **깨진 기능은 시작이
   시끄럽게 실패한다**(조용한 건너뜀 없음). **delete-to-disable 도 플러그인 매니저/`:plugins`
@@ -257,6 +277,11 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   능력 협상 없이 개명하지 않는다. 토큰 DB 는 **없다**(pytmux-885 · 토큰 은퇴 B6) — 서버는 DB 를
   열지도 `db/` 를 만들지도 않는다. 디스크에 남은 옛 DB(`pytmuxlib/claude/db/` · `<PYTMUX_HOME>/db` ·
   옛 `pytmuxlib/plugins/claude-code/db/`)는 사용자의 기록이라 **지우지 않는다**.
+  디렉토리별 이름 동기화(`namesync`)도 **없다**(pytmux-1056 · 2026-12-24 은퇴) — `namesync`·`nsync`·
+  `namesync-auto` 는 은퇴 안내로 답하고, 저장돼 있던 규칙(`opts.json` 의 `plugin_opts.namesync_rules`)은
+  사용자의 것이라 **지우지 않는다**(읽지도 않는다).
+  mdir 파일 관리자(`mdir`·`m`)도 **없다**(pytmux-1057 · 2026-12-24 은퇴) — 두 이름은 은퇴 안내로 답한다.
+  `ncd`(디렉터리 트리)는 남고, mdir 의 `F10` 이 그 트리를 빌리던 연동만 함께 사라졌다.
   ⚠ 클라 기능 훅은 **파이썬/Textual 모양**이라 Rust 클라에는 손으로 옮긴 것만 있다 — 「선언형으로
   바꿔 한 벌이 세 클라에」 계획(옛 M4)은 **폐기**됐다(플러그인 제거로 대체).
 - **`client/` — Rust 클라 워크스페이스**(Cargo). `crates/base`(상태·키맵·

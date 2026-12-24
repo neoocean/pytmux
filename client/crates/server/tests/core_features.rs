@@ -581,3 +581,136 @@ process.stdin.on("data", d => s += d).on("end", () => {
     assert!(!s.log().contains("mcpToken"));
     s.stop();
 }
+
+// ── 기능 화면을 여는 프레임과 그 안에서 누른 것 ──────────────────────────
+//
+// 정본 서버에 같은 프레임을 보내 받은 답과 같은지 본 값이다(상태가 있는 것은 클라가 사실 하나를 알린 뒤에).
+
+const SCREEN_CAPS: [&str; 4] = ["plugin_surface", "plugin_screen", "plugin_badges", "plugin_action"];
+
+fn no_screen(name: &str) -> Value {
+    json!({
+        "t": "notice", "sev": "warn", "key": "msg.plugin_screen_missing", "kw": {"name": name},
+        "text": format!("{name}: 이 기능은 화면 스펙을 제공하지 않습니다"),
+    })
+}
+
+/// 기능 화면에 대한 답(알림 · 화면 · 닫기).
+fn answered(m: &Value) -> bool {
+    matches!(m["t"].as_str(), Some("notice" | "plugin_screen" | "plugin_screen_close"))
+}
+
+#[test]
+fn a_plugin_open_frame_runs_a_command_or_opens_a_screen_or_says_no() {
+    let s = Server::start("popen");
+    let (mut c, pane) = s.attach(&SCREEN_CAPS);
+    // 셸이 뜨며 바뀌는 것들이 지나간 뒤에 센다.
+    c.type_line("echo zq-up");
+    c.until_text(pane, "zq-up");
+    // 그 값은 전체를 보낼 때의 상태줄에만 실린다.
+    let whole = |m: &&Value| m["t"] == "status" && !m["ime_show"].is_null();
+    assert_eq!(c.seen.iter().rev().find(whole).unwrap()["ime_show"], true);
+    let open = |c: &mut Client, name: &str, args: Value| c.cmd("plugin_open", json!({"name": name, "args": args}));
+
+    // 받는 기능이 없는 이름과 은퇴한 이름은 그 클라에 말해 준다.
+    open(&mut c, "no-such-screen", json!(["a", "", "b"]));
+    assert_eq!(c.until(answered), no_screen("no-such-screen"));
+    c.cmd("plugin_open", json!({}));
+    assert_eq!(c.until(answered), no_screen(""));
+    open(&mut c, "capture-output", json!([]));
+    assert_eq!(c.until(answered), json!({
+        "t": "notice", "sev": "info", "key": "ccmsg.retired_rec", "kw": {},
+        "text": "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.",
+    }));
+    // 은퇴한 파일 관리자(pytmux-1057)도 화면을 찾지 않고 안내로 답한다 — 별칭 `m` 도 같다.
+    for name in ["mdir", "m"] {
+        open(&mut c, name, json!([]));
+        assert_eq!(c.until(answered), json!({
+            "t": "notice", "sev": "info", "key": "ccmsg.retired_mdir", "kw": {},
+            "text": "파일 관리자(mdir)는 은퇴했습니다. 디렉터리 트리는 ncd 로 엽니다.",
+        }));
+    }
+
+    // 상태를 바꾸는 명령의 이름이면 화면을 찾지 않고 그 명령을 한다. 바뀐 것을 모두에게 알리고, 보낸
+    // 클라에는 전체를 한 번 더 보낸다.
+    for (word, want) in [("off", false), ("on", true)] {
+        let mark = c.seen.len();
+        open(&mut c, "ime-indicator", json!(["", word]));
+        for _ in 0..2 {
+            c.until(|m| m["t"] == "status" && m["ime_show"] == want);
+        }
+        let got: Vec<&str> = c.seen[mark..].iter().filter_map(|m| m["t"].as_str()).collect();
+        let layouts = got.iter().filter(|t| **t == "layout").count();
+        assert!(layouts >= 2 && !got.contains(&"notice"), "{got:?}");
+    }
+
+    // 화면의 이름이면 그 화면을 준다.
+    open(&mut c, "ncd", json!([]));
+    let tree = c.until(answered);
+    assert_eq!((&tree["t"], &tree["id"], &tree["kind"]), (&json!("plugin_screen"), &json!("ncd"), &json!("list")));
+    let keys = json!({"enter": "into", "right": "expand", "left": "collapse", "shift-enter": "newpane", "ctrl-o": "newpane"});
+    assert_eq!(tree["keys"], keys);
+    let here = &tree["rows"][tree["selected"].as_u64().unwrap() as usize];
+    assert_eq!((&here["tag"], &here["key"]), (&json!("cwd"), &tree["i18n"]["title"]["args"]["path"]), "{here}");
+    assert!(!s.log().contains("Traceback"), "{}", s.log());
+    s.stop();
+}
+
+#[test]
+fn a_plugin_action_frame_reaches_the_screen_it_names() {
+    let s = Server::start("pact");
+    let (mut c, pane) = s.attach(&SCREEN_CAPS);
+    let into = s.home.join("into");
+    std::fs::create_dir(&into).unwrap();
+    std::fs::write(into.join("zq-here.txt"), "").unwrap();
+    let act = |c: &mut Client, id: &str, action: &str, row: usize, input: &Value| {
+        c.cmd("plugin_action", json!({"id": id, "do": action, "row": row, "input": input}));
+    };
+    // 셸이 떠야 그 자리를 안다. 그 전에는 뿌리를 보인다.
+    c.type_line("echo zq-up");
+    c.until_text(pane, "zq-up");
+    c.cmd("client_fact", json!({"name": "ime", "value": "ko"}));
+    c.cmd("plugin_open", json!({"name": "ncd", "args": []}));
+    let tree = c.until(answered);
+    let at = tree["selected"].as_u64().unwrap() as usize;
+    let row = |spec: &Value, i: usize| spec["rows"][i].clone();
+    let (here, depth) = (row(&tree, at)["key"].clone(), row(&tree, at)["depth"].as_u64().unwrap());
+    assert_eq!((&tree["id"], &row(&tree, at)["expand"]), (&json!("ncd"), &json!("open")), "{}", row(&tree, at));
+    assert!(depth > 0, "시험이 뿌리에서 돈다: {here}");
+
+    // 편 줄을 접으면 그 아래가 사라지고 커서는 그 줄에 남는다. 접힌 줄에서 또 접으면 부모로 올라간다.
+    act(&mut c, "ncd", "collapse", at, &here);
+    let shut = c.until(answered);
+    let under = tree["rows"].as_array().unwrap()[at + 1..].iter().take_while(|r| r["depth"].as_u64() > Some(depth)).count();
+    assert_eq!((&shut["selected"], &row(&shut, at)["expand"]), (&json!(at), &json!("shut")));
+    assert_eq!(shut["rows"].as_array().unwrap().len() + under, tree["rows"].as_array().unwrap().len());
+    assert!(under > 0, "시험이 접을 것이 없다");
+    act(&mut c, "ncd", "collapse", at, &here);
+    let up = c.until(answered);
+    let parent = up["selected"].as_u64().unwrap() as usize;
+    assert_eq!((&up["rows"], row(&up, parent)["depth"].as_u64()), (&shut["rows"], Some(depth - 1)));
+    assert!(parent < at && row(&up, parent)["expand"] == "open", "{}", row(&up, parent));
+    act(&mut c, "ncd", "expand", at, &here);
+    let again = c.until(answered);
+    assert_eq!((&again["rows"], &again["selected"]), (&tree["rows"], &json!(at)));
+
+    // 그 화면이 모르는 동작과 없는 화면은 말해 준다. 닫기 확인 판의 답은 물은 적이 없으면 아무 일도 없다.
+    act(&mut c, "ncd", "nope", 0, &here);
+    assert_eq!(c.until(answered), no_screen("ncd"));
+    c.cmd("plugin_action", json!({"id": "close-busy", "do": "apply"}));
+    act(&mut c, "no-such", "x", 1, &json!("k"));
+    assert_eq!(c.until(answered), no_screen("no-such"));
+    c.cmd("plugin_action", json!({}));
+    assert_eq!(c.until(answered), no_screen(""));
+
+    // 고른 자리로 그 패널의 셸이 옮겨 가고 화면이 닫힌다.
+    let target = json!(into.to_str().unwrap());
+    act(&mut c, "ncd", "into", 0, &target);
+    assert_eq!(c.until(answered), json!({"t": "plugin_screen_close", "id": "ncd"}));
+    c.type_line(if cfg!(windows) { "dir /b" } else { "ls" });
+    c.until_text(pane, "zq-here.txt");
+    act(&mut c, "ncd", "close", 0, &Value::Null);
+    assert_eq!(c.until(answered), json!({"t": "plugin_screen_close", "id": "ncd"}));
+    assert!(!s.log().contains("Traceback"), "{}", s.log());
+    s.stop();
+}

@@ -141,19 +141,25 @@ impl Core {
         push(&mut out, &status);
         let (blocks, cwd) = (self.hub.conns[at].has("blocks"), self.hub.conns[at].has("cwd"));
         let tails = self.hub.conns[at].has("claude");
-        for &p in &panes {
-            if let Some(b) = self.pane_blocks(p).filter(|_| blocks) {
+        // 꼬리는 정본(`_send_full_inner`)처럼 **종류마다** 묶는다: blocks 전 패널 → cwd → claude.
+        // 패널마다 엮으면 패널이 둘 이상일 때 클라가 받는 프레임 순서가 정본과 갈린다.
+        for &p in panes.iter().filter(|_| blocks) {
+            if let Some(b) = self.pane_blocks(p) {
                 push(&mut out, &json!({"t": "blocks", "pane": p, "blocks": b}));
             }
-            let tail = self.hub.claude.panes.get(&p).and_then(|c| c.tail.as_ref());
-            if let Some(tail) = tail.filter(|_| tails) {
-                push(&mut out, &json!({"t": "claude", "pane": p, "tail": tail}));
-            }
+        }
+        for &p in panes.iter().filter(|_| cwd) {
             let Some(slot) = self.hub.panes.get_mut(&p) else { continue };
             let d = slot.io.screen().blocks.cwd().map(str::to_owned);
-            if let Some(d) = d.filter(|_| cwd) {
+            if let Some(d) = d {
                 push(&mut out, &json!({"t": "cwd", "pane": p, "cwd": d}));
                 slot.cwd_sent = Some(d);
+            }
+        }
+        for &p in panes.iter().filter(|_| tails) {
+            let tail = self.hub.claude.panes.get(&p).and_then(|c| c.tail.as_ref());
+            if let Some(tail) = tail {
+                push(&mut out, &json!({"t": "claude", "pane": p, "tail": tail}));
             }
         }
         self.hub.send_bytes(id, out.into());
@@ -214,7 +220,7 @@ impl Core {
             "coalesce_repaints": o.coalesce_repaints, "nest_auto_attach": o.nest_auto_attach,
             "vt_parser": o.vt_parser, "window_size": o.window_size.as_str(),
             "exit_empty": o.exit_empty, "exit_bang": o.exit_bang,
-            "prompt_history_bar": o.prompt_history_bar, "namesync_auto": o.namesync_auto,
+            "prompt_history_bar": o.prompt_history_bar,
             "claude_restore": o.claude_restore, "history_limit": o.history_limit,
             "auto_rename": win.is_none_or(|w| w.auto_rename),
             "border_status": win.is_some_and(|w| w.border_status),

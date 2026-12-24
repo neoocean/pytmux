@@ -1,6 +1,6 @@
 //! 정본(파이썬)의 글자·값 규칙 가운데 Rust 표준과 다른 것들.
 //!
-//! 기능 다섯(blocks·overlays·ncd·p4changes·mdir)이 같이 쓴다. 정본의 답이 곧 와이어에 실리므로
+//! 기능 넷(blocks·overlays·ncd·p4changes)이 같이 쓴다. 정본의 답이 곧 와이어에 실리므로
 //! `str.strip`·`int()`·`str.splitlines` 의 경계까지 같은 답을 낸다.
 
 use chrono::{DateTime, Local, NaiveDateTime};

@@ -191,7 +191,8 @@ impl Exact {
         self.stale.remove(key);
     }
 
-    /// 클라가 일을 맡긴다. 맡았으면 `Ok` 이고 부른 쪽이 [`CTRL_G`] 를 쓴다. 아니면 거절 회신이다.
+    /// 클라가 일을 맡긴다. 맡았으면 `Ok` 이고 부른 쪽이 [`CTRL_G`] 를 쓴다(못 쓰면
+    /// [`unwritten`](Self::unwritten)). 아니면 거절 회신이다.
     pub fn start(&mut self, client: u64, msg: &Map<String, Value>, at: At, now: f64) -> Result<(), Value> {
         let op = msg.get("op").and_then(Value::as_str).filter(|o| ["read", "write"].contains(o));
         let int = |k: &str| msg.get(k).filter(|v| v.is_i64() || v.is_u64());
@@ -236,6 +237,13 @@ impl Exact {
         let job = Job { token, client, reply, write, path: None, until: now + CLAIM_LIMIT };
         self.jobs.insert(key.to_owned(), job);
         Ok(())
+    }
+
+    /// 맡긴 일의 [`CTRL_G`] 를 그 셸에 못 썼다. 일을 거두고 그 클라에 보낼 거절을 준다.
+    ///
+    /// 기한을 기다리지 않는다. 흔적도 안 남긴다 — 키가 안 갔으니 늦게 뜰 도우미가 없다.
+    pub fn unwritten(&mut self, key: &str) -> Option<(u64, Value)> {
+        Some(self.jobs.remove(key)?.said("no_pane", Value::Null))
     }
 
     /// 도우미의 물음에 답한다.

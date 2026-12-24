@@ -32,8 +32,9 @@ from pytmuxlib.servercmd import _CMD_TABLE
 #: 은퇴 B3 — 에서, `claude-token-log`·`model` 은 pytmux-884(B5)에서 은퇴했다 · 아래 RETIRED.)
 REVIVED = (
     # (`capture-output`·`capture-toggle` 는 pytmux-930 에서 REC 와 함께 은퇴했다 · 아래 RETIRED.)
+    # (`namesync` 는 pytmux-1056 에서 이름 동기화와 함께 은퇴했다 · 아래 RETIRED.)
     "ime-indicator",
-    "namesync", "prompt-clear-queue", "prompt-history-lines",
+    "prompt-clear-queue", "prompt-history-lines",
 )
 
 #: Claude Code CLI 가 스스로 하게 돼 **일부러 걷은** 이름(계획
@@ -57,6 +58,11 @@ RETIRED = (
     "model", "model-config", "claude-model",
     # pytmux-930 — 출력 캡처(REC)와 replay. 안내(`ccmsg.retired_rec`)로만 답한다.
     "capture-output", "capture-toggle", "replay", "record",
+    # pytmux-1057 — Mdir III 풍 파일 관리자와 그 별칭. 안내(`ccmsg.retired_mdir`)로만 답한다.
+    "mdir", "m",
+    # pytmux-1056 — 디렉토리별 이름 동기화의 규칙 편집기와 자동 통일 토글. 안내
+    # (`ccmsg.retired_namesync`)로만 답한다(그 시험은 `test_claude_name_sync.py`).
+    "namesync", "nsync", "namesync-auto",
 )
 
 
@@ -111,7 +117,8 @@ async def test_every_advertised_command_is_advertised_by_someone_alive():
     from pytmuxlib import clientutil as cu       # 광고 = 도구 표(pytmux-807 S08)
     advertised = {row[0] for row in cu.TOOL_COMMANDS}
     # 바닥 — pytmux-884(B5)가 토큰 팝업 이름 다섯·한도 판·모델을 광고에서 빼 29 가 됐다.
-    assert len(advertised) >= 25, f"광고 목록이 너무 적다({len(advertised)})"
+    # 그 뒤 은퇴(REC · 파일 관리자 · pytmux-1056 의 이름 동기화 `namesync`)로 24 가 됐다.
+    assert len(advertised) >= 24, f"광고 목록이 너무 적다({len(advertised)})"
     assert set(REVIVED) <= advertised, "살렸다는 이름이 광고에 없다 — 목록이 낡았다"
 
 
@@ -177,7 +184,7 @@ async def test_the_four_popups_become_screen_specs():
             assert spec["id"] == sid, f"{name}: {spec['id']}"
             assert spec["title"], f"{name}: 제목이 비었다"
         # 내 이름이 아니면 안 집는다 — 다른 플러그인의 화면을 가로채면 안 된다.
-        assert spec_mod.open_spec(srv, sess, "mdir") is None
+        assert spec_mod.open_spec(srv, sess, "ncd") is None
 
 
 async def test_the_queue_screen_lists_what_is_queued_and_c_clears_it():
@@ -195,62 +202,9 @@ async def test_the_queue_screen_lists_what_is_queued_and_c_clears_it():
         assert nxt["rows"] == [] and nxt["note"], "빈 목록과 실패는 다르다"
 
 
-# ── namesync — 목록·더하기·고치기·지우기 ──────────────────────────────────
-async def test_namesync_rules_can_be_read_added_edited_and_deleted():
-    async with running_server() as (srv, _task, _sock):
-        sess = srv.ensure_default_session(80, 24)
-        spec_mod = importlib.import_module(
-            "pytmuxlib.claude.namesync.screenspec")
-        state = {}
-
-        def act(**req):
-            return spec_mod.action(srv, sess, dict(req, state=state))
-
-        srv._namesync_rules = []
-        spec = spec_mod.open_spec(srv, sess, "namesync", state)
-        assert spec["kind"] == "table" and spec["rows"] == [] and spec["note"]
-        # 정본 `Esc` = 저장하고 닫기 — 클라가 판을 걷을 때 보낼 액션을 싣는다.
-        assert spec["on_close"] == "save", spec
-
-        # 더하기는 정본처럼 **폼**이다(`a`) — 네 칸(키워드·경로·호스트·OS)과 저장·취소.
-        ns = importlib.import_module("pytmuxlib.claude.namesync")
-        form = act(id="namesync", do="add", row=0)
-        assert form["id"] == "namesync-form" and form["kind"] == "form", form
-        vals = {r["key"]: r["cols"][0] for r in form["rows"]}
-        # 새 규칙의 host/os 는 **이 머신의 값**(정본 `namesync_get` 과 같은 함수).
-        assert vals["host"] == ns._this_host() and vals["os"] == ns._this_os(), vals
-        ask = act(id="namesync-form", do="field", row=1, input="path")
-        assert ask["kind"] == "prompt"
-        act(id="namesync-form", do="apply", row=0, input="/tmp/work")
-        act(id="namesync-form", do="field", row=0, input="keyword")
-        act(id="namesync-form", do="apply", row=0, input="일감")
-        closing, lst = act(id="namesync-form", do="save", row=0)
-        assert closing == {"t": "plugin_screen_close", "id": "namesync-form"}
-        assert [r["cols"][1] for r in lst["rows"]] == ["→ 일감"], lst["rows"]
-        # 저장은 **닫을 때**다(정본 `Esc` 일괄 저장) — 아직 서버 규칙은 비었다.
-        assert srv._namesync_rules == []
-
-        # 수정 폼(`e`) — 지금 값이 칸에 실린다.
-        form = act(id="namesync", do="edit", row=0, input="0")
-        assert {r["key"]: r["cols"][0] for r in form["rows"]}["keyword"] == "일감"
-        act(id="namesync-form", do="field", row=0, input="keyword")
-        act(id="namesync-form", do="apply", row=0, input="딴일")
-        act(id="namesync-form", do="field", row=0, input="@save")
-
-        # 닫으면(`on_close`) 그때 저장된다.
-        out = act(id="namesync", do="save", row=0)
-        assert out[1]["key"] == "nsmsg.saved", out
-        assert srv._namesync_rules[0]["keyword"] == "딴일"
-
-        # 지우기는 정본처럼 **확인 없이**(초안에서) — 저장은 닫을 때.
-        spec_mod.open_spec(srv, sess, "namesync", state)
-        gone = act(id="namesync", do="del", row=0, input="0")
-        assert gone["rows"] == [] and srv._namesync_rules != []
-        act(id="namesync", do="save", row=0)
-        assert srv._namesync_rules == []
-
-        # 낡은 줄을 되돌려받아도 엉뚱한 것을 안 건드린다.
-        assert act(id="namesync", do="del", row=9, input="9")["rows"] == []
+# (`test_namesync_rules_can_be_read_added_edited_and_deleted` — 네이티브 클라용 규칙 판의 목록 ·
+#  더하기 · 고치기 · 지우기 — 는 pytmux-1056 에서 이름 동기화와 함께 걷었다. 그 이름은 위 RETIRED 로
+#  옮겨 «명령도 화면도 아니다» 를 잰다.)
 
 
 # ── 무게: 스펙을 짓는 것은 서버다 ──────────────────────────────────────────
@@ -266,7 +220,6 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
     import harness
     bad = []
     for rel in ("claude-code/screenspec.py", "claude-code/cmdmap.py",
-                "claude-name-sync/screenspec.py",
                 "claude-prompt-history/cmdmap.py", "ime-indicator/cmdmap.py"):
         feat, fname = rel.split("/")
         src = open(os.path.join(harness.feature_dir(feat), fname),
@@ -283,5 +236,5 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
 # ── 배선이 빠지면 잡힌다(값을 만드는 표만 재면 호출을 지워도 통과한다) ────────
 async def test_the_feature_screen_route_actually_reaches_the_specs():
     """`plugin_screen` 이 `screenspec` 을 안 부르면 스펙이 아무리 옳아도 죽은 줄이다."""
-    for name in ("prompt-clear-queue", "namesync"):
+    for name in ("prompt-clear-queue", "prompt-history"):
         assert _has_screen(name), f"{name}: 기능 화면 훅을 통해 화면이 안 나온다"

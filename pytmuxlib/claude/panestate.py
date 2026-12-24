@@ -110,9 +110,8 @@ def init_pane(pane) -> None:
     # 마지막 스캔 시 본 feed seq(dirty 게이팅; 코어 _feed_seq 와 비교).
     pane._scan_seq = -1
     # (pytmux-527 statusline 다리의 패널 관측 `_cc_sl*`·`_cc_reset_seen` 은 pytmux-880 에서 걷었다.)
-    # pytmux-529 C3-1: SessionStart 훅이 이 패널의 세션 이름을 정했다는 표식(키워드|None).
-    # claude-code pane_osc 가 OSC 777 로 세운다. name-sync 가 읽는다.
-    pane._cc_titled = None
+    # (pytmux-529 C3-1 의 «SessionStart 훅이 세션 이름을 정했다» 표식 `_cc_titled` 는 그것을 읽던
+    #  이름 동기화와 함께 pytmux-1056 에서 걷었다.)
 
 
 def reset_pane(pane) -> None:
@@ -134,7 +133,6 @@ def reset_pane(pane) -> None:
     pane._busy_exit_miss = 0         # busy 이탈 히스테리시스 리셋(§3.4)
     pane._hdr_claude = False         # 헤더 예약 디바운스 리셋
     pane._hdr_claude_miss = 0
-    pane._cc_titled = None           # pytmux-529: 새 셸의 claude 는 표식을 다시 받는다
 
 
 # 재시작(re-exec) 직렬화 대상 — JSON 가능 스칼라/딕트만. (코어 _RESUME_FIELDS 에서

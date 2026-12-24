@@ -164,7 +164,7 @@ _LOCAL_AUTHORITY_STATUS_KEYS = {
     # 빠져 있던 동안 상류의 기본값 `ime_autoswitch: off` 가 로컬의 `on` 을 덮어, ssh 원격 탭에서는
     # 한/영 교정이 한 번도 일어나지 않았다(pytmux-961 실기 2026-12-17).
     "ime_show", "ime_autoswitch", "ime_autoswitch_mode",
-    "exit_empty", "exit_bang", "history_limit", "namesync_auto", "claude_restore",
+    "exit_empty", "exit_bang", "history_limit", "claude_restore",
     "shell_integration", "prompt_history_bar", "ph_max_lines",
 }
 
@@ -192,8 +192,9 @@ _RELAY_ACTIONS_BEFORE_CAPS = frozenset({
     # 않는 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지). (토큰 동기화 등록 `token_sync` 는
     # pytmux-883, 원격 토큰 팝업 조회 `request_token_log` 는 pytmux-884 에서 그 기능과 함께 걷었다.)
     "set_prompt_clear", "jump_prompt",
-    # mdir — 원격 패널이면 원격 머신의 파일시스템을 보고 조작해야 한다.
-    "request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc",
+    # (mdir 의 `request_mdir_list`·`_op`·`_view`·`_arc` 는 pytmux-1057 에서 파일 관리자와 함께 걷었다 —
+    #  옛 판 클라가 원격 보기 중에 보내면 상류로 넘기지 않고 로컬 서버가 은퇴 안내로 답한다:
+    #  `servercmd._cmd_request_mdir_*`.)
     # ncd(Norton Change Directory) 디렉토리 트리 요청 — 원격 탭을 보는 중엔 그 **원격**
     # 머신의 cwd/디렉토리가 나와야 한다(제보 2026-06-17). 안 그러면 로컬 서버가
     # 자기 fs 의 cwd 를 회신해 "원격 보는데 로컬 디렉토리 트리" 버그가 난다. 업스트림이
@@ -1699,9 +1700,12 @@ class ServerRemoteMixin:
     # pytmux-930(REC 은퇴): 출력 캡처 칸 `capture`·`capture_path`·`capture_size` — 옛 상류가 캡처 중이면
     # 그 파일 경로까지 실어 보낸다. 버리지 않으면 원격 보기의 하류 클라(옛 판 GUI 는 이 칸이 있으면
     # 정보 판에 REC 탭을 세운다)에 그대로 흘러간다.
+    # pytmux-1056(이름 동기화 은퇴): 자동 통일 토글 `namesync_auto` — 옛 상류의 설정값이다. 버리지
+    # 않으면 원격 보기의 하류 클라(옛 판은 이 칸이 있으면 설정 판에 그 줄의 현재값을 그린다)에 흘러간다.
     # 혼합 버전에서 옛 서버가 보내는 폐기된 토큰 상태를 현재 클라이언트에 전파하지 않는다.
     _RETIRED_STATUS_KEYS = frozenset({"claude_tokens", "xc_totals", "token_debug",
-                                      "capture", "capture_path", "capture_size"})
+                                      "capture", "capture_path", "capture_size",
+                                      "namesync_auto"})
     # 옛 상류의 상태줄 표식(`plugin_badges`) 중 은퇴한 기능이 낸 것 — 그 줄만 떼고 나머지는 둔다.
     # pytmux-930: ` REC ` 배지(정본 `rec.plugin_badges` 가 `kind: "rec"` · 레지스트리가 `name: "rec"`).
     _RETIRED_BADGE_KINDS = frozenset({"rec"})

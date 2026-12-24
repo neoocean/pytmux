@@ -31,7 +31,7 @@ const MAX_KIDS: usize = 500;
 const HINT: &str = "↑↓·PgUp/PgDn·Home/End 이동 · →펼치기 ←접기 · 타이핑 찾기 · \
                     Enter cd · ⇧Enter/^O 새 패널 · Esc";
 
-/// 화면 요청의 답. 화면 셋(ncd·p4changes·mdir)이 같이 쓴다.
+/// 화면 요청의 답. 화면 둘(ncd·p4changes)이 같이 쓴다.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
     /// 그 클라에 차례로 보낼 메시지. **비었으면 조용히 끝난다**(담당이 없을 때의 «화면 스펙 없음»
@@ -78,8 +78,6 @@ pub struct Tree {
     kids: HashMap<String, Vec<String>>,
     open: BTreeSet<String>,
     cut: bool,
-    /// mdir 이 자리를 고르려고 연 트리 — `Enter` 가 패널에 `cd` 하지 않는다.
-    pick_only: bool,
 }
 
 impl Tree {
@@ -90,25 +88,23 @@ impl Tree {
             if !NAMES.contains(&req["name"].as_str()?) {
                 return None;
             }
-            return Some(Outcome::reply(self.open_at(fs, cwd, false)));
+            return Some(Outcome::reply(self.open_at(fs, cwd)));
         }
         if req["id"] != SCREEN_ID {
             return None;
         }
         let input = pytext::str_or_empty(req.get("input"));
         Some(match action {
-            // `Enter` = 그 자리로 cd. 고른 자리를 답에 실어 mdir 이 따라오게 한다.
+            // `Enter` = 그 자리로 cd.
             "into" => {
                 let mut effects = Vec::new();
-                if !input.is_empty() && !std::mem::take(&mut self.pick_only) {
+                if !input.is_empty() {
                     self.cwd = Some(input.clone());
                     effects.push(Effect::Type(cd_line(&input, fs.nt())));
                 }
-                let close = json!({"t": "plugin_screen_close", "id": SCREEN_ID, "input": input});
-                Outcome { replies: vec![close], effects }
+                Outcome::close(effects)
             }
             "newpane" => {
-                self.pick_only = false;
                 let split = Some(input).filter(|p| !p.is_empty()).map(Effect::SplitAt);
                 Outcome::close(split.into_iter().collect())
             }
@@ -129,12 +125,11 @@ impl Tree {
     }
 
     /// 뿌리부터 `cwd` 까지 펼친 트리를 연다. 자리를 모르면 뿌리다.
-    pub fn open_at(&mut self, fs: &dyn Fs, cwd: Option<&str>, pick_only: bool) -> Value {
+    pub fn open_at(&mut self, fs: &dyn Fs, cwd: Option<&str>) -> Value {
         let nt = fs.nt();
         let cwd = cwd.filter(|c| !c.is_empty()).map_or_else(|| fs.top(), |c| fs.abspath(c));
         self.path = Some(cwd.clone());
         self.cwd = Some(cwd.clone());
-        self.pick_only = pick_only;
 
         let mut chain = vec![cwd];
         while let Some(last) = chain.last() {

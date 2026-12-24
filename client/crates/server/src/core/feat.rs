@@ -1,4 +1,4 @@
-//! 기능 화면과 요청(`ncd`·`mdir`·`p4changes`). 디스크와 프로세스를 쓰므로 클라마다 제 스레드가
+//! 기능 화면과 요청(`ncd`·`p4changes`). 디스크와 프로세스를 쓰므로 클라마다 제 스레드가
 //! 돌고, 결과는 [`Event::Feature`] 로 코어에 돌아온다. 정본 `servercmd._plugin_screen_reply`.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -11,15 +11,11 @@ use crate::features::ncd::fs::RealFs;
 use crate::features::ncd::pytext::local_time;
 use crate::features::ncd::{self, Effect, Tree};
 use crate::features::overlays::Overlays;
-use crate::features::{mdir, p4changes};
+use crate::features::p4changes;
 use crate::tree::PaneId;
 
 /// 여기서 답하는 요청.
-pub const REQUESTS: [&str; 8] = [
-    "request_mdir_list",
-    "request_mdir_op",
-    "request_mdir_view",
-    "request_mdir_arc",
+pub const REQUESTS: [&str; 4] = [
     "request_nc_list",
     "request_nc_find",
     "request_p4_changes",
@@ -41,7 +37,6 @@ pub struct Work {
 #[derive(Clone, Copy)]
 enum Owner {
     Ncd,
-    Mdir,
     P4,
 }
 
@@ -52,8 +47,6 @@ fn owner(req: &Value) -> Option<Owner> {
     let has = |names: &[&str], ids: &[&str]| if open { names.contains(&key) } else { ids.contains(&key) };
     if has(&ncd::NAMES, &[ncd::SCREEN_ID]) {
         Some(Owner::Ncd)
-    } else if has(&mdir::NAMES, &[mdir::SCREEN_ID, mdir::ARC_ID, mdir::OW_ID]) {
-        Some(Owner::Mdir)
     } else if has(&p4changes::NAMES, &[p4changes::SCREEN_ID]) {
         Some(Owner::P4)
     } else {
@@ -75,11 +68,10 @@ pub fn worker(client: ClientId, core: CoreHandle) -> std::io::Result<Sender<Work
 
 fn serve(client: ClientId, core: &CoreHandle, rx: &Receiver<Work>) {
     let mut tree = Tree::default();
-    let mut panel = mdir::Panel::default();
     for w in rx {
         let (effects, replies) = match &w.job {
             Job::Request(action) => (Vec::new(), request(action, &w)),
-            Job::Screen => screen(&mut tree, &mut panel, &w),
+            Job::Screen => screen(&mut tree, &w),
         };
         core.send(Event::Feature { client, effects, replies });
     }
@@ -93,7 +85,7 @@ fn request(action: &str, w: &Work) -> Vec<Value> {
         a if a.starts_with("request_p4_") => {
             p4changes::request(a, &w.msg, &|c| c.run(cwd), &local_time)
         }
-        a => mdir::request(&mdir::Host::real(), a, cwd, &w.msg),
+        _ => None,
     };
     let Some(mut r) = reply else { return Vec::new() };
     if let Some(token) = w.msg.get("_req_token").filter(|t| !t.is_null()) {
@@ -102,12 +94,10 @@ fn request(action: &str, w: &Work) -> Vec<Value> {
     vec![r]
 }
 
-fn screen(tree: &mut Tree, panel: &mut mdir::Panel, w: &Work) -> (Vec<Effect>, Vec<Value>) {
+fn screen(tree: &mut Tree, w: &Work) -> (Vec<Effect>, Vec<Value>) {
     let (cwd, req) = (w.cwd.as_deref(), &w.msg);
-    let host = mdir::Host::real();
     let got = match owner(req) {
         Some(Owner::Ncd) => tree.screen(&RealFs, cwd, req),
-        Some(Owner::Mdir) => panel.screen(&host, tree, cwd, req),
         Some(Owner::P4) => p4changes::screen(req, &|c| c.run(cwd), &local_time),
         None => None,
     };
@@ -119,13 +109,7 @@ fn screen(tree: &mut Tree, panel: &mut mdir::Panel, w: &Work) -> (Vec<Effect>, V
             "kw": {"name": name}, "text": text,
         })]);
     };
-    let mut replies = got.replies;
-    // 트리에서 고른 자리로 파일 관리자가 옮겨 간다.
-    let closed = |r: &&Value| r["t"] == "plugin_screen_close" && !r["input"].is_null();
-    let next: Vec<Value> =
-        replies.iter().filter(closed).filter_map(|r| panel.closed(&host, r)).collect();
-    replies.extend(next);
-    (got.effects, replies)
+    (got.effects, got.replies)
 }
 
 // ── 오버레이 ─────────────────────────────────────────────────────────────

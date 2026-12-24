@@ -28,10 +28,10 @@ PKG_DIR = os.path.join(ROOT, "pytmuxlib")
 
 #: S04 가 굳힌 훅 순회 차례(옛 `plugins/` 디렉터리 이름 정렬). 이사(S06·S07)는 이 차례를 못 바꾼다.
 _HOOK_ORDER = [
-    "blocks", "calendar", "claude-code", "claude-exit-bang", "claude-name-sync",
+    "blocks", "calendar", "claude-code", "claude-exit-bang",
     "claude-prompt-history", "claude-resume", "clock",
-    "ime-indicator", "mdir", "ncd", "p4-show-submitted-changelists",
-]   # (`rec` 은 pytmux-930 에서 은퇴)
+    "ime-indicator", "ncd", "p4-show-submitted-changelists",
+]   # (`rec` 은 pytmux-930 에서, `mdir` 은 pytmux-1057 에서, `claude-name-sync` 는 pytmux-1056 에서 은퇴)
 
 
 def _module_level_names(path):

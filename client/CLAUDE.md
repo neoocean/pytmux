@@ -136,6 +136,21 @@ cargo test                              # 워크스페이스 전체
   ⛔ 번들 안 파일은 서명이 봉인한다 — p4 `binary`·git `binary` 로 담는다(`build/README.md`).
   ⚠ **크로스 컴파일은 안 된다**(창·GPU 백엔드를 실제로 링크한다) — 각 이진은 그 OS 의
   상자에서 굽는다(사유·갱신 레시피 = `build/README.md`).
+- ★ **Rust 서버 선빌드도 `build/` 에 있다**(pytmux-1044): `pytmux-server-macos-arm64`(맨 Mach-O —
+  번들에 넣지 않았다) · `pytmux-server-windows-x64.exe` · 그 옆의 번들 ConPTY `conpty/`
+  (`conpty.dll`·`OpenConsole.exe` — 남의 바이트라 굽지 않고 `scripts/bundle_conpty.py` 가 해시로 고정).
+  굽는 것은 같은 `build_release.{sh,ps1}` 이고 `PYTMUX_RELEASE=all|gui|server` 로 고른다
+  (`server` 만이면 1~2분 · 네트워크 불필요 · ⚠ Windows 에서 `2>&1` 을 붙이지 않는다).
+  - **런처가 고르는 규칙**: `PYTMUX_SERVER_BIN`(경로) → 설정 `set server-impl rust`(이진을
+    `$PYTMUX_SERVER_DIR` → 런처 옆 → `client/build/` → PATH 에서 찾는다) → **파이썬(기본값)**.
+    ⛔ `rust` 인데 이진을 못 찾으면 **실패한다**(파이썬으로 안 떨어진다). `target/` 의 개발 빌드는
+    후보가 아니다 — 개발 빌드는 `PYTMUX_SERVER_BIN` 으로 준다. 전문 = `build/README.md` §Rust 서버.
+  - ⛔ **격리는 파이썬 서버와 같다**: `PYTMUX_HOME=<스크래치>` + `PYTMUX_CONFIG=<실제로 만든 빈 파일>`
+    (어느 서버를 띄울지를 **설정 파일이** 정하므로 둘째가 이제 더 중요하다) · 내릴 때는 그 홈에서
+    `pytmux.py kill-server --yes` · 확인은 그 홈의 상태 파일 · **`pytmux-server*`·`OpenConsole.exe` 를
+    이름으로 죽이지 않는다**(사용자의 라이브 서버가 Rust 서버일 수 있다) — pid 로만.
+  - GUI 는 런처를 부를 때 `PYTMUX_SERVER_DIR` 에 **제 실행 파일의 폴더**를 싣는다
+    (`proto/src/boot.rs` `hint_server_dir`) — 내장 런타임 런처도 GUI 옆의 서버 이진을 찾게 하려는 것이다.
 
 ## 게이트(커밋 전)
 

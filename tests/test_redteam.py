@@ -306,24 +306,30 @@ async def test_loop_alive_p4_hooks_offloaded():
         p4srv.list_changes_msg, p4srv.describe_msg = o_list, o_desc
 
 
-async def test_loop_alive_mdir_offloaded():
-    """[LIV-1/2 회귀, 2026-07-16] mdir fs I/O 는 루프를 막지 않는다(이미 고쳐진 것을
-    배터리에 편입해 되돌아가지 못하게 못박는다)."""
-    import pytmuxlib.mdir.server as mds
-    from pytmuxlib import mdir as FEATURE
+async def test_loop_alive_retired_mdir_requests_do_no_fs_work():
+    """[LIV-1/2, 2026-07-16 → pytmux-1057] 파일 관리자 mdir 은 은퇴했다 — 루프를 막을 수 있던 그
+    fs I/O(목록·조작·보기·압축 읽기)가 서버에서 **사라졌다**. 종전 이 자리는 «그 I/O 를 실행기로
+    내보냈나» 를 쟀고, 이제는 «그 표면이 없나» 를 잰다: 옛 클라의 요청 넷은 표에 남아 은퇴 안내로만
+    답하고(조용한 무시 금지), 그 핸들러는 실려 온 `msg`(경로)를 **읽지 않는다**. 행동(실 서버 ·
+    임시 디렉터리 불변)은 `tests/test_mdir.py` 가 잰다."""
+    import ast
+    import importlib.util
+    import inspect
+    import textwrap
+    from pytmuxlib import featurecalls_io as fio, servercmd
 
-    orig = mds.mdir_list_fs
-    mds.mdir_list_fs = lambda *a, **k: (time.sleep(_SLOW),
-                                        {"t": "mdir_list", "path": "/",
-                                         "entries": []})[1]
-    try:
-        gap = await harness.max_loop_gap(
-            lambda: FEATURE.handle_server_request(
-                _FakeSrvCwd(), None, "request_mdir_list",
-                {"path": tempfile.gettempdir()}))
-        assert gap < _GAP_MAX, f"mdir list 가 루프를 {gap*1000:.0f}ms 막았다(LIV 회귀)"
-    finally:
-        mds.mdir_list_fs = orig
+    assert importlib.util.find_spec("pytmuxlib.mdir") is None
+    assert not hasattr(fio, "mdir_request"), "코어 → mdir 의 fs 길이 되살아났다"
+    for action in ("request_mdir_list", "request_mdir_op", "request_mdir_view",
+                   "request_mdir_arc"):
+        fn, disp = servercmd._CMD_TABLE[action]
+        assert disp is servercmd.HANDLED, (action, disp)
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+        loaded = {n.id for n in ast.walk(tree)
+                  if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        assert "msg" not in loaded and "sess" not in loaded, (
+            f"{action}: 은퇴한 요청의 핸들러가 실려 온 값을 읽는다 — {sorted(loaded)}")
+        assert not loaded & {"os", "shutil", "open", "asyncio"}, (action, sorted(loaded))
 
 
 async def test_loop_alive_pane_cwd_core_paths():

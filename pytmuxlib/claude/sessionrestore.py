@@ -16,7 +16,7 @@ import time
 
 from .. import ipc, proc
 from ..model import Pane, Session, Split, Tab, Window
-from . import namesync, transcript
+from . import transcript
 from .issue_lifecycle import _windows_birth
 from .resume import resume_command, resume_session_id, sanitize_resume_args
 
@@ -684,12 +684,10 @@ class SessionRestore:
                     window = Window(root)
                     window._active = root if isinstance(root, Pane) else root.first_pane()
                     window._fix_parents(root, None)
+                    # (pytmux-1047 의 복원 가드 — 고정된 탭 이름을 리줌된 Claude 가 뜰 때 이름
+                    #  동기화가 키워드로 덮지 않게 패널마다 세우던 표식 — 는 pytmux-1056 에서 그
+                    #  기능과 함께 걷었다. 탭 이름을 덮을 것이 없으니 기록한 이름이 그대로 남는다.)
                     window.auto_rename = spec["auto_rename"]
-                    if not window.auto_rename:
-                        # 고정된 이름은 기록이 권위다 — 리줌된 Claude 가 뜰 때 namesync 가
-                        # 새 패널로 보고 키워드로 덮지 않게 한다(pytmux-1047).
-                        for pane in window.panes():
-                            namesync.mark_restored(pane)
                     tab = Tab(len(tabs), spec["name"], window)
                     tab.pinned = spec["pinned"]
                     tabs.append(tab)

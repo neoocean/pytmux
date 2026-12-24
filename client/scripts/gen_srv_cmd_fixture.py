@@ -451,6 +451,14 @@ def hand_cases():
         cmd("plugin_cmd", name="none"), cmd("plugin_open", name="none"), cmd("plugin_cmd"),
         cmd("plugin_cmd", name="pc-queue"), cmd("plugin_action", id="ncd", do="enter", row=3, input="q"),
         cmd("plugin_action", id="none", do="x"), cmd("plugin_action"),
+        # 은퇴한 파일 관리자(pytmux-1057) — 이름·화면 id·옛 요청이 전부 안내로 답한다.
+        cmd("plugin_cmd", name="mdir"), cmd("plugin_open", name=" M ", args=["/x"]),
+        cmd("plugin_action", id="mdir", do="enter", row=0, input="/x"),
+        cmd("plugin_action", id="mdir-ow", do="apply"), cmd("plugin_action", id="mdir-arc", do="esc"),
+        cmd("plugin_action", id="MDIR", do="x"), cmd("request_mdir_list", path="/x"),
+        cmd("request_mdir_op", op="rename", src=["no-such-1057"], dst="no-such-1057b"),
+        cmd("request_mdir_op"),
+        cmd("request_mdir_view", path="/x"), cmd("request_mdir_arc", path=5),
         cmd("plugin_overlay", name="clock", pane=1, on=True),
         cmd("plugin_overlay_action", name="clock", pane=1, do="next"),
         cmd("plugin_overlay_action", name="clock", pane=2, do="next"),
@@ -462,8 +470,16 @@ def hand_cases():
         cmd("client_fact", name="n", value=5), cmd("client_fact", name="long", value="가" * 40),
         cmd("client_fact", name="ime", value=""), cmd("client_fact", name="n"),
         cmd("client_fact", value="x"),
+        # 이름 동기화는 은퇴했다(pytmux-1056) — 옛 액션 셋 · 이름 · 화면 id 가 은퇴 안내로 답하고
+        # 아무것도 저장하지 않는다.
         cmd("namesync_set", rules=[{"path": " /a ", "keyword": "b\x00 "}, {"path": "/c"}, 5]),
-        cmd("namesync_set", _req_token="z"), cmd("모르는 것"), cmd("set_claude_account"),
+        cmd("namesync_set", _req_token="z"), cmd("namesync_get"), cmd("namesync_get", _req_token=5),
+        cmd("plugin_open", name="namesync"), cmd("plugin_cmd", name="NSync", args=["x"]),
+        cmd("plugin_cmd", name="namesync-auto", args=["off"]),
+        cmd("plugin_action", id="namesync", do="enter", row=0),
+        cmd("plugin_action", id="namesync-form", do="apply", input="/x"),
+        cmd("plugin_action", id="NameSync", do="x"),
+        cmd("모르는 것"), cmd("set_claude_account"),
         cmd("join_pane", src=5), cmd("move_tab", index=0, to=True), cmd("swap_window", index=1)]
     yield "control", two, [ctl(x) for x in [
         "", "   ", 5, None, ["ls"], "new", "new-session -s 'a b'", "new -s", "neww -t 'a b' -c /tmp",
@@ -476,13 +492,24 @@ def hand_cases():
         "window-size SMALLEST", "window-size 이상", "history-limit", "history-limit 50", "history-limit x",
         "history-limit 1_000", "vt-parser", "vt-parser PYTE", "vt-parser none", "exit-empty off",
         "exit-empty", "coalesce", "coalesce-repaints on", "nest-attach off", "nest-auto-attach",
-        "exit-bang", "prompt-history-bar", "namesync-auto", "claude-restore off", "claude-restore",
+        "exit-bang", "prompt-history-bar", "namesync-auto", "namesync-auto off", "namesync", "NSync x",
+        "claude-restore off", "claude-restore",
         "shell-integration", "shell-integration on", "auto-redraw", "claude-auto-redraw 깨짐",
         "auto-redraw on", "claude-auto-redraw", "claude-auto-yes", "auto-yes on", "claude-edit-exact on",
         "claude-edit-exact", "prompt-clear", "prompt-clear-mode off", "capture-output", "Record",
+        "mdir", "M /tmp",
         "모르는 명령", "new-session -t none", "zoom -t none", "kill-session -t none",
         "kill-window -t 0-", "restart", "restart-all", "close-tab", "killw", "kills -t 'a b'",
         "killt 'unclosed", "kills", "kill-tab", "kills", "neww", "kill-server", "exit-bang"]]
+    # 정본은 틀린 값을 **쓸 때** 예외를 낸다. 쓸 자리가 없으면(맞는 분할이 없다 · 탭이 하나다) 조용하다.
+    yield "쓰이지 않는 틀린 인자", one, [
+        cmd("resize", split_id=99, ratio="x"), cmd("resize", ratio=None), cmd("resize", split_id="x", ratio=[]),
+        cmd("resize_dir", dir="left", cells="x"), cmd("resize_dir", cells=None),
+        cmd("join_pane", src="x"), cmd("join_pane", src=True), cmd("join_pane", src=[]),
+        cmd("split"), cmd("resize_dir", dir="up", cells="x"), cmd("resize_dir", dir="left", cells="x"),
+        cmd("resize", split_id=1, ratio=None), cmd("resize", split_id=1, ratio=True),
+        cmd("new_window"), cmd("join_pane", src="x"), cmd("join_pane", src=True),
+        cmd("join_pane", src=False), cmd("join_pane", src=True)]
     yield "control — 못 하는 재시작", one, [
         env(restart_ok=False), ctl("restart-server"), ctl("full-restart"),
         ctl("restart-client-server"), cmd("restart_server")]
@@ -567,6 +594,15 @@ LOADS = [
         {"path": " p ", "keyword": "\x01k\x7f ", "host": " H ", "os": None, "더": 1},
         {"path": "", "keyword": "k"}, {"path": "p", "keyword": "\x00"}, {"path": 5, "keyword": 6}, "x"]}},
     {"plugin_opts": {"namesync_rules": "x"}},
+    # 은퇴한 이름 동기화의 규칙(pytmux-1056)은 **읽은 그대로** 남는다 — 정제하지 않는다. 아주 옛 판의
+    # 최상위 칸은 `plugin_opts` 밑으로 옮겨 쥐고, 둘 다 있으면 `plugin_opts` 가 이긴다.
+    {"namesync_rules": [{"path": "/top", "keyword": "t"}], "namesync_auto": True},
+    {"namesync_rules": [{"path": "/top", "keyword": "t"}],
+     "plugin_opts": {"namesync_rules": [{"path": "/nested", "keyword": "n"}]}},
+    {"namesync_rules": None}, {"namesync_rules": "x", "plugin_opts": {"모름": 1}},
+    # 토글 `namesync_auto` 는 설정값이라 어디에 있든 버린다(규칙만 남는다).
+    {"plugin_opts": {"namesync_auto": True, "namesync_rules": [{"path": "/kept", "keyword": "k"}]}},
+    {"plugin_opts": {"namesync_auto": False}},
     {"claude_rules": "  옛 규칙\n둘 \n"}, {"claude_rules": "위", "plugin_opts": {"claude_rules": "아래"}},
     {"claude_rules": "위", "plugin_opts": {"claude_rules": ""}}, {"claude_rules": 5},
     {"disabled_plugins": ["claude-exit-bang", "claude-prompt-history", "claude-name-sync", "ime-indicator",
@@ -601,7 +637,7 @@ def control_names(server, claude, cmdmap):
                 names |= {x.value for x in ast.walk(right)
                           if isinstance(x, ast.Constant) and isinstance(x.value, str)}
     names |= set(server.Server._ONOFF_CONTROLS) | set(claude._CLI_TOGGLES) | set(claude._CLI_SETTERS)
-    return sorted(names | {"shell-integration"} | set(cmdmap.RETIRED_REC_COMMANDS))
+    return sorted(names | {"shell-integration"} | set(cmdmap.RETIRED_COMMANDS))
 
 
 def load_cases(server, home):
@@ -708,6 +744,8 @@ def build(home):
             for procs in (["vim"], list("abcd"), list("abcde")):
                 asks.append([loc, action, procs, closeask.spec(action, procs)])
         asks.append([loc, "retired", [], i18n.t(cmdmap.RETIRED_REC_NOTICE)])
+        asks.append([loc, "retired-mdir", [], i18n.t(cmdmap.RETIRED_MDIR_NOTICE)])
+        asks.append([loc, "retired-namesync", [], i18n.t(cmdmap.RETIRED_NAMESYNC_NOTICE)])
     i18n.set_locale("ko")
 
     names = sorted({*cmdmap.names(), *ph_cmdmap.names(), *ime_cmdmap.names()})
@@ -728,7 +766,7 @@ def build(home):
         "table": table,
         "controls": control_names(server, claude, cmdmap),
         "plugin_names": names,
-        "retired_names": sorted(cmdmap.RETIRED_REC_COMMANDS),
+        "retired_names": sorted(cmdmap.RETIRED_COMMANDS),
         "persisted": list(server.Server._PERSISTED_OPT_KEYS),
         "exercised": sorted(used & set(table)),
     }

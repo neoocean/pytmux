@@ -11,7 +11,6 @@ pub mod input_box;
 pub mod issuehook;
 pub mod keys;
 pub mod marks;
-pub mod namesync;
 pub mod panestate;
 pub mod promptblocks;
 pub mod promptedit;

@@ -1766,31 +1766,10 @@ fn only_the_irreversible_confirms_are_marked_dangerous() {
     assert!(!screens.confirm_is_dangerous(), "물음을 바꿨는데 위험 표시가 남았다");
 }
 
-// ── 다열 판의 손(설계 §4.3 `panel` · pytmux-126) ──────────────────────────────
-
-#[test]
-fn a_multi_column_plugin_panel_moves_a_whole_column_sideways() {
-    // 정본 mdir 의 손 그대로다 — 채움이 세로 우선이라 ←→ 는 «열당 줄 수»만큼 뛴다.
-    let mut screens = Screens::new();
-    screens.open_spec_view(true);
-    screens.set_spec_grid(10, 3);
-    screens.select_row(0);
-
-    assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 10, "→ 가 한 열을 안 건넜다");
-    assert_eq!(screens.press(Key::Down, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 11, "↓ 는 여전히 한 줄이다");
-    assert_eq!(screens.press(Key::PageDown, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 41, "PgDn 이 한 판(열당 줄 수 × 열 수)을 안 건넜다");
-    assert_eq!(screens.press(Key::PageUp, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 11);
-    assert_eq!(screens.press(Key::Left, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 1);
-    // 맨 앞에서 더 왼쪽은 **판을 안 닫는다** — 0 에서 멈춘다(위로 넘치지 않는다).
-    assert_eq!(screens.press(Key::Left, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 0);
-    assert_eq!(screens.top(), Some(Screen::SpecView), "←가 판을 닫았다");
-}
+// ── 목록 판의 ←→ ───────────────────────────────────────────────────────────────
+//
+// (다열 판 `panel` 의 ←→·PgUp/PgDn 열 이동 시험 둘은 pytmux-1057 에서 그 모양과 함께 걷었다 — 그
+//  모양을 내던 화면이 은퇴한 파일 관리자 하나였다. 남은 목록 판은 전부 한 열이다.)
 
 #[test]
 fn a_single_column_plugin_list_ignores_left_and_right() {
@@ -1800,7 +1779,6 @@ fn a_single_column_plugin_list_ignores_left_and_right() {
     // 키에 아무 일도 안 하고, `Esc` 만 닫는다.
     let mut screens = Screens::new();
     screens.open_spec_view(true);
-    screens.set_spec_grid(10, 1);
     screens.select_row(3);
     assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.top(), Some(Screen::SpecView), "→가 판을 닫았다");
@@ -1809,8 +1787,7 @@ fn a_single_column_plugin_list_ignores_left_and_right() {
 
 #[test]
 fn a_panel_that_never_got_its_geometry_still_behaves_like_a_list() {
-    // 뷰가 기하를 안 넣었으면(옛 뷰·글 화면) `(0, 0)` 이다 — 0 으로 나누거나 제자리에
-    // 멈추는 대신 **종전 목록 그대로** 굴러야 한다.
+    // 뷰가 아무것도 안 넣은 목록 판도 **종전 목록 그대로** 굴러야 한다.
     let mut screens = Screens::new();
     screens.open_spec_view(true);
     screens.select_row(2);
@@ -1829,13 +1806,11 @@ fn a_panel_that_never_got_its_geometry_still_behaves_like_a_list() {
 /// 절반(뜻)을 줬는데 목록형은 둘째를 못 받은 자리다.
 ///
 /// ⚠ **ncd 만의 일이 아니다** — `press_list` 를 지나는 모든 목록형 플러그인 판이 같이
-/// 안 먹고 있었다. 그래서 이 시험은 `spec_grid` 를 **단일 열**로 두고 잰다(다열 판은
-/// 위쪽 갈래가 `PgUp/PgDn` 을 먼저 가로채므로 그 팔은 이 결함과 무관하다).
+/// 안 먹고 있었다.
 #[test]
 fn navigation_keys_move_the_cursor_in_a_single_column_list() {
     let mut screens = Screens::new();
     screens.open_spec_view(true);
-    screens.set_spec_grid(0, 1); // ncd 와 같은 단일 열(뷰의 `panel_grid()` 가 주는 값)
     screens.select_row(7);
 
     assert_eq!(screens.press(Key::Home, Mods::NONE), Some(ScreenKey::Consumed));
@@ -1867,7 +1842,6 @@ fn navigation_keys_do_not_close_a_list_panel() {
     for key in [Key::Home, Key::End, Key::PageUp, Key::PageDown] {
         let mut screens = Screens::new();
         screens.open_spec_view(true);
-        screens.set_spec_grid(0, 1);
         assert_eq!(screens.press(key, Mods::NONE), Some(ScreenKey::Consumed));
         assert_eq!(screens.top(), Some(Screen::SpecView), "{key:?} 가 판을 닫았다");
     }
@@ -1888,7 +1862,6 @@ fn a_panel_without_a_tab_strip_keeps_its_old_keys() {
     // Tab 은 ↓, ←→ 는 삼킴(종전 · pytmux-181).
     let mut screens = Screens::new();
     screens.open_spec_view(true);
-    screens.set_spec_grid(0, 1);
     screens.select_row(2);
     assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.selected(), 3, "목록에서 Tab 은 ↓ 다(종전)");
@@ -1897,19 +1870,6 @@ fn a_panel_without_a_tab_strip_keeps_its_old_keys() {
     assert_eq!(screens.press(Key::Left, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.selected(), 3, "목록에서 ← 는 삼킨다(pytmux-181)");
     assert_eq!(screens.top(), Some(Screen::SpecView), "Tab·←→ 가 판을 닫았다");
-}
-
-#[test]
-fn a_multi_column_panel_keeps_arrows_for_columns() {
-    // 다열 판(mdir)의 ←→ 는 열 이동이다.
-    let mut screens = Screens::new();
-    screens.open_spec_view(true);
-    screens.set_spec_grid(10, 3);
-    screens.select_row(0);
-    assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 10, "다열 판의 → 는 열 이동이다");
-    assert_eq!(screens.press(Key::Left, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.selected(), 0, "다열 판의 ← 는 열 이동이다");
 }
 
 

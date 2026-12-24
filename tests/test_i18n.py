@@ -442,7 +442,8 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
     assert out.returncode == 0, f"탐침이 죽었다:\n{out.stderr}"
     total, missing, where = eval(out.stdout.strip())
     # 바닥 — pytmux-884(토큰 은퇴 B5)가 토큰 팝업·한도 판·경고 트리의 키를 걷어 93 이 됐다.
-    assert total >= 85, f"키를 {total}개밖에 못 찾았다 — 정규식이 낡았다"
+    # pytmux-1057 이 파일 관리자(mdir)의 키 예순둘을 걷어 31 이 됐다.
+    assert total >= 28, f"키를 {total}개밖에 못 찾았다 — 정규식이 낡았다"
     # `cmd.exe`·`claude.exe` 는 Windows 실행 파일 이름이라 키가 아니다(pty 계열 ·
     # claude 기능의 issuehook·issue_lifecycle 가 문자열로 든다 — pytmux-751).
     missing = [k for k in missing if k not in {"cmd.exe", "claude.exe"}]

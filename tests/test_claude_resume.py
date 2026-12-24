@@ -89,6 +89,46 @@ async def test_resume_request_rejects_bad_session_id():
     assert not srv.broadcasted
 
 
+async def test_the_spec_screen_resumes_in_the_listed_cwd_even_from_an_empty_store():
+    """★ 네이티브 클라의 길(Tier C 스펙): 목록을 열 때 적어 둔 cwd·제목이 **그 클라의
+    보관함**에 남아 있어야 고른 세션이 원래 디렉토리에서 열린다.
+
+    `req["state"]` 는 연결의 `plugin_state` 그 자체다. 종전에는 `req.get("state") or {}` 로
+    읽어, 빈 보관함(거짓)이면 **새 dict** 에 적고 버렸다 — 그러면 리줌은 cwd 를 못 찾아
+    엉뚱한 디렉토리에서 새 탭을 열고, 안내의 제목도 비었다(정본 `_resume` 과 갈린다)."""
+    fake = [{"id": _UUID, "cwd": "D:\\p4\\office\\rx", "title": "리줌할 세션",
+             "mtime": 1.0, "project": "office/rx"}]
+    store = {}                                   # 연결의 보관함 — 아직 아무것도 없다
+    srv, sess = _FakeServer(), _FakeSess()
+    with harness.patched(sess_mod, list_sessions=lambda limit=None: fake):
+        spec = await cr.plugin_screen(srv, sess, {"do": "open", "name": "claude-resume",
+                                                  "state": store})
+    assert [r["key"] for r in spec["rows"]] == [_UUID], spec
+    assert (store.get("claude-resume") or {}).get("cwds") == {_UUID: "D:\\p4\\office\\rx"}, (
+        f"목록의 cwd 가 그 클라의 보관함에 안 남았다(새 dict 에 적고 버렸다): {store}")
+
+    out = cr.plugin_screen(srv, sess, {"id": "claude-resume", "do": "resume", "row": 0,
+                                       "input": _UUID, "state": store})
+    assert srv.new_window_args == (sess, "D:\\p4\\office\\rx"), srv.new_window_args
+    assert srv.pane.pty.written == f"claude --resume {_UUID}\r".encode()
+    close, notice = out
+    assert close == {"t": "plugin_screen_close", "id": "claude-resume"}, close
+    assert notice["key"] == "cresume.opening" and notice["kw"] == {"title": "리줌할 세션"}, notice
+
+
+async def test_the_spec_screen_without_a_store_still_answers():
+    """`state` 칸이 아예 없는 호출(상태 없는 화면)은 종전대로 돈다 — 목록은 오고, 리줌은
+    cwd 없이(서버 기본 자리에서) 연다. 터지지 않는다."""
+    fake = [{"id": _UUID, "cwd": "D:\\x", "title": "t", "mtime": 1.0, "project": "office/x"}]
+    srv, sess = _FakeServer(), _FakeSess()
+    with harness.patched(sess_mod, list_sessions=lambda limit=None: fake):
+        spec = await cr.plugin_screen(srv, sess, {"do": "open", "name": "claude-resume"})
+    assert [r["key"] for r in spec["rows"]] == [_UUID], spec
+    out = cr.plugin_screen(srv, sess, {"id": "claude-resume", "do": "resume", "input": _UUID})
+    assert srv.new_window_args == (sess, None), srv.new_window_args
+    assert out[0] == {"t": "plugin_screen_close", "id": "claude-resume"}, out
+
+
 async def test_unknown_action_returns_none():
     assert cr.handle_server_request(object(), _FakeSess(),
                                            "something_else", {}) is None

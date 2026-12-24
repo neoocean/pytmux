@@ -125,9 +125,81 @@ RETIRED_REC_COMMANDS = {
 }
 
 
+# Mdir III 풍 파일 관리자(mdir)의 옛 이름(pytmux-1057) — `mdir` 와 별칭 `m`. 기능이 사라졌어도
+# 친 사람은 «왜 안 먹는지» 를 들어야 한다(팔레트·명령줄·키 바인딩·옛 설정이 이 이름을 친다).
+RETIRED_MDIR_NOTICE = "ccmsg.retired_mdir"
+RETIRED_MDIR_COMMANDS = {
+    "mdir": RETIRED_MDIR_NOTICE,
+    "m": RETIRED_MDIR_NOTICE,
+}
+
+#: 은퇴한 파일 관리자의 **화면 id**(판 · 압축 보기 · 덮어쓰기 물음) → 안내 열쇠. 은퇴 전 판 클라가
+#: 그 판을 띄운 채 새 서버에 붙어 `plugin_action` 을 보내면 이 표로 답한다(`retired_screen`).
+RETIRED_MDIR_SCREENS = {
+    "mdir": RETIRED_MDIR_NOTICE,
+    "mdir-arc": RETIRED_MDIR_NOTICE,
+    "mdir-ow": RETIRED_MDIR_NOTICE,
+}
+
+#: 은퇴한 파일 관리자의 **요청 액션**(옛 정본 클라가 보낸다) → 안내 열쇠. 서버 명령 표에는 줄이
+#: 남아 있고(`servercmd._cmd_request_mdir_*`) 그 줄이 이 표로 답한다(`retired_request`).
+RETIRED_MDIR_REQUESTS = {
+    "request_mdir_list": RETIRED_MDIR_NOTICE,
+    "request_mdir_op": RETIRED_MDIR_NOTICE,
+    "request_mdir_view": RETIRED_MDIR_NOTICE,
+    "request_mdir_arc": RETIRED_MDIR_NOTICE,
+}
+
+# 디렉토리별 이름 동기화(namesync)의 옛 이름(pytmux-1056) — 규칙 편집기 `namesync`(별칭 `nsync`)와
+# 자동 통일 토글 `namesync-auto`. 기능이 사라졌어도 친 사람은 «왜 안 먹는지» 를 들어야 한다.
+RETIRED_NAMESYNC_NOTICE = "ccmsg.retired_namesync"
+RETIRED_NAMESYNC_COMMANDS = {
+    "namesync": RETIRED_NAMESYNC_NOTICE,
+    "nsync": RETIRED_NAMESYNC_NOTICE,
+    "namesync-auto": RETIRED_NAMESYNC_NOTICE,
+}
+
+#: 은퇴한 규칙 편집기의 **화면 id**(규칙 표 · 규칙 하나를 고치는 폼/물음) → 안내 열쇠. 은퇴 전 판
+#: GUI 가 그 판을 띄운 채 새 서버에 붙어 `plugin_action` 을 보내면 이 표로 답한다(`retired_screen`).
+RETIRED_NAMESYNC_SCREENS = {
+    "namesync": RETIRED_NAMESYNC_NOTICE,
+    "namesync-form": RETIRED_NAMESYNC_NOTICE,
+}
+
+#: 은퇴한 이름 동기화의 **요청 액션**(옛 정본 클라의 편집기 `namesync_get`·`namesync_set` · 옛 설정
+#: 판의 토글 `set_namesync_auto`) → 안내 열쇠. 서버 명령 표에는 줄이 남아 있고 그 줄이 이 표로
+#: 답한다(`retired_request`). 실려 온 규칙·값은 읽지 않는다 — 저장된 `namesync_rules` 는 그대로다.
+RETIRED_NAMESYNC_REQUESTS = {
+    "namesync_get": RETIRED_NAMESYNC_NOTICE,
+    "namesync_set": RETIRED_NAMESYNC_NOTICE,
+    "set_namesync_auto": RETIRED_NAMESYNC_NOTICE,
+}
+
+#: 은퇴한 명령 이름 전부 → 그 이름이 답할 안내의 i18n 열쇠. 은퇴가 늘면 여기에 표를 더한다.
+RETIRED_COMMANDS = {**RETIRED_REC_COMMANDS, **RETIRED_MDIR_COMMANDS, **RETIRED_NAMESYNC_COMMANDS}
+#: 은퇴한 화면 id 전부 → 안내 열쇠(`retired_screen`).
+RETIRED_SCREENS = {**RETIRED_MDIR_SCREENS, **RETIRED_NAMESYNC_SCREENS}
+#: 은퇴한 요청 액션 전부 → 안내 열쇠(`retired_request`).
+RETIRED_REQUESTS = {**RETIRED_MDIR_REQUESTS, **RETIRED_NAMESYNC_REQUESTS}
+
+
 def retired(name):
     """은퇴한 명령이면 답할 안내의 i18n 열쇠, 아니면 `None`."""
-    return RETIRED_REC_COMMANDS.get(str(name or "").strip().lower())
+    return RETIRED_COMMANDS.get(str(name or "").strip().lower())
+
+
+def retired_screen(screen_id):
+    """은퇴한 기능의 화면 id 면 답할 안내의 i18n 열쇠, 아니면 `None`(와이어 값이라 글자만 본다)."""
+    if not isinstance(screen_id, str):
+        return None
+    return RETIRED_SCREENS.get(screen_id)
+
+
+def retired_request(action):
+    """은퇴한 기능의 요청 액션이면 답할 안내의 i18n 열쇠, 아니면 `None`."""
+    if not isinstance(action, str):
+        return None
+    return RETIRED_REQUESTS.get(action)
 
 
 def names():

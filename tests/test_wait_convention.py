@@ -101,7 +101,13 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   한 번 양보하고 그 틈에 취소·종료·패널 닫기를 끼워 넣는다. 양보가 자극이라 폴링할 조건이 없다.
 # 2026-12-22(pytmux-1015 게이트): sleep 98→97. 헤드의 실제 수가 97 이었다(앞선 CL 이 하나를 줄이고
 #   래칫을 안 낮췄다) — 수치만 맞춘다.
-TOTALS = {"pause": 174, "sleep": 97, "silent_skip": 15}
+# 2026-12-24(pytmux-1057): pause 174→173. 파일 관리자(mdir) 은퇴 — `test_mdir` 의 판 마운트 정착 대기 하나가
+#   그 판과 함께 사라졌다(은퇴 시험은 서버 회신을 `wait_for` 로 기다린다).
+# 2026-12-24(pytmux-1056): pause 173→168 · sleep 97→88. 이름 동기화(namesync)를 걷으며
+#   test_claude_name_sync 가 은퇴 시험으로 바뀌었다(6·11 → 1·1). 남은 둘과 test_claude_session_restore
+#   의 하나는 «규칙이 있어도 아무 이름도 안 바뀐다 · 화면이 안 열린다» 부정 단언 정착이다 — 조건이
+#   처음부터 참이라 폴링하면 공허하다(대조군: 은퇴 전 트리는 그 틈에 이름을 바꾼다).
+TOTALS = {"pause": 168, "sleep": 88, "silent_skip": 15}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -141,14 +147,16 @@ CEILINGS = {
     # 시간 자체가 오라클이다(폴링으로 바꾸면 조건이 처음부터 참이라 공허해진다).
     "test_drag_select_scroll": [1, 0, 0],
     "test_fuzz_nest_egress": [0, 1, 2],
-    "test_mdir": [1, 0, 0],
     "test_model": [0, 2, 0],
     "test_nc": [2, 0, 0],       # 2026-07-27 이주(20→2): 남은 둘은 app 마운트 대기
     "test_claude_token_wiring": [6, 0, 0],
     "test_ime_indicator": [2, 1, 5],
     # 2026-07-27j 이주(7→2): 남은 둘은 app 마운트·부정 단언 정착 대기
     "test_plugin_manager_retired": [2, 0, 0],
-    "test_claude_name_sync": [6, 11, 0],
+    # 2026-12-24(pytmux-1056): 은퇴 시험 — 부정 단언 정착 둘(위 TOTALS 주석).
+    "test_claude_name_sync": [1, 1, 0],
+    # 2026-12-24(pytmux-1056): «복원된 탭 이름이 Claude 가 떠도 그대로» 부정 단언 정착 하나.
+    "test_claude_session_restore": [0, 1, 0],
     "test_p4_changes": [1, 0, 0],   # 2026-07-27j 이주(7→1)
     "test_prompt_history": [4, 0, 0],
     "test_proc": [0, 1, 0],

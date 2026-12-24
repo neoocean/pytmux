@@ -181,9 +181,11 @@ def screens(ncd, world, fake):
         server = NS(_resolve_start_cwd=lambda s, how: cwd,
                     split_pane=lambda s, orient, path: typed.append(["split-" + orient, path]),
                     _broadcast_session=lambda s: typed.append(["broadcast"]))
-        # ⛔ 빈 보관함으로 시작하지 않는다 — 정본은 `req.get("state") or {}` 라 **빈** 것을 버려
-        # 첫 화면의 상태를 잃는다(정본의 결함 · Rust 는 지킨다).
-        state, rows = {"facts": {}}, []
+        # **빈 보관함**으로 시작한다 — 갓 붙은 연결의 `plugin_state` 가 그 모양이다. 종전 정본은
+        # `req.get("state") or {}` 라 빈 것을 버려 첫 화면의 상태를 잃었고, 그래서 여기서
+        # `{"facts": {}}` 로 피해 갔다. 정본을 고쳤으니 그 길을 그대로 밟는다(되돌리면 `open`
+        # 다음 걸음의 답이 뿌리 한 줄이 되어 픽스처가 어긋난다).
+        state, rows = {}, []
         for step in steps:
             req = {"do": "open", "name": "nc"} if step == "open" else \
                 {"id": "ncd", "do": step[0], "input": step[1]}
@@ -208,13 +210,45 @@ NT_PATHS = [
 PX_PATHS = ["", ".", "..", "/", "//", "///", "//a", "///a", "a", "a/b/", "/a//b/../c", "/../x", "a/../..",
             "/a/./b/", "a\\b", "/가/나", "../../x", "/a/", "/a//", "~", "a/.."]
 
+#: `ntpath.normcase` 의 답이 **뽑는 OS 에 따라 갈리는** 경로와 그 Windows 값.
+#:
+#: Windows 의 정본은 `LCMapStringEx` 로 소문자를 만든다 — 글자 하나가 하나로 간다(`İ` 는 그대로 ·
+#: 낱말 끝의 `Σ` 도 `σ`). 그 밖의 OS 에서 CPython 은 그것을 `str.lower()` 로 **흉내 낸다**(`İ` →
+#: `i̇` 두 글자 · 끝의 `Σ` → `ς`). 그 흉내는 어느 서버도 내지 않는 값이다: POSIX 서버의 `os.path` 는
+#: `posixpath` 라 `ntpath.normcase` 를 부를 일이 없다(`ncd/server.py` 의 `_pathmod = os.path`).
+#: 그래서 이 픽스처의 `nt` 갈래는 언제나 **Windows 서버의 답**을 싣는다 — Windows 에서는 재고, 그
+#: 밖에서는 이 표에서 읽는다. 종전에는 뽑은 상자의 값을 그대로 실어 맥에서 뽑으면 두 줄이 갈렸다
+#: (`check_fixtures.py` 가 맥에서 늘 붉고, 맥에서 `--write` 하면 `feat_ncd` 가 떨어진다).
+NT_CASE_WINDOWS = {"C:\\Ünï\\İX": "c:\\ünï\\İx", "C:\\ΑΣ": "c:\\ασ"}
+
+
+#: «이 상자» 가 Windows 인가. 시험이 다른 상자를 흉내 내려고 이것과 `ntpath` 를 갈아 끼운다.
+HOST_WINDOWS = os.name == "nt"
+
+
+def nt_case(p):
+    """`ntpath.normcase(p)` 를 **Windows 에서의 값**으로 — 어느 상자에서 뽑아도 같은 글자다.
+
+    표가 낡았거나 갈리는 경로를 표 없이 더했으면 여기서 멈춘다 — Windows 에서는 잰 값과 표를,
+    그 밖에서는 잰 값과 `str.lower()` 를 맞댄다."""
+    got = ntpath.normcase(p)
+    lowered = p.replace("/", "\\").lower()     # Windows 밖의 CPython 이 내는 값(`ntpath` 의 그 줄)
+    want = NT_CASE_WINDOWS.get(p, lowered)
+    if HOST_WINDOWS and got != want:
+        sys.exit(f"ntpath.normcase({p!r}) = {got!r} 인데 Windows 밖에서 뽑으면 {lowered!r} 가 된다 — "
+                 "NT_CASE_WINDOWS 에 Windows 값을 적어야 어느 OS 에서 뽑아도 같은 픽스처가 나온다")
+    if not HOST_WINDOWS and got != lowered:
+        sys.exit(f"ntpath.normcase({p!r}) = {got!r} — 이 OS 의 흉내가 `str.lower()` 가 아니다(nt_case 를 다시 본다)")
+    return want
+
 
 def paths():
     out = []
     for nt, pm, items in ((True, ntpath, NT_PATHS), (False, posixpath, PX_PATHS)):
         for p in items:
             out.append({"nt": nt, "p": p, "split": list(pm.splitroot(p)), "norm": pm.normpath(p),
-                        "case": pm.normcase(p), "base": pm.basename(p), "dir": pm.dirname(p),
+                        "case": nt_case(p) if nt else pm.normcase(p),
+                        "base": pm.basename(p), "dir": pm.dirname(p),
                         "join": [pm.join(p, q) for q in ("x", "", "/r", "C:y", "c:\\z", "D:w")]})
     return out
 
@@ -240,6 +274,9 @@ def main():
     from pytmuxlib.ncd import server as srv
 
     WORLDS["big"]["tree"] = big_tree()
+    for folder, names in NT_TREE.items():       # 나무의 이름도 두 규칙이 같은 글자여야 목록·화면이 안 갈린다
+        for text in (folder, *names):
+            nt_case(text)
     expand, keep = users()
     lists, shown = [], []
     for world, w in WORLDS.items():

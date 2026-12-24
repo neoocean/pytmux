@@ -1201,19 +1201,8 @@ pub struct Screens {
     /// 지금 떠 있는 스펙 화면이 **목록인가**(아니면 글이다). 뷰가 열 때 정한다 —
     /// 스펙은 proto 가 들고 core 는 그것을 모른다(`MenuToggles` 와 같은 갈래).
     spec_list: bool,
-    /// 그 판이 **다열**이면 `(열당 줄 수, 열 수)`, 아니면 `(0, 1)`(설계 §4.3 `panel`).
-    ///
-    /// # 왜 core 가 이 수를 드나
-    ///
-    /// **자리는 뷰가 재고 뜻은 여기서 정한다** — `PanelTarget` 과 같은 갈림이다. 한 열에
-    /// 몇 줄이 들어가는지는 그리는 쪽만 알지만(칸 예산), *"←→ 는 한 열을 건넌다"* 는
-    /// 손버릇이라 뷰마다 다시 적으면 그 순간 클라마다 갈린다.
-    ///
-    /// 뷰가 키를 먹기 **직전에** 넣는다 — 열 수는 창 크기와 함께 변하므로 열 때 한 번
-    /// 잡아 두면 리사이즈 뒤의 ←→ 가 엉뚱한 줄로 뛴다.
-    spec_grid: (usize, usize),
     /// 그 판의 **타이핑 찾기** 선언(없으면 끔 · pytmux-611·612). 뷰가 키를 먹기 직전에
-    /// 넣는다(`set_spec_grid` 와 같은 때) — 선언과 줄 이름은 스펙(proto)이 든다.
+    /// 넣는다 — 선언과 줄 이름은 스펙(proto)이 든다.
     spec_find_cfg: Option<SpecFind>,
     /// 찾기가 견줄 줄 이름들(빈 이름 = 그 줄은 건너뛴다). 뷰가 선언과 함께 넣는다.
     spec_find_names: Vec<String>,
@@ -1243,7 +1232,7 @@ pub struct Screens {
     /// 정본 설정 판(`#sets`)은 맨 `ListView` 라 `Home`·`End`·`PgUp`·`PgDn` 이
     /// `ScrollableContainer` 기본 바인딩 — **글만 굴리고 커서는 제자리**다. 그 손을 하려면
     /// 커서(`selected`)와 따로 사는 보기 자리(`scroll`)가 필요하고, 그 자리를 옮기려면
-    /// 판의 높이와 길이를 알아야 한다. 둘 다 뷰만 안다 — `set_spec_grid` 처럼 뷰가 키를
+    /// 판의 높이와 길이를 알아야 한다. 둘 다 뷰만 안다 — 뷰가 키를
     /// 먹기 **직전에** 넣는다([`Screens::set_list_view`]).
     list_rows: usize,
     list_total: usize,
@@ -1485,7 +1474,7 @@ impl Screens {
     /// `←→` 포커스를 **탭 `len` 개 + 닫기 `[x]` 한 자리**에 맞춰 한 칸 옮긴다.
     ///
     /// 몇 개인지 아는 것은 그리는 쪽이라 여기서 받는다(목록 화면의 `clamp_selection`,
-    /// 스펙 판의 `set_spec_grid` 와 같은 규약). 자리 셈은 정본
+    /// 스펙 판의 `set_spec_find` 와 같은 규약). 자리 셈은 정본
     /// `InfoTabsScreen._sel` 과 같다: `0..len-1` = 탭 · `len` = `[x]` · 한 바퀴 순환.
     ///
     /// 양쪽으로 도는 것이 요점이다 — 탭이 둘뿐일 때 끝에서 막히면 어느 쪽 화살표가
@@ -1636,16 +1625,6 @@ impl Screens {
             return None;
         }
         ghost.to_lowercase().starts_with(&self.typed.to_lowercase()).then_some(ghost)
-    }
-
-    /// 물음 위에 **서버가 준 글**을 함께 세운다(설계 Tier C).
-    ///
-    /// [`Self::ask`] 와 가른 이유: 저쪽 40여 개 호출부의 물음은 `Prompt::question` 이
-    /// 정하고, 이쪽은 **문구의 주인이 기능**이다. 같은 함수에 빈 인자를 하나 더
-    /// 다는 것보다 그 차이가 이름에 보이는 편이 낫다.
-    pub fn ask_with_detail(&mut self, prompt: Prompt, seed: &str, detail: String) {
-        self.ask(prompt, seed);
-        self.detail = detail;
     }
 
     /// 인자 이력이 있는 물음(파이썬 arghist — remote-attach 의 호스트 등).
@@ -2032,36 +2011,8 @@ impl Screens {
                 return Some(found);
             }
             if self.spec_list {
-                // ★ **다열 판은 한 열이 한 묶음**이다(설계 §4.3 `panel` · pytmux-126).
-                //   정본 mdir 의 손 그대로 ←→ 가 한 열, PgUp/PgDn 이 한 판을 건넌다 —
-                //   열 채움이 세로 우선이라 ↑↓ 만으로도 전부 닿지만, 열이 셋이면 끝까지
-                //   가는 데 세 배가 걸린다.
-                //   ⛔ 위쪽 상한은 여기서 안 건다 — 줄 수를 아는 것은 스펙을 든 뷰이고
-                //      (`press_list` 도 같은 규약이다) 그리는 자리가 그 값을 자른다.
-                let (per_col, cols) = self.spec_grid;
-                if cols > 1 && per_col > 0 {
-                    match key {
-                        Key::Left => {
-                            self.selected = self.selected.saturating_sub(per_col);
-                            return Some(ScreenKey::Consumed);
-                        }
-                        Key::Right => {
-                            // `End` 가 두고 간 `usize::MAX` 위에서도 눌린다 — 넘치지 않게
-                            // 포화한다(`press_settings` 와 같은 규약 · 검수 2026-09-05 G-2).
-                            self.selected = self.selected.saturating_add(per_col);
-                            return Some(ScreenKey::Consumed);
-                        }
-                        Key::PageUp => {
-                            self.selected = self.selected.saturating_sub(per_col * cols);
-                            return Some(ScreenKey::Consumed);
-                        }
-                        Key::PageDown => {
-                            self.selected = self.selected.saturating_add(per_col * cols);
-                            return Some(ScreenKey::Consumed);
-                        }
-                        _ => {}
-                    }
-                }
+                // (다열 판 `panel` 의 ←→·PgUp/PgDn 열 이동은 pytmux-1057 에서 그 모양과 함께 걷었다 —
+                //  그 모양을 내던 화면이 은퇴한 파일 관리자 하나였다.)
                 return Some(self.press_list(key));
             }
             return Some(match key {
@@ -2822,18 +2773,10 @@ impl Screens {
         }
     }
 
-    /// 다열 판의 기하를 넣는다 — `(열당 줄 수, 열 수)`. 다열이 아니면 `(0, 1)`.
-    ///
-    /// ⛔ 여기서 커서를 안 건드린다. 창이 좁아져 열이 줄었다고 골라 둔 줄이 움직이면
-    /// 사용자는 리사이즈만 했는데 다른 것을 지우게 된다.
-    pub fn set_spec_grid(&mut self, per_col: usize, cols: usize) {
-        self.spec_grid = (per_col, cols.max(1));
-    }
-
     /// 그 판의 **타이핑 찾기** 선언과 줄 이름들을 넣는다(pytmux-611·612). 선언이 없으면
     /// `None` — 그 판의 표 밖 글자는 종전대로 삼킨다.
     ///
-    /// `set_spec_grid` 와 같은 때(키를 먹기 직전)에 넣는다. 선언이 사라지면(다른 판으로
+    /// 키를 먹기 직전에 넣는다. 선언이 사라지면(다른 판으로
     /// 바뀌었다) 친 글자도 버린다 — 남기면 다음 판의 첫 글자가 옛 질의에 붙는다.
     pub fn set_spec_find(&mut self, cfg: Option<SpecFind>, names: Vec<String>) {
         if cfg.is_none() {

@@ -106,10 +106,22 @@ mod os {
             Err(e) => e.raw_os_error() == Some(libc::EPERM),
         }
     }
+
+    /// `kill(-pgid, 0)` 이 ESRCH — 그 그룹에 프로세스가 하나도 없나(정본 `os.killpg(owner, 0)`).
+    ///
+    /// 모르면 거짓이다(1 이하의 번호 · 권한 없음): 부르는 쪽은 «켠 앱이 사라졌나» 를 묻고, 틀릴 때는
+    /// 살아 있는 앱의 모드를 빼앗지 않는 쪽으로 틀려야 한다. 좀비만 남은 그룹은 아직 «있다» 다.
+    pub fn group_gone(pgid: i32) -> bool {
+        if pgid <= 1 {
+            return false; // 0 은 내 그룹, 1 은 `kill(-1)` = 모두다 — 묻지도 않는다
+        }
+        // 시그널 0 은 아무것도 안 보낸다. 그래서 내 그룹이어도 물을 수 있다.
+        matches!(send(Target(Kind::Group(pgid)), 0), Err(e) if e.raw_os_error() == Some(libc::ESRCH))
+    }
 }
 
 #[cfg(unix)]
-pub use os::{exists, signal_child_group, signal_group, signal_process};
+pub use os::{exists, group_gone, signal_child_group, signal_group, signal_process};
 
 #[cfg(test)]
 mod tests {
@@ -154,6 +166,28 @@ mod tests {
                 Some(900)
             );
         }
+    }
+
+    /// 거둔 자식의 그룹은 «사라졌다» 이고, 살아 있는 그룹과 물으면 안 되는 번호는 아니다.
+    #[cfg(unix)]
+    #[test]
+    fn a_reaped_group_is_gone_and_a_live_or_unaskable_one_is_not() {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: 인자 없는 조회다.
+        let mine = unsafe { libc::getpgrp() };
+        assert!(!group_gone(mine), "내 그룹은 살아 있다");
+        for odd in [0, 1, -1, i32::MIN] {
+            assert!(!group_gone(odd), "pgid {odd}");
+        }
+        // 제 그룹의 우두머리로 띄운 자식 — 그룹 번호가 곧 그 pid 다.
+        let mut child = std::process::Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
+        let group = child.id() as i32;
+        assert!(!group_gone(group), "살아 있는 자식의 그룹");
+        child.kill().unwrap();
+        // 거두기 전(좀비)의 답은 OS 마다 다르다 — 재지 않는다. 부르는 쪽은 그래서 «셸이 전경으로
+        // 돌아왔나» 를 따로 본다.
+        child.wait().unwrap();
+        assert!(group_gone(group), "거둔 자식의 그룹");
     }
 
     /// 어떤 조합에서도 0·-1·내 그룹·내 pid 로는 못 쏜다.

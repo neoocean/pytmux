@@ -37,7 +37,7 @@
 {"action": null, "msg": {"id": "p4changes", "do": "describe"}, "want": {"t": "plugin_screen_close", "id": "p4changes"}, "calls": []},
 {"action": null, "msg": {"id": "p4changes", "do": "close"}, "want": {"t": "plugin_screen_close", "id": "p4changes"}, "calls": []},
 {"action": null, "msg": {"id": "p4changes", "do": "zzz"}, "want": null, "calls": []},
-{"action": null, "msg": {"id": "mdir", "do": "close"}, "want": null, "calls": []}
+{"action": null, "msg": {"id": "ncd", "do": "close"}, "want": null, "calls": []}
 ]},
 {"name": "빈 목록", "tape": {"info": {"stdout": "", "stderr": "", "ok": true}, "changes": {"stdout": "", "stderr": "", "ok": true}, "describe": {"stdout": "bm8gYm91bmRhcnkLbGluZQo=", "stderr": "", "ok": true}}, "asks": [
 {"action": "request_p4_changes", "msg": {}, "want": {"t": "p4_changes", "rows": [], "err": null, "info": {}}, "calls": [[["-G", "info"], 8.0], [["-G", "changes", "-m", "50", "-s", "submitted", "-l"], 8.0]]},

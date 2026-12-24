@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use server::features::ncd::fs::{Fs, Item, RealFs};
-use server::features::ncd::{Effect, Outcome, Tree, list, pypath, visible};
+use server::features::ncd::{Effect, Tree, list, pypath, visible};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/features/ncd.json")).expect("픽스처")
@@ -178,19 +178,23 @@ fn every_screen_step_is_the_same() {
 }
 
 #[test]
-fn a_picking_tree_leaves_the_shell_alone() {
+fn enter_always_types_cd_and_closes_without_the_picked_place() {
     let doc = fixture();
     let fs = &worlds(&doc)["posix"];
     let mut tree = Tree::default();
-    tree.open_at(fs, Some("/home/kim"), true);
+    tree.open_at(fs, Some("/home/kim"));
     let into = json!({"id": "ncd", "do": "into", "input": "/usr"});
-    let close = json!({"t": "plugin_screen_close", "id": "ncd", "input": "/usr"});
-    // 고르기는 한 번뿐이다 — 다음 Enter 는 다시 cd 를 친다.
-    assert_eq!(tree.screen(fs, None, &into), Some(Outcome::reply(close)));
-    assert_eq!(tree.screen(fs, None, &into).unwrap().effects, [Effect::Type("cd /usr\r".into())]);
+    let close = json!({"t": "plugin_screen_close", "id": "ncd"});
+    // 자리만 고르는 트리(파일 관리자의 F10)는 걷혔다(pytmux-1057) — Enter 는 언제나 cd 를 치고,
+    // 닫힘 답은 고른 자리를 싣지 않는다. 몇 번을 눌러도 같다.
+    for _ in 0..2 {
+        let out = tree.screen(fs, None, &into).unwrap();
+        assert_eq!(out.replies, [close.clone()]);
+        assert_eq!(out.effects, [Effect::Type("cd /usr\r".into())]);
+    }
     // 남의 화면은 안 집는다.
-    assert_eq!(tree.screen(fs, None, &json!({"do": "open", "name": "mdir"})), None);
-    assert_eq!(tree.screen(fs, None, &json!({"id": "mdir", "do": "close"})), None);
+    assert_eq!(tree.screen(fs, None, &json!({"do": "open", "name": "p4changes"})), None);
+    assert_eq!(tree.screen(fs, None, &json!({"id": "p4changes", "do": "close"})), None);
     assert_eq!(tree.screen(fs, None, &json!({"do": 3})), None);
     assert_eq!(visible("cd C:\\a\r\n\t"), "'cd C:\\a\\r\\n\\t'");
 }

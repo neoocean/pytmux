@@ -42,6 +42,105 @@ def test_server_argv_follows_the_server_bin_switch():
             os.environ["PYTMUX_SERVER_BIN"] = saved
 
 
+def test_server_argv_takes_the_launchers_choice_after_the_env_switch():
+    """`server_bin=`(설정이 고른 이진 · pytmux-1044)은 환경 변수 **다음**이고 파이썬 **앞**이다."""
+    saved = _without_server_bin()
+    try:
+        assert proc.server_argv("/tmp/x.sock", server_bin="/opt/cfg/pytmux-server") == [
+            "/opt/cfg/pytmux-server", "--socket", "/tmp/x.sock", "server"]
+        # 그 자리에서 세운 변수가 설정을 이긴다.
+        os.environ["PYTMUX_SERVER_BIN"] = "/opt/env/pytmux-server"
+        assert proc.server_argv("/tmp/x.sock", server_bin="/opt/cfg/pytmux-server")[0] == \
+            "/opt/env/pytmux-server"
+        del os.environ["PYTMUX_SERVER_BIN"]
+        # 빈 값은 «고르지 않았다» 다 — 기본값(파이썬)이 안 바뀐다.
+        for blank in (None, "", "   "):
+            assert proc.server_argv("/tmp/x.sock", server_bin=blank)[1].endswith("pytmux.py"), blank
+    finally:
+        os.environ.pop("PYTMUX_SERVER_BIN", None)
+        if saved is not None:
+            os.environ["PYTMUX_SERVER_BIN"] = saved
+
+
+def test_server_platform_tag_is_the_name_the_release_scripts_bake():
+    """런처가 찾는 이름과 굽는 스크립트가 놓는 이름이 **같은 표**여야 한다 — 어긋나면 못 찾는다."""
+    cases = {("Windows", "AMD64"): "windows-x64", ("Darwin", "arm64"): "macos-arm64",
+             ("Darwin", "x86_64"): "macos-x64", ("Linux", "x86_64"): "linux-x64",
+             ("Linux", "aarch64"): "linux-arm64"}
+    for (system, machine), want in cases.items():
+        assert proc.server_platform_tag(system, machine) == want, (system, machine)
+    assert proc.server_platform_tag("FreeBSD", "amd64") is None
+    assert proc.server_platform_tag("Linux", "riscv64") is None
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(repo, "client", "scripts", "build_release.sh"), encoding="utf-8") as f:
+        sh = f.read()
+    with open(os.path.join(repo, "client", "scripts", "build_release.ps1"),
+              encoding="utf-8-sig") as f:
+        ps1 = f.read()
+    for want in cases.values():
+        if want.startswith("windows"):
+            assert f"pytmux-server-{want}.exe" in ps1, want
+        else:
+            assert f"OUT=pytmux-gui-{want} " in sh, want
+    # sh 는 서버 이름을 GUI 이름에서 «무엇» 만 바꿔 짓는다 — 표가 한 벌이다.
+    assert 'OUT_SERVER="pytmux-server-${OUT#pytmux-gui-}"' in sh
+
+
+def test_server_bin_candidates_are_ordered_and_skip_dev_builds():
+    """찾는 차례: 힌트 폴더 → 런처 옆 → `client/build/`. `client/target/` 은 **없다**."""
+    env = {"PYTMUX_SERVER_DIR": os.path.join("H", "bin")}
+    got = proc.server_bin_candidates(env=env, entry_dir="R", tag="linux-x64", exe="")
+    j = os.path.join
+    assert got == [
+        j("H", "bin", "pytmux-server"), j("H", "bin", "pytmux-server-linux-x64"),
+        j("R", "pytmux-server"), j("R", "pytmux-server-linux-x64"),
+        j("R", "client", "build", "pytmux-server"),
+        j("R", "client", "build", "pytmux-server-linux-x64")], got
+    # 힌트가 없거나 공백이면 그 자리는 통째로 빠진다. Windows 는 `.exe`.
+    for blank in ({}, {"PYTMUX_SERVER_DIR": "  "}):
+        got = proc.server_bin_candidates(env=blank, entry_dir="R", tag="windows-x64", exe=".exe")
+        assert got[0] == j("R", "pytmux-server.exe"), got
+        assert got[-1] == j("R", "client", "build", "pytmux-server-windows-x64.exe"), got
+    # 모르는 플랫폼이면 꼬리표 없는 이름만 본다.
+    assert proc.server_bin_candidates(env={}, entry_dir="R", tag="", exe="") == [
+        j("R", "pytmux-server"), j("R", "client", "build", "pytmux-server")]
+    # 개발 빌드는 낡았는지 아무도 모른다 — 후보에 없다.
+    real = proc.server_bin_candidates(env={})
+    assert not [p for p in real if "target" in p.replace("\\", "/").split("/")], real
+
+
+def test_find_server_bin_returns_the_first_file_and_says_where_it_looked():
+    with tempfile.TemporaryDirectory() as td:
+        hint, root = os.path.join(td, "hint"), os.path.join(td, "root")
+        build = os.path.join(root, "client", "build")
+        os.makedirs(hint)
+        os.makedirs(build)
+        kw = dict(env={"PYTMUX_SERVER_DIR": hint}, entry_dir=root, tag="linux-x64", exe="")
+        nowhere = lambda name: None                                        # noqa: E731
+        # 아무 데도 없다 — None 과 함께 «어디를 봤는지» 가 온다(PATH 포함).
+        path, looked = proc.find_server_bin(which=nowhere, **kw)
+        assert path is None
+        assert looked[:-1] == proc.server_bin_candidates(**kw) and "PATH" in looked[-1], looked
+        # PATH 는 맨 끝이다.
+        asked = []
+        path, _ = proc.find_server_bin(which=lambda n: asked.append(n) or "/usr/bin/pytmux-server",
+                                       **kw)
+        assert path == "/usr/bin/pytmux-server" and asked == ["pytmux-server"]
+        # 선빌드가 있으면 PATH 를 묻지도 않는다.
+        prebuilt = os.path.join(build, "pytmux-server-linux-x64")
+        open(prebuilt, "w").close()
+        asked.clear()
+        path, _ = proc.find_server_bin(which=lambda n: asked.append(n) or "/usr/bin/x", **kw)
+        assert path == prebuilt and asked == []
+        # 폴더는 파일이 아니다(이름만 같은 폴더를 이진으로 집지 않는다).
+        os.makedirs(os.path.join(root, "pytmux-server"))
+        assert proc.find_server_bin(which=nowhere, **kw)[0] == prebuilt
+        # 힌트 폴더가 가장 먼저다.
+        hinted = os.path.join(hint, "pytmux-server")
+        open(hinted, "w").close()
+        assert proc.find_server_bin(which=nowhere, **kw)[0] == hinted
+
+
 def test_server_argv():
     saved = _without_server_bin()
     try:

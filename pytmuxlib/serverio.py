@@ -773,10 +773,10 @@ class ServerIOMixin:
             "exit_empty": bool(self.exit_empty),
             # Claude `exit!` 처리(pytmux-801) — 설정 화면 현재값. 추가 필드라 범프 불요.
             "exit_bang": bool(getattr(self, "exit_bang", True)),
-            # 고정 프롬프트 바 · 이름 자동 통일(pytmux-801 슬라이스 2) — 앞은 두 클라가 바를
-            # 그릴지의 근거, 둘 다 설정 화면 현재값. 추가 필드라 범프 불요.
+            # 고정 프롬프트 바(pytmux-801 슬라이스 2) — 두 클라가 바를 그릴지의 근거이자 설정 화면
+            # 현재값. 추가 필드라 범프 불요. (같이 실리던 이름 자동 통일 칸은 pytmux-1056 에서
+            # 그 기능과 함께 빠졌다 — 옛 클라는 그 칸이 없으면 설정 줄을 «미상» 으로 그린다.)
             "prompt_history_bar": bool(getattr(self, "prompt_history_bar", True)),
-            "namesync_auto": bool(getattr(self, "namesync_auto", True)),
             # 재시작 뒤 Claude 세션 자동 리줌(pytmux-974) — 설정 화면 현재값. 추가 필드라 범프 불요.
             "claude_restore": bool(getattr(self, "claude_restore", True)),
             # tmux history-limit 현재값(pytmux-789) — 새 패널부터 발효. 추가 필드라 범프 불요.
@@ -801,7 +801,7 @@ class ServerIOMixin:
             #
             #   왜 필요한가: 이 훅들은 파이썬 **자료구조**를 돌려주므로 정본 클라는 자기
             #   프로세스에서 바로 부른다. 네이티브 GUI 는 파이썬을 못 읽어, 플러그인이
-            #   기여한 명령·메뉴 줄·설정이 **통째로 안 보였다** — 그래서 mdir·ncd 같은
+            #   기여한 명령·메뉴 줄·설정이 **통째로 안 보였다** — 그래서 ncd·p4changes 같은
             #   플러그인은 GUI 에서 입구조차 없었다. 서버는 어차피 플러그인을 로드하고
             #   있으니, 그 자료를 그대로 실어 준다.
             #

@@ -10,7 +10,7 @@ use super::args::{self, id, int_or, stripped, text, tri, truthy};
 use super::host::{
     ClientId, ClientState, CloseAsk, CloseScope, Host, Outcome, Report, SpawnReq, Stop,
 };
-use super::options::{Options, sanitize_rules};
+use super::options::Options;
 use super::table::Disposition;
 use super::{names, table};
 use crate::tree::{
@@ -21,10 +21,6 @@ use crate::tree::{
 
 /// 여기서 실행하지 않는 action. 기능 스레드(`core::feat`)가 먼저 받는다.
 pub const UNIMPLEMENTED: &[&str] = &[
-    "request_mdir_list",
-    "request_mdir_op",
-    "request_mdir_view",
-    "request_mdir_arc",
     "request_nc_list",
     "request_nc_find",
     "request_p4_changes",
@@ -557,17 +553,17 @@ impl Ctx<'_> {
         self.host.stop(Stop::Kill);
     }
 
-    pub(super) fn retired_text(&self) -> &'static str {
+    pub(super) fn retired_text(&self, notice: &names::Retired) -> &'static str {
         match self.locale {
-            Locale::Ko => base::cmdline::RETIRED_REC_NOTICE,
-            Locale::En => names::RETIRED_EN,
+            Locale::Ko => notice.ko,
+            Locale::En => notice.en,
         }
     }
 
-    fn send_retired(&mut self, client: ClientId) {
-        let text = self.retired_text();
+    fn send_retired(&mut self, client: ClientId, notice: &names::Retired) {
+        let text = self.retired_text(notice);
         self.host.send(client, json!({
-            "t": "notice", "sev": "info", "key": names::RETIRED_KEY, "kw": {}, "text": text,
+            "t": "notice", "sev": "info", "key": notice.key, "kw": {}, "text": text,
         }));
     }
 
@@ -595,8 +591,8 @@ impl Ctx<'_> {
         name: &str,
         args: &[Value],
     ) -> Option<Res> {
-        if names::is_retired(name) {
-            self.send_retired(client);
+        if let Some(notice) = names::retired(name) {
+            self.send_retired(client, notice);
             return Some(Ok(Outcome::Handled));
         }
         let args: Vec<String> = args.iter().map(args::py_str).collect();
@@ -698,21 +694,28 @@ impl Ctx<'_> {
                 }
                 FULL
             }
+            // 정본은 틀린 `ratio`·`cells` 를 **쓸 때** 예외를 낸다. 맞는 분할이 없으면 조용히 지나간다.
             "resize" => {
                 let ratio = msg.get("ratio").map_or(Some(0.5), args::num);
-                let ratio = ratio.ok_or_else(|| bad("ratio"))?;
                 let split = id(msg.get("split_id"));
-                self.with_window(s, |w| {
-                    if let Some(i) = split {
-                        w.resize_split(i, ratio);
-                    }
-                })
+                let Some(w) = self.tree.session_mut(s).and_then(Session::active_window_mut) else {
+                    return Ok(FULL);
+                };
+                if let Some(i) = split.filter(|i| w.has_split(*i)) {
+                    w.resize_split(i, ratio.ok_or_else(|| bad("ratio"))?);
+                }
+                FULL
             }
             "resize_dir" => {
                 let cells = msg.get("cells").map_or(Some(3.0), args::num);
-                let cells = cells.ok_or_else(|| bad("cells"))?;
                 let dir = msg.get("dir").and_then(Value::as_str).unwrap_or_default();
-                self.with_window(s, |w| w.resize_dir(dir, cells))
+                let Some(w) = self.tree.session_mut(s).and_then(Session::active_window_mut) else {
+                    return Ok(FULL);
+                };
+                if w.resize_dir_moves(dir) {
+                    w.resize_dir(dir, cells.ok_or_else(|| bad("cells"))?);
+                }
+                FULL
             }
             "zoom" => self.with_window(s, Window::toggle_zoom),
             "rotate" => {
@@ -753,7 +756,11 @@ impl Ctx<'_> {
                 if self.refuse(client, s, &[at]) {
                     return Ok(FULL);
                 }
+                // 정본은 탭이 하나면 `src` 를 읽기 전에 돌아가고, 불리언은 0·1 로 센다.
+                let alone = self.tree.session(s).is_none_or(|x| x.tabs().len() < 2);
                 let src = match src {
+                    Some(_) if alone => return Ok(FULL),
+                    Some(Value::Bool(b)) => Some(i64::from(*b)),
                     Some(v) => Some(id(Some(v)).ok_or_else(|| bad("src"))?),
                     None => None,
                 };
@@ -1089,7 +1096,13 @@ impl Ctx<'_> {
             "set_exit_empty" => self.option("exit_empty", value),
             "set_exit_bang" => self.option("exit_bang", value),
             "set_prompt_history_bar" => self.option("prompt_history_bar", value),
-            "set_namesync_auto" => self.option("namesync_auto", value),
+            // 이름 동기화는 은퇴했다(pytmux-1056). 옛 클라의 설정 줄은 안내로 답하고 아무것도 안 바꾼다.
+            // 은퇴 요청 표(`names::retired_request`)에도 있지만 응답 방식이 종전 그대로 `FULL` 이라
+            // (정본 `servercmd._cmd_set_namesync_auto`) 아래 `HANDLED` 갈래보다 먼저 받는다.
+            "set_namesync_auto" => {
+                self.send_retired(client, &names::RETIRED_NAMESYNC);
+                FULL
+            }
             "set_claude_restore" => self.option("claude_restore", value),
             "set_claude_auto_yes" => self.option("claude_auto_yes", value),
             "set_win_mouse_motion" => self.shared_option(s, "win_mouse_motion", value),
@@ -1132,13 +1145,6 @@ impl Ctx<'_> {
                 self.options.ime_autoswitch_mode = if *value == true { "on" } else { "off" };
                 self.save_and_broadcast(s)
             }
-            "namesync_set" => {
-                self.options.namesync_rules = sanitize_rules(msg.get("rules"));
-                self.save_options();
-                let n = self.options.namesync_rules.len();
-                self.host.send(client, echo(msg, json!({"t": "namesync_saved", "count": n})));
-                Outcome::Handled
-            }
 
             // ── 기능 ──
             "set_prompt_clear" => {
@@ -1160,8 +1166,18 @@ impl Ctx<'_> {
                 Outcome::Handled
             }
             "set_capture" => {
-                self.send_retired(client);
+                self.send_retired(client, &names::RETIRED_REC);
                 FULL
+            }
+            // 은퇴한 파일 관리자의 옛 요청(pytmux-1057). 안내만 한다 — 실린 경로는 읽지 않고 디스크도
+            // 건드리지 않는다. 옛 `mdir_*` 꼴로 답하지 않는다(정본 `servercmd._retired_request`).
+            // 은퇴한 이름 동기화의 규칙 편집기(`namesync_get`·`namesync_set` · pytmux-1056)도 이 길이다 —
+            // 규칙을 읽어 주지도 저장하지도 않는다(저장해 둔 규칙은 `opts.json` 에 그대로 있다).
+            a if names::retired_request(a).is_some() => {
+                if let Some(notice) = names::retired_request(a) {
+                    self.send_retired(client, notice);
+                }
+                Outcome::Handled
             }
             "plugin_cmd" | "plugin_open" => {
                 let open = action == "plugin_open";
@@ -1183,8 +1199,14 @@ impl Ctx<'_> {
             }
             "plugin_action" => {
                 let answer = text(msg, "do");
-                if msg.get("id").and_then(Value::as_str) == Some(CLOSE_ASK_ID) {
+                let id = msg.get("id").and_then(Value::as_str);
+                if id == Some(CLOSE_ASK_ID) {
                     self.close_ask_answered(client, s, &answer);
+                } else if let Some(notice) = id.and_then(names::retired_screen) {
+                    // 은퇴한 기능의 판에서 온 키(pytmux-1057 · 1056) — 은퇴 전 판 클라가 그 판을 띄운 채 붙었다.
+                    // 안내로 답하고 그 판을 걷는다. 실린 `do`·`input` 은 읽지 않는다.
+                    self.send_retired(client, notice);
+                    self.host.send(client, json!({"t": "plugin_screen_close", "id": id}));
                 } else {
                     self.plugin_screen(client, s, json!({
                         "id": text(msg, "id"), "do": answer,

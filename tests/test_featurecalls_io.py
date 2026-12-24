@@ -20,22 +20,23 @@ import re
 import sys
 
 from harness import patched, running_server, wait_for
-from pytmuxlib import blocks, claude, ime, mdir, ncd, p4changes, servercmd
+from pytmuxlib import blocks, claude, ime, ncd, p4changes, servercmd
 from pytmuxlib import featurecalls_io as fio
-from pytmuxlib.claude import exitbang, namesync, prompthistory, resume
+from pytmuxlib.claude import exitbang, prompthistory, resume
 from pytmuxlib.model import Pane
 
 _FEATURES = {
     "blocks": blocks, "claude-code": claude,
-    "claude-exit-bang": exitbang, "claude-name-sync": namesync,
+    "claude-exit-bang": exitbang,
     "claude-prompt-history": prompthistory, "claude-resume": resume,
-    "ime-indicator": ime, "mdir": mdir, "ncd": ncd,
+    "ime-indicator": ime, "ncd": ncd,
     "p4-show-submitted-changelists": p4changes,
 }
 
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례. 줄을 바꾸는 것은 동작을 바꾸는 것이다.
 EXPECTED = {
-    "server_scan": ["claude-code", "claude-exit-bang", "claude-name-sync"],
+    # (셋째였던 claude-name-sync 의 이름 동기화 스캔은 pytmux-1056 에서 은퇴했다.)
+    "server_scan": ["claude-code", "claude-exit-bang"],
     "server_status": ["blocks", "claude-code", "claude-prompt-history", "ime-indicator"],
     "server_pane_overview": ["claude-code"],
     "server_input_filter": ["claude-exit-bang"],
@@ -109,16 +110,14 @@ async def test_golden_table_matches_the_old_registry_order():
 
 async def test_return_rules():
     srv = object()
-    # server_scan — 하나라도 True 면 True, 셋 다 부른다.
+    # server_scan — 하나라도 True 면 True, 둘 다 부른다.
     calls = []
     with _feature_patched(claude, "server_scan",
                         lambda *a: calls.append("cc") or True), \
             _feature_patched(exitbang, "server_scan",
-                           lambda *a: calls.append("xb") or False), \
-            _feature_patched(namesync, "server_scan",
-                           lambda *a: calls.append("ns") or False):
+                           lambda *a: calls.append("xb") or False):
         assert fio.server_scan(srv, None, None) is True
-    assert calls == ["cc", "xb", "ns"]
+    assert calls == ["cc", "xb"]
     # server_input_filter — None 이면 원본, 바이트면 그것(빈 바이트 = 삼킴).
     with _feature_patched(exitbang, "server_input_filter", lambda s, p, d: None):
         assert fio.server_input_filter(srv, None, b"abc") == b"abc"
@@ -245,7 +244,13 @@ def _request_actions():
 async def test_every_feature_request_is_a_handled_table_row():
     got = _request_actions()
     # 바닥 — pytmux-884 가 토큰 팝업 조회(`request_token_log`)를 걷어 12 가 됐다.
-    assert len(got) >= 12, got
+    # pytmux-1057 이 파일 관리자의 넷(`request_mdir_*`)을, pytmux-1056 이 이름 동기화의 둘
+    # (`namesync_get`·`namesync_set`)을 걷어 6 이 됐다 — 그 여섯은 표에 **은퇴 안내** 줄로 남지만
+    # (`servercmd._cmd_request_mdir_*` · `_cmd_namesync_*`) 기능 요청은 아니다.
+    assert len(got) >= 6, got
+    for gone in ("request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc",
+                 "namesync_get", "namesync_set"):
+        assert gone not in got and gone in servercmd._CMD_TABLE, gone
     assert "request_token_log" not in got and "request_token_log" not in servercmd._CMD_TABLE
     rows = dict(servercmd._FEATURE_REQUESTS)
     assert set(got) == set(rows), sorted(set(got) ^ set(rows))
@@ -256,16 +261,16 @@ async def test_every_feature_request_is_a_handled_table_row():
 async def test_relay_set_holds_the_old_feature_contributions():
     """종전 `Registry.relay_actions()`(claude 3 · mdir 4)가 정적 집합에 있다 — 원격 보기 중
     같은 명령이 계속 상류로 중계된다. (claude 의 넷째였던 `token_sync` 는 pytmux-883 에서,
-    셋째였던 `request_token_log` 는 pytmux-884 에서 그 기능과 함께 걷었다 — 기여에도 정적
-    집합에도 없어야 한다.)"""
+    셋째였던 `request_token_log` 는 pytmux-884 에서, mdir 의 넷 `request_mdir_*` 는 pytmux-1057
+    에서 그 기능과 함께 걷었다 — 기여에도 정적 집합에도 없어야 한다.)"""
     from pytmuxlib import features, serverremote
     old = set()
     for m in features.import_all():
         old |= set(getattr(m, "relay_actions", None) or ())
-    assert old == {"set_prompt_clear", "jump_prompt",
-                   "request_mdir_list", "request_mdir_op", "request_mdir_view",
-                   "request_mdir_arc"}, old
+    assert old == {"set_prompt_clear", "jump_prompt"}, old
     assert old <= serverremote._REMOTE_RELAY_ACTIONS
+    for gone in ("request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc"):
+        assert gone not in serverremote._REMOTE_RELAY_ACTIONS, gone
     assert "token_sync" not in serverremote._REMOTE_RELAY_ACTIONS
     assert "request_token_log" not in serverremote._REMOTE_RELAY_ACTIONS
     assert "request_token_log" not in serverremote._REMOTE_REQ_TOKEN_ACTIONS
@@ -355,8 +360,12 @@ async def test_request_rows_reply_to_the_requester_only():
         with _feature_patched(resume, "handle_server_request",
                             lambda s, ss, a, m: None):
             assert await run("claude_resume_session") == []        # None → 회신 없음
-        got = await run("namesync_get")                            # 실물 — dict 회신
-        assert len(got) == 1 and got[0][1]["t"] == "namesync_config", got
+        with _feature_patched(resume, "handle_server_request",
+                            lambda s, ss, a, m: {"t": "claude_sessions", "sessions": []}):
+            got = await run("claude_list_sessions")                # dict → 그대로 회신
+        assert got == [("to", {"t": "claude_sessions", "sessions": []})], got
+        # (실물 dict 회신의 예였던 `namesync_get` 은 pytmux-1056 에서 은퇴했다 — 기능 요청 줄이
+        #  아니라 코어 표의 은퇴 안내 핸들러가 받는다: `test_claude_name_sync.py`.)
 
 
 async def test_plugin_cmd_reaches_feature_rows_through_the_table():
@@ -378,11 +387,12 @@ async def test_remote_view_relays_the_feature_actions():
         srv.remote_relay = lambda c, m: relayed.append(m["action"]) or True
         client.remote_view = "host"
         # (`request_token_log` 는 pytmux-884 에서 걷었다 — 옛 클라가 보내도 중계하지 않고,
-        #  표에 없는 action 의 규약대로 조용히 끝난다.)
+        #  표에 없는 action 의 규약대로 조용히 끝난다. `request_mdir_op` 는 pytmux-1057 에서
+        #  걷었다 — 중계하지 않고 이 서버가 은퇴 안내로 답한다: `tests/test_mdir.py`.)
         for action in ("jump_prompt", "request_mdir_op", "request_token_log"):
             await srv._handle_cmd(client, {"t": "cmd", "action": action})
         client.remote_view = None
-    assert relayed == ["jump_prompt", "request_mdir_op"]
+    assert relayed == ["jump_prompt"]
 
 
 # ---- 코어 호출 자리 ----------------------------------------------------------

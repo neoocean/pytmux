@@ -99,6 +99,10 @@ pub fn normpath(p: &str, nt: bool) -> String {
 /// `os.path.normcase` — Windows 는 소문자 + `/`→`\`, 그 밖은 그대로.
 ///
 /// 정본은 `LCMapStringEx` 라 글자 하나가 하나로 간다. 둘로 늘어나는 글자(`İ`)는 그대로 둔다.
+///
+/// `nt` 의 답은 어느 OS 에서 물어도 **Windows 서버의 답**이다. CPython 의 `ntpath.normcase` 는
+/// Windows 밖에서 `str.lower()` 로 흉내를 내는데(`İ` → `i̇` · 낱말 끝의 `Σ` → `ς`), 그것은 어느
+/// 서버도 내지 않는 값이라 따르지 않는다 — POSIX 서버의 정본은 `posixpath` 라 위의 «그대로» 다.
 pub fn normcase(p: &str, nt: bool) -> String {
     if !nt {
         return p.to_owned();

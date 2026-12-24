@@ -10,8 +10,12 @@
 색**이었다: 판정이 Textual 화면 안에 있어 서버가 못 불렀고, 스펙의 줄에는 실을 칸도
 없었다.
 
-이제 **판정**은 `pytmuxlib/mdir/rowtag.py`(UI 무의존) 한 벌이고 서버가 이름을 스펙에
-싣는다. 남은 것은 그 이름을 **같은 색**으로 푸는 일이고, 그 값의 주인은 정본이다.
+이제 서버가 이름을 스펙에 싣는다. 남은 것은 그 이름을 **같은 색**으로 푸는 일이고, 그 값의
+주인은 정본이다.
+
+⚠ 그 파일 관리자(`:mdir`)는 pytmux-1057 에서 은퇴했다 — 판정 모듈과 그 화면만 쓰던 이름
+열하나(dir·hidden·drive·tagged·archive …)가 함께 걷혔고, 남은 이름은 ncd 의 `cwd` 하나다.
+장치(스펙 줄의 `tag` 칸 → 이 표 → 클라의 색)는 그대로 남는다.
 
 # 왜 클라 테마로 안 푸나
 
@@ -25,14 +29,15 @@
 # 무엇을 읽나 (pytmux-779)
 
 언어 중립 스펙 `pytmuxlib/spec/row_tags.json` 의 `tags` **만** 읽는다 — 정본 소스를
-정규식으로 걷지도, import 하지도 않는다. 정본(`mdir/screen.py` 의 `_TAG_STYLES`·
-`_EXT_COLORS`·`_ARC_COLOR` · `ncd/screen.py` 의 `_CWD`)이 같은 파일을 읽어 색을 만든다.
+정규식으로 걷지도, import 하지도 않는다. 정본(`ncd/screen.py` 의 `_CWD`)이 같은 파일을
+읽어 색을 만든다.
 정본이 명세와 갈리지 않는지는 `tests/test_spec_tables.py::test_row_tags_canon_equals_spec` 가
 정본의 Style 을 직접 풀어 잰다(종전 정규식이 잡던 «표가 옮겨졌다» 도 거기서 운다). (토큰
 팝업의 «활성 세션» 색 `active` 와 그 Rich 색 이름은 pytmux-885 에서 걷었다.)
 
-**뽑힌 것이 10 미만이면 실패로 떨어뜨린다** — 빈 결과를 통과로 두면 안 우는 게이트가 된다
-(`check_licenses.sh` 가 한 번 밟은 자리).
+**표가 비었거나 `cwd` 가 없으면 실패로 떨어뜨린다** — 빈 결과를 통과로 두면 안 우는 게이트가
+된다(`check_licenses.sh` 가 한 번 밟은 자리). (종전 문턱 «10 미만» 은 mdir 의 이름이 있을 때의
+것이다 — pytmux-1057.)
 
     python3 scripts/gen_row_tags.py [--pytmux ..]
 """
@@ -58,8 +63,8 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     bad = {k: v for k, v in tags.items() if not isinstance(v, str) or not _HEX.fullmatch(v)}
     if bad:
         raise SystemExit(f"{path.name}: hex(#rrggbb 소문자)가 아닌 값: {bad}")
-    if len(tags) < 10:
-        raise SystemExit(f"{path.name}: 태그가 너무 적다({len(tags)}) — 표가 비었나?")
+    if "cwd" not in tags:
+        raise SystemExit(f"{path.name}: `cwd` 가 없다(태그 {len(tags)}) — 표가 비었나?")
     return {"tags": dict(sorted(tags.items()))}
 
 

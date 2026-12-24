@@ -157,6 +157,59 @@ def server_boot_log(sock_path: str) -> str:
     return ipc.state_base(sock_path) + ".boot.log"
 
 
+# ── 어느 서버를 띄우나 (pytmux-1044) ───────────────────────────────────────────
+#
+# 차례: ① `PYTMUX_SERVER_BIN`(이진의 경로 · `proc.server_argv` 가 읽는다) → ② 설정 파일의
+# `set server-impl rust`(이진을 찾아서) → ③ 파이썬 서버(**기본값**).
+SERVER_IMPLS = ("python", "rust")
+
+
+class ServerImplError(RuntimeError):
+    """`server-impl` 설정대로 서버를 띄울 수 없다(모르는 값 · Rust 이진을 못 찾음).
+
+    ⛔ **파이썬으로 조용히 떨어지지 않는다.** 설정이 Rust 를 골랐는데 파이썬 서버가 뜨면 사용자는
+    어느 구현이 도는지 모른 채 쓴다 — 두 구현의 차이를 재려는 단계에서 가장 나쁜 실패다.
+    `RuntimeError` 의 하위라 서버를 띄우는 기존 호출부가 사유 한 줄로 보고한다.
+    """
+
+
+def server_impl() -> str:
+    """설정 파일의 `set server-impl <python|rust>` → 구현 이름(없으면 `python`).
+
+    이 줄은 **런처만** 읽는다 — 서버가 뜨기 전에 정해져야 해서 설정 표(`clientutil.SETTINGS`)에
+    없고 `:set` 으로 못 바꾼다. 파일은 클라가 읽는 것과 같은 것이다(`keymap.config_file_for_read`).
+    """
+    from . import keymap
+    raw = keymap.read_set_option("server-impl")
+    value = (raw or "python").strip().lower()
+    if value not in SERVER_IMPLS:
+        raise ServerImplError(
+            f"설정 `set server-impl {raw}` 을 모른다 — python · rust 중 하나다")
+    return value
+
+
+def resolve_server_bin():
+    """설정이 고른 서버 이진의 경로. 파이썬 서버면 `None`.
+
+    `PYTMUX_SERVER_BIN` 이 서 있으면 설정을 **읽지도 않는다** — 그 변수가 이긴다.
+    """
+    if os.environ.get("PYTMUX_SERVER_BIN", "").strip():
+        return None
+    if server_impl() != "rust":
+        return None
+    path, looked = proc.find_server_bin()
+    if path is None:
+        # ⚠ **마지막 줄이 곧 사유다** — GUI 는 런처 stderr 의 마지막 줄만 사용자에게 보인다
+        #   (`client/crates/proto/src/boot.rs`). 그래서 원인과 처방을 그 한 줄에 함께 싣는다.
+        raise ServerImplError(
+            "Rust 서버 이진(pytmux-server)을 못 찾았다 — 파이썬 서버로 대신 띄우지 않는다.\n"
+            "  찾아본 자리:\n"
+            + "".join(f"    {p}\n" for p in looked)
+            + "  설정이 `set server-impl rust` 인데 pytmux-server 이진이 없다 — 경로를"
+              " PYTMUX_SERVER_BIN 으로 주거나 설정을 `set server-impl python` 으로 되돌린다")
+    return path
+
+
 def spawn_server(sock_path: str, *, cold: bool = False, generation: int | None = None):
     """서버 데몬을 분리 기동하고 그 pid 를 돌려준다(부팅 stderr 는 진단용으로 boot.log 에 남긴다).
     호출부는 그 pid 를 `wait_server_authed(..., pid=)` 에 넘겨 «부팅 중» 과 «죽음» 을 가른다.
@@ -169,6 +222,8 @@ def spawn_server(sock_path: str, *, cold: bool = False, generation: int | None =
     죽고 **error.log 도 같은 없는 디렉터리라 못 써서** 흔적 없이 rc=0 으로 사라졌다
     (런처는 사유 0줄의 '서버 기동 실패'만 출력). 디렉터리가 있어야 boot.log 도
     쓸 수 있다 — 진단의 전제 조건이다."""
+    # 맨 먼저 — 못 띄울 설정이면 디렉터리도 예약 대기도 건드리기 전에 멈춘다(ServerImplError).
+    server_bin = resolve_server_bin()
     d = os.path.dirname(os.path.abspath(server_boot_log(sock_path)))
     try:
         os.makedirs(d, exist_ok=True)
@@ -177,6 +232,8 @@ def spawn_server(sock_path: str, *, cold: bool = False, generation: int | None =
     except OSError:
         pass                            # 만들지 못해도 기동은 시도(사유는 아래서 보고)
     env = os.environ.copy()
+    # 「어디서 찾나」 힌트는 **런처까지만** 간다 — 서버가 물려받으면 패널의 셸로 샌다.
+    env.pop("PYTMUX_SERVER_DIR", None)
     if cold:
         for key in ("PYTMUX", "PYTMUX_PANE_REF", "LC_PYTMUX", "PYTMUX_SSHWRAP_TOK",
                     "PYTMUX_DEVICE_ID"):
@@ -191,8 +248,10 @@ def spawn_server(sock_path: str, *, cold: bool = False, generation: int | None =
             if server_auth_ok(sock_path):
                 return None  # The replacement is already running.
         env["PYTMUX_START_GENERATION"] = str(generation)
-    return proc.spawn_detached(proc.server_argv(sock_path),
-                               stderr_path=server_boot_log(sock_path), env=env)
+    # 고른 이진이 있을 때만 인자를 싣는다 — 없으면 종전과 **같은 호출**이다(기본값 = 파이썬).
+    argv = (proc.server_argv(sock_path, server_bin=server_bin) if server_bin
+            else proc.server_argv(sock_path))
+    return proc.spawn_detached(argv, stderr_path=server_boot_log(sock_path), env=env)
 
 
 def _wait_cold_reservation(sock_path: str) -> None:
@@ -321,7 +380,11 @@ def ensure_server(sock_path: str):
     # 부모 생애와 무관하게 살아남는 분리 서버 프로세스를 띄운다(Unix setsid /
     # Windows DETACHED_PROCESS). 그 뒤 listen 이 떠 접속 가능해질 때까지 대기 —
     # 그 프로세스가 살아 있는 동안은 기본 예산 뒤에도(pytmux-839).
-    pid = spawn_server(sock_path, generation=generation)
+    try:
+        pid = spawn_server(sock_path, generation=generation)
+    except ServerImplError as e:
+        print(f"pytmux: 서버 기동 실패: {e}", file=sys.stderr)
+        sys.exit(1)
     if not wait_server(sock_path, pid=pid, alive_cap=_BOOT_ALIVE_CAP):
         report_server_start_failure(sock_path, "pytmux: 서버 기동 실패",
                                     pid=pid, waited=_BOOT_ALIVE_CAP)
@@ -955,7 +1018,11 @@ def run_start_server(sock_path: str, *, quiet: bool = False, cold: bool = False)
     if cold:
         if ipc.probe(sock_path) or ipc.read_server_pid(sock_path) is not None:
             return 1
-        pid = spawn_server(sock_path, cold=True)
+        try:
+            pid = spawn_server(sock_path, cold=True)
+        except ServerImplError as e:
+            print(f"pytmux: 서버 기동 실패: {e}", file=sys.stderr)
+            return 1
 
         def new_server_is_ready():
             if ipc.read_server_pid(sock_path) != pid:

@@ -26,8 +26,10 @@ def test_migration_table_points_at_real_options():
             else:
                 assert k in sp.ServerPersistMixin._PERSISTED_OPT_KEYS, (name, k)
     # 새 옵션은 설정 화면에 선다.
-    for key in ("exit-bang", "prompt-history-bar", "namesync-auto"):
+    # (`namesync-auto` 는 pytmux-1056 에서 이름 동기화와 함께 은퇴해 이 줄에서 빠졌다.)
+    for key in ("exit-bang", "prompt-history-bar"):
         assert any(d["key"] == key and d["backend"] == "server" for d in cu.SETTINGS), key
+    assert not any(d["key"] == "namesync-auto" for d in cu.SETTINGS)
 
 
 def test_migration_is_per_name_and_idempotent():
@@ -61,17 +63,18 @@ def test_migration_is_per_name_and_idempotent():
 
 
 def test_slice2_names_migrate_for_users_already_migrated_by_slice1():
-    """슬라이스 1 판으로 이미 기동한 사용자: 그때 표에 없던 두 이름은 «이관함» 에 없으니
-    다음 기동에 이관되고, 이미 이관해 사용자가 다시 켠 값은 건드리지 않는다."""
+    """슬라이스 1 판으로 이미 기동한 사용자: 그때 표에 없던 이름은 «이관함» 에 없으니
+    다음 기동에 이관되고, 이미 이관해 사용자가 다시 켠 값은 건드리지 않는다.
+    (슬라이스 2 의 둘째 이름 `claude-name-sync` 는 pytmux-1056 에서 그 기능과 함께 표에서 빠졌다 —
+    이관하지 않고 «이관함» 목록에도 안 오른다.)"""
     opts = {"disabled_plugins": ["claude-exit-bang", "claude-prompt-history",
                                  "claude-name-sync"],
             "exit_bang": True,                              # 슬라이스 1 뒤 사용자가 다시 켰다
             sp.MIGRATED_KEY: ["claude-exit-bang"]}
     assert sp.migrate_disabled_plugins(opts) is True
     assert opts["exit_bang"] is True
-    assert opts["prompt_history_bar"] is False and opts["namesync_auto"] is False
-    assert opts[sp.MIGRATED_KEY] == ["claude-exit-bang", "claude-name-sync",
-                                     "claude-prompt-history"]
+    assert opts["prompt_history_bar"] is False and "namesync_auto" not in opts
+    assert opts[sp.MIGRATED_KEY] == ["claude-exit-bang", "claude-prompt-history"]
 
 
 def test_claude_code_migration_turns_off_interventions_not_scanning():
@@ -129,9 +132,8 @@ async def test_exit_bang_option_wire_and_status():
         assert srv._status_msg(sess)["exit_bang"] is False
         assert json.load(open(srv.opts_path, encoding="utf-8"))["exit_bang"] is False
         assert srv.handle_control("exit-bang on") == "on"
-        # 슬라이스 2 — 같은 꼴의 두 옵션.
-        for key, attr in (("prompt-history-bar", "prompt_history_bar"),
-                          ("namesync-auto", "namesync_auto")):
+        # 슬라이스 2 — 같은 꼴의 옵션(둘째였던 `namesync-auto` 는 pytmux-1056 에서 은퇴했다).
+        for key, attr in (("prompt-history-bar", "prompt_history_bar"),):
             assert srv._status_msg(sess)[attr] is True, key
             assert "set_" + attr in _CMD_TABLE
             assert srv.handle_control(f"{key} off") == "off"

@@ -96,7 +96,7 @@ def test_the_deepest_feature_package_owns_the_readme():
     bd = _load()
     if bd is None:
         return
-    assert bd._feature_of("pytmuxlib/claude/namesync") == "namesync"
+    assert bd._feature_of("pytmuxlib/claude/prompthistory") == "prompthistory"
     assert bd._feature_of("pytmuxlib/claude") == "claude"
     assert bd._feature_of("pytmuxlib") is None
 

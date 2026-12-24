@@ -19,7 +19,7 @@
    기능 모듈 → 칸 `(축, 함수, 기능)`. 기능이 하나도 안 걸리는 함수는 기능 `-` 한 칸이다.
    `clientfeatures.FeatureAppMixin` 의 메서드(기능 진입점)는 축 `entry` 다.
 2. **S11 라우팅 표**(`featurecalls_screens` 의 `SCREEN_OWNERS`·`CELLS`·`DIM`·`NATIVE`·`TRIGGERS`·
-   `OVERLAY_ACTION`·`BADGES`·`SCREEN_CLOSED`) → 칸 `(route, 표 이름, 기능)` 과 `(screen, 담당, 화면 id)`.
+   `OVERLAY_ACTION`·`BADGES`) → 칸 `(route, 표 이름, 기능)` 과 `(screen, 담당, 화면 id)`.
 3. **S01 표면 골든**(`tests/fixtures/plugin_removal_surface.json` 의 `lines`) → 칸 `(golden, 종류, 줄)`.
 
 기능 이름은 기능 모듈의 최상위 `NAME = "…"`(와이어 이름)에서 읽는다(AST).
@@ -48,7 +48,7 @@ CALL_MODULES = (
     ("featurecalls_screens.py", "screens"),
 )
 #: S11 라우팅 표 중 «기능 이름 튜플» 인 것.
-ROUTE_TUPLES = ("CELLS", "DIM", "NATIVE", "TRIGGERS", "OVERLAY_ACTION", "BADGES", "SCREEN_CLOSED")
+ROUTE_TUPLES = ("CELLS", "DIM", "NATIVE", "TRIGGERS", "OVERLAY_ACTION", "BADGES")
 GOLDEN = os.path.join("tests", "fixtures", "plugin_removal_surface.json")
 
 

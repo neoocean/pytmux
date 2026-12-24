@@ -60,6 +60,7 @@ fn serve(args: Args) -> Result<(), (i32, String)> {
     let paths = EndpointPaths::new(spec, &cfg.env).map_err(boom)?;
     let log = ErrorLog::at(&paths);
     install_panic_hook(log.clone());
+    crate::features::curl::report_to(log.clone());
     // 저장된 배치를 되살리기 전에 붙은 클라가 빈 세션을 만들지 않게 기다리게 한다.
     cfg.hold_for_resume = true;
     cfg.hold_for_host = hostmode::enabled();

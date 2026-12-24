@@ -285,3 +285,93 @@ async def test_the_shipped_notice_carries_no_link_shell():
     body = _read(os.path.join(ROOT, "client", "THIRD-PARTY-NOTICES.md"))
     shells = [l for l in body.splitlines() if l.strip().startswith("../LICEN")]
     assert not shells, f"전문 자리에 껍데기가 남았다: {shells}"
+
+
+# ── pytmux-1044: 서버 이진, 그리고 이진 **옆에** 싣는 남의 파일 ───────────────
+
+async def test_the_graph_is_asked_for_both_shipped_binaries():
+    """배포하는 이진은 `pytmux-gui` 와 `pytmux-server` 둘이다 — cargo 에 **둘 다** 묻는가(호출부).
+
+    한쪽만 물으면 다른 이진에만 오는 의존(서버의 `sha2` 계열)이 고지에서 통째로 빠진다.
+    """
+    assert tpn.PACKAGES == ("gui", "server")
+    asked = []
+    real = tpn.run
+    try:
+        tpn.run = lambda argv: asked.append(argv) or "x v1.0.0|MIT\n"
+        tpn.dep_lines("cargo", None)
+    finally:
+        tpn.run = real
+    argv = asked[0]
+    picked = [argv[i + 1] for i, a in enumerate(argv) if a == "-p"]
+    assert picked == ["gui", "server"], argv
+    # 지금 고지가 실제로 서버만의 의존을 담고 있다(그래프를 다시 풀지 않고 글에서 본다).
+    body = _read(os.path.join(ROOT, "client", "THIRD-PARTY-NOTICES.md"))
+    assert "sha2 v0.10.9" in tpn.listed_crates(body), "서버만의 의존이 고지에 없다"
+    assert "`pytmux-server`" in body
+
+
+def _touch(root, *rel):
+    path = os.path.join(root, *rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(b"x")
+
+
+async def test_a_foreign_file_next_to_the_binaries_must_be_declared():
+    """`client/build/` 에 남의 파일이 놓였는데 신고가 없으면 잡는다 — 우리 선빌드와 번들은 넘긴다."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for rel in (("README.md",), ("THIRD-PARTY-NOTICES.md",),
+                    ("pytmux-gui-windows-x64.exe",), ("pytmux-server-windows-x64.exe",),
+                    ("pytmux-server-macos-arm64",),
+                    ("pytmux-gui-macos-arm64.app", "Contents", "MacOS", "pytmux-gui"),
+                    ("pytmux-gui-macos-arm64.app", "Contents", "_CodeSignature", "CodeResources"),
+                    ("conpty", "conpty.dll"), ("conpty", "OpenConsole.exe"),
+                    (".DS_Store",), ("conpty", ".DS_Store")):       # Finder 의 흔적은 배포물이 아니다
+            _touch(td, *rel)
+        assert tpn.undeclared_shipped(td) == [], tpn.undeclared_shipped(td)
+        # 신고 안 된 것 셋: 낱 파일 · 신고된 폴더 안의 다른 파일 · 하위 폴더에 숨은 «우리 이름».
+        _touch(td, "winpty.dll")
+        _touch(td, "conpty", "extra.dll")
+        _touch(td, "sub", "pytmux-server-x")
+        assert tpn.undeclared_shipped(td) == [
+            "build/conpty/extra.dll", "build/sub/pytmux-server-x", "build/winpty.dll"]
+    # 뮤테이션: 신고(`ships`)를 지우면 **진짜 ConPTY 두 파일**이 잡혀야 한다 — 훑기가 아무것도
+    # 못 보고 있어도 「0건」은 초록이기 때문이다.
+    with tempfile.TemporaryDirectory() as td:
+        _touch(td, "conpty", "conpty.dll")
+        _touch(td, "conpty", "OpenConsole.exe")
+        real = tpn.BUNDLED
+        try:
+            tpn.BUNDLED = [dict(item, ships=[]) for item in real]
+            found = tpn.undeclared_shipped(td)
+        finally:
+            tpn.BUNDLED = real
+        assert found == ["build/conpty/OpenConsole.exe", "build/conpty/conpty.dll"], found
+
+
+async def test_the_tree_ships_nothing_undeclared():
+    """지금 `client/build/` 에는 신고 안 된 남의 파일이 없다."""
+    assert tpn.undeclared_shipped() == []
+
+
+async def test_check_fails_on_an_undeclared_shipped_file():
+    """`--check` 가 그 판정을 **실제로 부르나** — 값을 만드는 함수만 재면 호출을 지워도 통과한다."""
+    said = []
+    saved = (tpn.collect, tpn.undeclared_assets, tpn.undeclared_shipped, tpn.fail)
+    try:
+        # ①을 일부러 세워 ③(신선도 — cargo 를 부른다) 앞에서 돌아오게 한다.
+        tpn.collect = lambda cargo: ([], [], 0, [("x v1", "GPL-3.0")])
+        tpn.undeclared_assets = lambda: []
+        tpn.fail = lambda msg, *hints: said.append(msg)
+        tpn.undeclared_shipped = lambda: ["build/winpty.dll"]
+        assert tpn.cmd_check("cargo") == 1
+        assert any("배포 파일 1건" in m for m in said), said
+        # 대조군: 놓인 것이 없으면 그 줄이 없다.
+        said.clear()
+        tpn.undeclared_shipped = lambda: []
+        tpn.cmd_check("cargo")
+        assert not any("배포 파일" in m for m in said), said
+    finally:
+        tpn.collect, tpn.undeclared_assets, tpn.undeclared_shipped, tpn.fail = saved

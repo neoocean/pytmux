@@ -744,112 +744,11 @@ async def ncd(app, pilot):
     await pilot.pause(0.6)
 
 
-def _mdir_msg():
-    # mdir(Mdir III 풍 파일 관리자) 합성 목록 — ncd 와 같은 이유로 실제 파일시스템
-    # 대신 가상의 /home/user 프로젝트를 쓴다(공개 저장소 PII/경로 노출 방지).
-    def e(n, d=False, s=0, m=1750000000, h=False, ro=False, x=False):
-        return {"n": n, "d": d, "s": s, "m": m, "h": h, "ro": ro, "x": x}
-    return {
-        "t": "mdir_list", "path": "/home/user/projects/webapp",
-        "entries": [
-            e("src", d=True), e("tests", d=True), e("docs", d=True),
-            e("assets", d=True), e(".git", d=True, h=True),
-            e("app.py", s=48210), e("server.py", s=22045),
-            e("README.md", s=3120), e("requirements.txt", s=64),
-            e("install.sh", s=812, x=True), e("run.bat", s=120),
-            e("tool.exe", s=220400), e("backup.zip", s=1048576),
-            e("notes.txt", s=990), e("LICENSE", s=1067, ro=True),
-            e(".env", s=33, h=True),
-        ],
-        "drives": [], "free": 182 * 2**30, "total": 494 * 2**30,
-        "nt": False, "over": False, "err": None,
-    }
+# (mdir 컷 넷 — 43-mdir · 44-mdir-delete · 45-mdir-archive · 46-mdir-tree — 과 그 합성 목록은
+#  pytmux-1057 에서 mdir 파일 관리자와 함께 걷었다.)
 
 
-def _mdir_screen():
-    from pytmuxlib.mdir import screen
-    return screen
-
-
-async def _mdir_cursor_to(app, pilot, name: str):
-    """커서를 이름으로 이동 — 고정 횟수 press 는 정렬이 바뀌면 조용히 딴 항목에
-    선다(실제로 그렇게 드리프트했다). 목적 항목을 이름으로 못박는다."""
-    v = app.screen._view
-    for _ in range(len(v._items)):
-        if v._item_name(v._items[v._idx]) == name:
-            await pilot.pause(0.3)
-            return
-        await pilot.press("down")
-    raise AssertionError(f"mdir 장면: {name!r} 항목 없음")
-
-
-async def mdir_main(app, pilot):
-    # mdir 메인 — 검정 바탕 다열 리스트·확장자색·상단 Path/Free·하단 집계+정보줄.
-    scr = _mdir_screen()
-    app.push_screen(scr.MdirScreen(_mdir_msg()))
-    await pilot.pause(0.4)
-    # 커서를 backup.zip 위로 — 선택막대가 항목색의 반전이라 여기선 자홍 막대다.
-    await _mdir_cursor_to(app, pilot, "backup.zip")
-
-
-async def mdir_delete(app, pilot):
-    # mdir 태그 2개 + 삭제 확인 팝업(기본 선택=취소 — Enter 연타로 안 지워짐).
-    scr = _mdir_screen()
-    app.push_screen(scr.MdirScreen(_mdir_msg()))
-    await pilot.pause(0.4)
-    await _mdir_cursor_to(app, pilot, "app.py")
-    await pilot.press("space", "space")     # app.py·backup.zip 태그(노랑 — 원조처럼 커서가 내려간다)
-    await pilot.press("f8")
-    await pilot.pause(0.4)
-
-
-async def mdir_archive(app, pilot):
-    # mdir 압축 내부 보기 — Path 줄이 Archive 로 바뀌고 내부 계층(디렉토리 재현).
-    scr = _mdir_screen()
-    screen = scr.MdirScreen(_mdir_msg())
-    app.push_screen(screen)
-    await pilot.pause(0.4)
-    screen.apply_arc({"t": "mdir_arc",
-                      "path": "/home/user/projects/webapp/backup.zip",
-                      "err": None,
-                      "entries": [
-                          {"n": "src/main.py", "d": False, "s": 4210},
-                          {"n": "src/util.py", "d": False, "s": 980},
-                          {"n": "docs/guide.md", "d": False, "s": 15300},
-                          {"n": "README.md", "d": False, "s": 2100}]})
-    await pilot.pause(0.4)
-
-
-async def mdir_tree(app, pilot):
-    # mdir F10 → ncd 트리 연동 — 트리에서 고른 디렉토리로 mdir 이 이동한다.
-    from pytmuxlib.ncd.screen import NcdScreen
-    scr = _mdir_screen()
-    app.push_screen(scr.MdirScreen(_mdir_msg()))
-    await pilot.pause(0.3)
-    cwd = "/home/user/projects/webapp"
-    chain = [
-        ("/", ["/home", "/etc", "/opt", "/usr"]),
-        ("/home", ["/home/user"]),
-        ("/home/user", ["/home/user/documents", "/home/user/projects"]),
-        ("/home/user/projects", ["/home/user/projects/api",
-                                 "/home/user/projects/webapp"]),
-    ]
-    app.push_screen(NcdScreen("/", chain=chain, cwd=cwd, dirs=None))
-    await pilot.pause(0.5)
-
-
-async def namesync(app, pilot):
-    # 이름 동기화 규칙 목록(:namesync) — 합성 규칙 2개로 띄운다.
-    from pytmuxlib.claude.namesync import screen as scr
-    rules = [
-        {"path": "/home/user/projects/webapp", "keyword": "웹앱",
-         "host": "host", "os": "posix"},
-        {"path": "/home/user/projects/api", "keyword": "API서버",
-         "host": "host", "os": "posix"},
-    ]
-    app.push_screen(scr.NameSyncScreen(rules, host="host", osname="posix",
-                                       cwd="/home/user/projects/webapp"))
-    await pilot.pause(0.5)
+# (47-namesync — 이름 동기화 규칙 목록(:namesync) — 컷은 pytmux-1056 에서 그 기능과 함께 걷었다.)
 
 
 # (29-usage-panel 컷은 pytmux-884 에서 한도 팝업과 함께 걷었다.)
@@ -999,11 +898,6 @@ SCENES = [
     ("26-restart-confirm", "재시작 확인 — 드라이런 FAIL 시 '그래도 재시작?'(기본 취소)", restart_confirm),
     ("25-remote-control", "원격 제어 팝업 — [r] 로 /rc 토글", remote_control),
     ("27-ncd", "디렉토리 트리(ncd) — 루트→cwd 펼침·시안 선택 막대·찾기 안내줄", ncd),
-    ("43-mdir", "mdir 파일 관리자 — 검정 바탕 다열 리스트·확장자색·집계/정보줄", mdir_main),
-    ("44-mdir-delete", "mdir 태그+삭제 확인 팝업 — 대상 목록·기본 선택=취소", mdir_delete),
-    ("45-mdir-archive", "mdir 압축 내부 보기 — Archive 경로줄·계층 탐색(읽기전용)", mdir_archive),
-    ("46-mdir-tree", "mdir F10=ncd 트리 연동 — 선택 디렉토리로 mdir 이동", mdir_tree),
-    ("47-namesync", "이름 동기화 규칙(:namesync) — 디렉토리→이름 규칙 목록", namesync),
     ("31-prompt-history", "프롬프트 히스토리 팝업(prompt-history) — 시간순·미리보기 행수", prompt_history),
     ("39-claude-resume", "Claude 세션 리줌 피커(claude-resume) — 시각·프로젝트·AI 제목 3열", claude_resume),
     ("32-p4changes", "submitted CL 목록(p4changes) — 풀스크린·CL/시각/사용자/설명", p4_changes),

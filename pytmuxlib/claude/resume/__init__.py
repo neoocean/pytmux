@@ -183,28 +183,37 @@ def _resume(server, sess, session_id, cwd):
 # 열릴 자리가 없다.
 def plugin_screen(server, sess, req):
     do = req.get("do")
+    # ⛔ `req.get("state") or {}` 가 아니다 — **빈 보관함은 거짓**이라 그렇게 적으면 아직
+    #   아무것도 안 담긴 연결의 보관함을 버리고 새 dict 에 목록의 cwd·제목을 적는다. 그러면
+    #   고른 세션이 **원래 디렉토리가 아닌 데서** 열리고(cwd 를 못 찾는다) 안내의 제목도 빈다.
+    #   칸이 아예 없을 때만 새로 만든다(상태 없는 호출 — 종전과 같다).
+    state = req.get("state")
+    if state is None:
+        state = {}
     if do == "open":
         if req.get("name") not in _ALIASES:
             return None                 # 내 이름이 아니다
-        return _open_spec(req.get("state") or {})
+        return _open_spec(state)
     if req.get("id") != "claude-resume":
         return None
     if do == "resume":
         sid = str(req.get("input") or "")
+        mine = state.get("claude-resume") or {}
         # cwd 는 **목록을 만들 때 적어 둔 것**을 쓴다(그 클라의 화면 상태 —
         # 설계 Tier C · P5). 여기서 다시 훑으면 수백 개 jsonl 을 두 번 읽는다.
-        cwd = (((req.get("state") or {}).get("claude-resume") or {})
-               .get("cwds") or {}).get(sid)
+        cwd = (mine.get("cwds") or {}).get(sid)
         _resume(server, sess, sid, cwd)
         # ★ 정본 `_resume` 은 고른 뒤 「새 탭에서 세션 리줌: …」 안내를 띄운다(pytmux-614).
         #   종전 GUI 길은 아무 말 없이 닫혀, 새 탭이 뜰 때까지 무엇이 일어나는지 몰랐다.
         #   서버발 글이라 키+재료로 싣는다(클라가 제 로케일로 짓는다).
-        title = str((((req.get("state") or {}).get("claude-resume") or {})
-                     .get("titles") or {}).get(sid) or "")
-        text, _spec = i18n.phrase("cresume.opening", title=title)
+        title = str((mine.get("titles") or {}).get(sid) or "")
+        # ⚠ 재료(`carried`)를 **실제로 싣는다**(pytmux-1046). 종전에는 `phrase` 를 불러 놓고
+        #   돌려받은 재료를 버려, 서버 글 게이트는 «실린다» 로 세는데(호출을 소스에서 긁는다)
+        #   영어 GUI 에는 한국어가 떴다 — `key`+`kw` 는 정본 클라만 읽는다.
+        text, carried = i18n.phrase("cresume.opening", title=title)
         return [{"t": "plugin_screen_close", "id": "claude-resume"},
                 {"t": "notice", "sev": "info", "key": "cresume.opening",
-                 "kw": {"title": title}, "text": text}]
+                 "kw": {"title": title}, "text": text, "i18n": {"text": carried}}]
     if do == "close":
         return {"t": "plugin_screen_close", "id": "claude-resume"}
     return None

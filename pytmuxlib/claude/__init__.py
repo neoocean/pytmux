@@ -59,8 +59,8 @@ i18n.register({
         "cmd.prompt-clear-message": "Change the per-prompt-clear documentation directive",
         "cmd.prompt-clear-queue": "Queue commands for per-prompt clear (empty=list, -c=clear)",
         "cmd.claude-auto-redraw": "Auto-mitigate screen corruption — off | idle (repaint each completion) | corruption (repaint only when corruption is detected) (claude-auto-redraw off|idle|corruption|toggle, default off)",
-        # turns 의 영어 짝 — `turnspanel` 도 같은 문구를 등록하지만 그 모듈은 판을 열 때에야
-        # import 된다. 이 자리가 없으면 영어 UI 의 명령 목록에 한글이 샌다(test_i18n · 2026-12-07).
+        # turns 의 영어 짝 — 판 모듈(`turnspanel`)은 판을 열 때에야 import 되므로 여기 둔다.
+        # 이 자리가 없으면 영어 UI 의 명령 목록에 한글이 샌다(test_i18n · 2026-12-07).
         "cmd.turns": "Claude turn list — browse past turns from the session transcript (alias claude-turns)",
         "cmd.claude-detail": "Claude plan / denied-call panel — the last plan and the last blocked call (alias plan-detail; GUI: esc v)",
         "cmd.claude-auto-yes": "In auto mode, auto-confirm a yes/no prompt whose selector already sits on the plain Yes on/off (claude-auto-yes on|off|toggle, default off)",
@@ -127,6 +127,15 @@ i18n.register({
         # `record` 가 답하는 안내. REC 은퇴 표가 이 패키지에 살아 열쇠도 여기 둔다.
         "ccmsg.retired_rec":
             "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.",
+        # pytmux-1056: 디렉토리별 이름 동기화(namesync)를 걷었다 — `namesync`·`nsync`·`namesync-auto`
+        # 와 옛 클라의 `namesync_get`·`namesync_set`·`set_namesync_auto` 가 답하는 안내.
+        "ccmsg.retired_namesync":
+            "디렉토리별 이름 동기화(namesync)는 은퇴했습니다. 탭·패널·Claude 세션 이름을 자동으로 "
+            "바꾸지 않습니다(저장해 둔 규칙은 지우지 않았습니다).",
+        # pytmux-1057: Mdir III 풍 파일 관리자(`mdir` · 별칭 `m`)를 걷었다 — 그 이름과 옛 판 클라의
+        # 요청(`request_mdir_*` · 그 판의 `plugin_action`)이 답하는 안내. 은퇴 표가 이 패키지에 산다.
+        "ccmsg.retired_mdir":
+            "파일 관리자(mdir)는 은퇴했습니다. 디렉터리 트리는 ncd 로 엽니다.",
         "ccmsg.pc_queue_title": "프롬프트 클리어 큐",
         "ccmsg.pc_queue_empty": "(큐 비어 있음)",
         "ccmsg.pc_cleared": "큐 비움",
@@ -163,9 +172,67 @@ i18n.register({
         "ccmsg.usage_querying": "Refreshing usage… (OAuth usage API)",
         "ccmsg.retired_rec":
             "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files.",
+        "ccmsg.retired_namesync":
+            "Per-directory name sync (namesync) has been retired. Tab, pane and Claude session names "
+            "are no longer changed automatically (your saved rules were not deleted).",
+        "ccmsg.retired_mdir":
+            "The file manager (mdir) has been retired. Open the directory tree with ncd.",
         "ccmsg.pc_queue_title": "Prompt-clear queue",
         "ccmsg.pc_queue_empty": "(queue empty)",
         "ccmsg.pc_cleared": "Queue cleared",
+    },
+})
+
+# 턴 목록 판(`turnspanel`)의 글 — 판의 제목·꼬리줄·머리줄·줄의 덧말·상세의 구분줄과 알림.
+#
+# ⛔ **판 모듈이 아니라 여기서 등록한다.** `turnspanel` 은 서버가 판을 열 때에야 import 되므로
+# 등록이 거기 있으면 **클라 프로세스의 카탈로그에 이 글들이 없다.** 클라는 서버가 지은 글을 제
+# 카탈로그로 옮긴다 — 알림은 `key` 로(`client._notice_text`), 스펙 판의 글은 한국어 원문·재료로
+# (`i18n.say` · `clientspec.say*`) — 그래서 없는 글은 영어 클라에 서버가 지은 한국어 그대로 뜬다.
+# 같은 함정을 세 번 밟았다: `cmd.turns`(2026-12-07) · `turns.nothing_*`(pytmux-1046) · 판의
+# 나머지 글 전부(그 후속 — 영어 정본 클라의 턴 판이 통째로 한국어였다). 재는 것은
+# `tests/test_client_spec_i18n.py`(판 모듈을 안 읽은 클라 프로세스에서 서버 글 픽스처를 옮겨 본다).
+#
+# 빈 복사 알림은 갈래마다 **자리 없는 글 하나**다: 종전 «빈 {what}» 은 `what` 에 서버 로케일
+# 낱말이 실려 영어 클라에 `Nothing to copy (empty 답)` 을 만들었다.
+i18n.register({
+    "ko": {
+        "turns.title": "Claude 턴",
+        "turns.hint": "↑↓ 이동 · Enter 상세 · c 턴 복사 · p 프롬프트 · r 답 · Esc 닫기",
+        "turns.head_sure": "{file} · 이 패널의 세션",
+        "turns.head_guess": "{file} · 세션 추정(입력 이력 없음)",
+        "turns.head_unsure": "{file} · ⚠ 다른 패널의 세션일 수 있음",
+        "turns.label_cut": "{label}  (중단됨)",
+        "turns.detail_hint": "↑↓ 스크롤 · Esc 목록으로",
+        "turns.detail_title": "턴 #{n}",
+        "turns.answer": "──── 답 ────",
+        "turns.tools": "──── 도구 {n} ────",
+        "turns.interrupted": "(중단됨)",
+        "turns.empty": "이 세션에는 아직 턴이 없다",
+        "turns.no_pane": "Claude 패널이 아니다 — Claude 가 도는 패널에서 연다",
+        "turns.no_file": "이 패널의 Claude 세션 기록을 못 찾았다",
+        "turns.meta": "답 {chars}자 · 도구 {tools}",
+        "turns.nothing_prompt": "복사할 글이 없다(빈 프롬프트)",
+        "turns.nothing_answer": "복사할 글이 없다(빈 답)",
+    },
+    "en": {
+        "turns.title": "Claude turns",
+        "turns.hint": "↑↓ move · Enter detail · c copy turn · p prompt · r answer · Esc close",
+        "turns.head_sure": "{file} · this pane's session",
+        "turns.head_guess": "{file} · session guessed (no input history)",
+        "turns.head_unsure": "{file} · ⚠ may be another pane's session",
+        "turns.label_cut": "{label}  (interrupted)",
+        "turns.detail_hint": "↑↓ scroll · Esc back to list",
+        "turns.detail_title": "Turn #{n}",
+        "turns.answer": "──── answer ────",
+        "turns.tools": "──── tools {n} ────",
+        "turns.interrupted": "(interrupted)",
+        "turns.empty": "No turns in this session yet",
+        "turns.no_pane": "Not a Claude pane — open this from a pane running Claude",
+        "turns.no_file": "Couldn't find this pane's Claude session transcript",
+        "turns.meta": "answer {chars} chars · tools {tools}",
+        "turns.nothing_prompt": "Nothing to copy (empty prompt)",
+        "turns.nothing_answer": "Nothing to copy (empty answer)",
     },
 })
 
@@ -495,28 +562,10 @@ def pane_env(server, env, pane_key=None):
     exactedit.pane_env(server, env, pane_key)
 
 
-def pane_osc(pane, code, param):
-    """SessionStart 훅의 띠 안 표식(OSC 777 `pytmux;cc-title;<key>;<b64 kw>`) —
-    pytmux-529 C3-1. **그 패널의 키와 같을 때만** `_cc_titled` 를 세운다: 패널 env 를
-    못 읽는 출력(`cat`·스크롤백·다른 패널)이 흉내낸 표식은 키가 달라 버려진다.
-    표식이 서면 name-sync 가 그 패널의 `/rename` 주입을 무장하지 않는다."""
-    if code != "777" or not param.startswith("pytmux;cc-title;"):
-        return
-    parts = param.split(";")
-    if len(parts) != 4:
-        return
-    key = getattr(pane, "pane_key", None)
-    if not key or parts[2] != key:
-        return
-    import base64
-    import binascii
-    try:
-        kw = base64.b64decode(parts[3], validate=True).decode("utf-8")
-    except (binascii.Error, ValueError, UnicodeDecodeError):
-        return
-    kw = "".join(ch for ch in kw if ch >= " " and ch != "\x7f").strip()
-    if kw:
-        pane._cc_titled = kw
+# (OSC 관찰자 `pane_osc` — SessionStart 훅의 띠 안 표식 `OSC 777 pytmux;cc-title;…` 을 받아
+#  `pane._cc_titled` 를 세우던 것 · pytmux-529 C3-1 — 은 pytmux-1056 에서 걷었다. 그 표식을 읽던
+#  것은 디렉토리별 이름 동기화(namesync)뿐이었고, 표식을 내던 훅은 pytmux-880 에서 이미 은퇴했다.
+#  그 표식이 다시 와도 코어는 알림이 아닌 777 로 버린다 — `model.parse_osc_alert`.)
 
 # ---- 토큰 설정 소유(S5 토큰 모듈화 T3) — 코어 server.py __init__·serverpersist
 # _save_opts 에서 이전. 코어는 키의 의미를 모르고, opts.json 의 plugin_opts
@@ -904,7 +953,7 @@ def server_control(server, sess, c, args):
     from . import cmdmap
     notice = cmdmap.retired(c)
     if notice is not None:
-        return i18n.t(notice)          # REC 은퇴 안내(pytmux-930)
+        return i18n.t(notice)          # 은퇴 안내(REC pytmux-930 · 이름 동기화 pytmux-1056)
     setter = _CLI_SETTERS.get(c)
     if setter is not None:
         return setter(server, sess, args)
@@ -1179,7 +1228,8 @@ def handle_command(app, c, args):
     # 사라지지만 클릭 경로는 Phase 2 까지 코어에 남는다(단계적 추출).
     _retired = _cmdmap().retired(c)
     if _retired is not None:
-        # REC 은퇴 명령(pytmux-930) — 화면도 액션도 없이 안내만. 서버·GUI 와 같은 글이다.
+        # 은퇴 명령(REC pytmux-930 · 이름 동기화 pytmux-1056) — 화면도 액션도 없이 안내만.
+        # 서버·GUI 와 같은 글이다.
         app.display_message(i18n.t(_retired), 6.0)
     elif c in ("claude-detail", "plan-detail"):
         # ★ **정본이 스펙을 청한다**(pytmux-468 걸음 4). 이 판의 글은 서버가 짓고
@@ -1229,6 +1279,6 @@ def _pc_queue(app):
 #   화면을 열 때지만 그 안의 `i18n.register` 는 **그때 처음 돌면 늦다**: 정본 카탈로그를
 #   훑어 ko→en 짝을 뽑는 자(`client/scripts/gen_server_strings.py`)는 `features.import_all()`
 #   까지만 하므로, 등록이 지연 모듈에 있으면 그 짝이 아예 안 잡혀 **영어 사용자에게
-#   한국어로 뜬다**(claude-name-sync 가 `nsmsg.saved` 로 먼저 밟은 함정 그대로).
+#   한국어로 뜬다**.
 #   무게 규칙은 지킨다 — 이 모듈은 최상단에서 `i18n` 만 읽는다(Textual 은 함수 안에서).
 from . import screenspec  # noqa: E402,F401

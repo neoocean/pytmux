@@ -458,6 +458,9 @@ impl Hub {
         };
         let io = PaneIo::adopt(id, self.epoch, size, self.options(), shell, fill, sink)
             .map_err(|e| format!("패널 스레드를 못 띄웠다: {e}"))?;
+        // 마우스 추적을 켠 앱의 그룹. 안 넘겨받으면 되살린 추적이 죽은 앱의 것인지 영영 못 가린다.
+        let owner = state["mouse_owner_pgid"].as_i64().and_then(|g| i32::try_from(g).ok());
+        io.set_mouse_owner(owner.unwrap_or(0));
         self.insert(id, io, state["title"].as_str().unwrap_or("shell"), false);
         self.claude.restored(id, &carry, self.core.now());
         if let Some(p) = self.panes.get_mut(&id) {

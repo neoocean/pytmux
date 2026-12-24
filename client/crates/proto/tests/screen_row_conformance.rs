@@ -173,7 +173,8 @@ fn the_fixture_followed_every_rows_slot() {
 fn the_fixture_actually_found_the_rows() {
     let fx = fixture();
     let filled: Vec<&String> = fx.rows.iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k).collect();
-    for want in ["list", "table", "panel", "form"] {
+    // (`table`·`form` 은 pytmux-1056 에서 빠졌다 — 그 두 모양을 내던 마지막 화면이 이름 동기화 규칙 편집기였다.)
+    for want in ["list"] {
         assert!(
             filled.iter().any(|k| k.as_str() == want),
             "`{want}` 모양이 줄에 아무 칸도 안 싣는 것으로 세졌다 — \
@@ -235,7 +236,7 @@ fn every_kind_reads_the_row_fields_the_canon_puts_in_it() {
 #[test]
 fn the_arms_are_actually_split_apart() {
     let arms = arms();
-    for want in ["list", "text", "table", "panel", "form"] {
+    for want in ["list", "text"] {
         assert!(arms.contains_key(want), "모양 갈래 `{want}` 를 원문에서 못 갈랐다: {:?}", arms.keys());
     }
     // `"text"` 갈래는 줄을 안 그린다 — 한 덩이로 붙었으면 여기에 `say_label()` 이 보인다.

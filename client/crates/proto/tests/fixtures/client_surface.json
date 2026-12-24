@@ -45,7 +45,6 @@
     "move-tab-last": "탭",
     "move-tab-left": "탭",
     "move-tab-right": "탭",
-    "namesync-auto": "설정/기타",
     "nest-auto-attach": "설정/기타",
     "new-claude-tab": "탭",
     "new-tab": "탭",
@@ -146,7 +145,6 @@
     "move-tab-last": "현재 탭을 맨 뒤로",
     "move-tab-left": "현재 탭을 왼쪽으로",
     "move-tab-right": "현재 탭을 오른쪽으로",
-    "namesync-auto": "namesync 규칙 경로에서 Claude 가 뜨면 탭·패널·세션 이름 자동 통일 on/off(namesync-auto on|off|toggle)",
     "nest-auto-attach": "원격에서 pytmux 실행 시 거부 대신 자동 remote-attach 승격 on/off (nest-auto-attach on|off|toggle)",
     "new-claude-tab": "새 탭에서 Claude Code 실행 (현재 디렉토리 · esc c · 실행할 명령은 set claude-command)",
     "new-tab": "새 탭 (새 윈도우 1개 생성, = new-window)",
@@ -247,7 +245,6 @@
     "move-tab-last": "Move current tab to end",
     "move-tab-left": "Move current tab left",
     "move-tab-right": "Move current tab right",
-    "namesync-auto": "Auto-unify tab, pane and session names when Claude starts in a namesync rule path on/off (namesync-auto on|off|toggle)",
     "nest-auto-attach": "Auto-promote remote pytmux run to remote-attach instead of rejecting on/off (nest-auto-attach on|off|toggle)",
     "new-claude-tab": "New tab running Claude Code (current dir · esc c · command from set claude-command)",
     "new-tab": "New tab (creates one new window, = new-window)",
@@ -428,7 +425,6 @@
     "mouse": "config",
     "mouse-drag-copy": "config",
     "mouse-drag-threshold": "config",
-    "namesync-auto": "server",
     "nest-auto-attach": "server",
     "pane-border-status": "server",
     "prefix": "config",
@@ -585,7 +581,6 @@
     "move-window",
     "movet",
     "movew",
-    "namesync-auto",
     "nest-auto-attach",
     "new-claude-tab",
     "new-claude-window",
@@ -772,7 +767,6 @@
     {
       "names": [
         "claude-restore",
-        "namesync-auto",
         "prompt-history-bar"
       ],
       "dispatches_on_name": true

@@ -343,9 +343,11 @@ async def _measure(bb, p, log):
 
 def run_e2e(params=None, log=print) -> dict:
     """서버 하나를 격리해 띄우고 W1·W2·W4·W5·W6(b)·W7 을 잰 뒤 내린다. 리포트 dict."""
-    from blackbox import BlackboxServer
+    from blackbox import BlackboxServer, describe_server
     from pytmuxlib import ipc
     p = {**DEFAULTS, **(params or {})}
+    # 서버 구현은 `PYTMUX_SERVER_BIN` 스위치를 따른다(pytmux-1043) — `BlackboxServer` 가 그 값을
+    # 절대경로로 고쳐 자식에게 넘기고(없는 파일이면 여기서 떨어진다), Windows 는 번들 ConPTY 를 세운다.
     bb = BlackboxServer()
     bb.env.pop("PYTMUX_PTY_HOST", None)            # 제품 기본 구성(Windows = pty-host 켬)
     state_dir = bb._with_env(ipc.default_state_dir)
@@ -353,7 +355,10 @@ def run_e2e(params=None, log=print) -> dict:
            "generated_utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
            "env": {"os": platform.system(), "os_release": platform.release(),
                    "processor": platform.processor() or platform.machine(),
-                   "cpu_count": os.cpu_count(), "python": platform.python_version()},
+                   "cpu_count": os.cpu_count(), "python": platform.python_version(),
+                   # ★ 어느 서버를 쟀나 — 구현(`python`|`rust`)과 이진 식별값(경로·크기·mtime·해시 앞 16자).
+                   #   수치만 남으면 다음 사람이 그 수치를 어느 이진에 댈지 모른다.
+                   "server": describe_server(bb.env)},
            "isolation": {"home": bb.home, "state_dir": state_dir,
                          "state_dir_inside_home": os.path.commonpath(
                              [os.path.realpath(state_dir), os.path.realpath(bb.home)])
@@ -368,6 +373,13 @@ def run_e2e(params=None, log=print) -> dict:
 
         async def go():
             await bb.start()
+            # ⛔ 재기 전에 **실제로 뜬 것**을 본다. 스위치가 안 먹었으면(런처가 변수를 안 읽으면) 수치는
+            #    다른 구현의 것이고, 그것을 이 구현의 이름으로 싣는 것이 가장 나쁜 결과다.
+            seen = bb.server_identity()
+            rep["server_observed"] = seen
+            if seen["impl"] != seen["expected"]:
+                raise RuntimeError(f"서버 구현 불일치 — {seen['expected']} 를 재려 했는데 뜬 것은 "
+                                   f"{seen['impl']} 다({seen['image']}). 재지 않았다")
             return await _measure(bb, p, log)
         rep["results"] = asyncio.run(go())
         rep["tracebacks"] = bb.error_log_tracebacks()
@@ -390,10 +402,21 @@ def run_e2e(params=None, log=print) -> dict:
     return rep
 
 
+def server_line(rep) -> str:
+    """리포트의 「어느 서버를 쟀나」 한 줄. 옛 리포트(칸 없음)는 파이썬 서버다."""
+    srv = rep.get("env", {}).get("server") or {"impl": "python"}
+    if srv.get("impl") != "rust":
+        return "서버: python(정본)"
+    return (f"서버: rust · {srv.get('bin')} · {srv.get('bin_size')} B · {srv.get('bin_mtime')} · "
+            f"sha256 {srv.get('bin_sha256')}"
+            + (f" · ConPTY {srv.get('conpty_dir')}" if srv.get("conpty_dir") else ""))
+
+
 def summarize_e2e(rep) -> str:
     L = [f"pytmux srvperf e2e — {rep['env']['os']} {rep['env']['os_release']} · "
          f"{rep['env']['processor']} · 파이썬 {rep['env']['python']} · pty-host "
          f"{rep['isolation']['pty_host']}",
+         server_line(rep),
          f"격리: 상태 디렉터리가 스크래치 안 = {rep['isolation']['state_dir_inside_home']}"]
     if rep.get("error"):
         L.append(f"✗ 오류: {rep['error']}")

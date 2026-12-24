@@ -69,6 +69,8 @@ const RETIRED_STATUS_KEYS: &[&str] = &[
     "capture",
     "capture_path",
     "capture_size",
+    // pytmux-1056 — 이름 동기화의 자동 통일 토글(옛 상류의 설정값).
+    "namesync_auto",
 ];
 /// `plugin_badges` 가운데 은퇴한 기능의 것.
 const RETIRED_BADGES: &[&str] = &["rec"];

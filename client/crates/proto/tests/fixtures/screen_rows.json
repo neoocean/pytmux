@@ -1,11 +1,5 @@
 {
   "rows": {
-    "confirm": [],
-    "form": [
-      "cols",
-      "key",
-      "label"
-    ],
     "list": [
       "cols",
       "depth",
@@ -17,39 +11,16 @@
       "more",
       "tag"
     ],
-    "panel": [
-      "cols",
-      "find",
-      "key",
-      "label",
-      "tag"
-    ],
-    "prompt": [],
-    "table": [
-      "cols",
-      "key",
-      "label"
-    ],
     "text": []
   },
   "sites": {
-    "form": [
-      "pytmuxlib/claude/namesync/screenspec.py"
-    ],
     "list": [
       "pytmuxlib/claude/prompthistory/__init__.py",
       "pytmuxlib/claude/resume/__init__.py",
       "pytmuxlib/claude/screenspec.py",
       "pytmuxlib/claude/turnspanel.py",
-      "pytmuxlib/mdir/__init__.py",
       "pytmuxlib/ncd/__init__.py",
       "pytmuxlib/p4changes/__init__.py"
-    ],
-    "panel": [
-      "pytmuxlib/mdir/__init__.py"
-    ],
-    "table": [
-      "pytmuxlib/claude/namesync/screenspec.py"
     ]
   },
   "unresolved": []

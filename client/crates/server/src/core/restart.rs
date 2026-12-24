@@ -126,7 +126,10 @@ impl ResumeSource for Source<'_> {
             p.carry.insert("pane_key".into(), k.as_str().into());
         }
         let screen = p.io.screen().pane.export_state_with(&mut self.images);
-        resume::pane_state(screen, identity(p), &p.title, &p.carry)
+        let mut state = resume::pane_state(screen, identity(p), &p.title, &p.carry);
+        // 셸은 재시작을 넘어 산다 — 마우스 추적을 켠 앱의 그룹도 그대로 넘긴다(정본 `export_state`).
+        state["mouse_owner_pgid"] = p.io.mouse_owner().into();
+        state
     }
 }
 

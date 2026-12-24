@@ -219,6 +219,28 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "status:capture",
     "status:capture_path",
     "status:capture_size",
+    # pytmux-1057 — Mdir III 풍 파일 관리자(`mdir` · 별칭 `m`) 은퇴(사용자 결정 2026-12-24).
+    #   `mdir`·`m` 은 `cmdmap.RETIRED_MDIR_COMMANDS` 가 안내(`ccmsg.retired_mdir`)로 답하고, 옛 클라의
+    #   요청 넷은 상류로 중계하지 않고 이 서버가 같은 안내로 답한다(test_mdir).
+    "command:mdir",
+    "command-cat:mdir=탐색",
+    "completion:mdir",
+    "noarg:m",
+    "noarg:mdir",
+    "relay:request_mdir_arc",
+    "relay:request_mdir_list",
+    "relay:request_mdir_op",
+    "relay:request_mdir_view",
+    # pytmux-1056 — 디렉토리별 이름 동기화(namesync) 은퇴. `namesync`·`nsync`(규칙 편집기)는
+    #   `cmdmap.RETIRED_NAMESYNC_COMMANDS` 가 안내(`ccmsg.retired_namesync`)로 답한다. 옵션 `namesync_rules`
+    #   는 직렬화가 더 내지 않지만 **지우지 않는다** — 코어의 `_plugin_opts_carry` 가 읽은 그대로 다시
+    #   싣는다(`test_claude_name_sync.test_saved_rules_survive_a_server_start_and_every_save`).
+    "command:namesync",
+    "command-cat:namesync=Claude",
+    "completion:namesync",
+    "noarg:namesync",
+    "noarg:nsync",
+    "plugin-opts:namesync_rules",
 })
 
 

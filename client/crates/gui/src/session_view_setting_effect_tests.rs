@@ -568,7 +568,6 @@ fn values_with(view: &SessionView, key: &str, current: &str) -> base::config::Se
         "exit-bang" => v.exit_bang = Some(on),
         "shell-integration" => v.shell_integration = Some(on),
         "prompt-history-bar" => v.prompt_history_bar = Some(on),
-        "namesync-auto" => v.namesync_auto = Some(on),
         "claude-restore" => v.claude_restore = Some(on),
         "monitor-bell" => v.monitor_bell = on,
         "win-mouse-motion" => v.win_mouse_motion = on,

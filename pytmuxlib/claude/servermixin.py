@@ -1078,7 +1078,7 @@ class ServerClaudeMixin:
             # 불변이라 idle 진입 시 1회만 구해 아래 모든 분기가 재사용한다
             # (예전엔 1138/1145/1161 에서 같은 txt 를 3번 재스캔).
             pm = claude_perm_mode(txt, anchored=True)
-            # 탭→세션 리네임 보류분(servertree.rename_window / namesync): 리네임
+            # 탭→세션 리네임 보류분(servertree.rename_window): 리네임
             # 당시 busy 라 즉시 주입 못 한 `/rename` 을 입력 준비된 첫 idle 에
             # 발동한다. 1회성이라 발화 즉시 비운다. 단, 입력박스(컴포저)에
             # 사용자가 타이핑한 텍스트가 이미 있으면 주입을 **미룬다** — 사용자의
@@ -1762,8 +1762,8 @@ class ServerClaudeMixin:
         # ⛔ 해석은 **루프 스레드에서 돌지 않는다**(pytmux-34 #5). `find_transcript` 는
         # POSIX 에서 `ps`·`lsof` 를 동기로 부르고(각 타임아웃 3초) `lsof -p` 는 부하에서
         # 수백 ms~수 초가 걸린다 — 그동안 모든 클라의 프레임과 입력 에코가 멎었다
-        # (Claude 패널 6개면 분당 6회). `claude-name-sync` 가 이미 쓰는 패턴대로
-        # executor 로 넘기고, 결과는 루프 스레드의 완료 콜백에서 반영한다.
+        # (Claude 패널 6개면 분당 6회). executor 로 넘기고, 결과는 루프 스레드의 완료
+        # 콜백에서 반영한다.
         pane._xc_resolving = True
         try:
             fut = loop.run_in_executor(None, self._xc_find_path, pane, pid)

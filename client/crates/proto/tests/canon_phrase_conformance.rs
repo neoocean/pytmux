@@ -66,6 +66,10 @@ const LINE_TWINS: &[&str] = &[
     // pytmux-934 — 은퇴한 명령의 안내(정본 `cmdmap.RETIRED_REC_COMMANDS` · 클라가 제 손으로 낸다 —
     // `base::cmdline::retired_notice`).
     "ccmsg.retired_rec",
+    // pytmux-1057 — 은퇴한 파일 관리자(`mdir`·`m`)의 안내(정본 `cmdmap.RETIRED_MDIR_COMMANDS`).
+    "ccmsg.retired_mdir",
+    // pytmux-1056 — 이름 동기화(namesync) 은퇴 안내(정본 `cmdmap.RETIRED_NAMESYNC_COMMANDS`).
+    "ccmsg.retired_namesync",
 ];
 
 #[test]

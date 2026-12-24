@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 type Msg = Map<String, Value>;
 
 /// 화면·스레드·클라 상태가 있어야 해서 `Host::feature_cmd` 로 넘기는 action.
-pub const CORE_ACTIONS: [&str; 16] = [
+pub const CORE_ACTIONS: [&str; 15] = [
     "search",
     "search_all",
     "search_goto",
@@ -19,17 +19,9 @@ pub const CORE_ACTIONS: [&str; 16] = [
     "pc_queue_add",
     "pc_queue_clear",
     "ph_scroll_to",
-    "namesync_get",
     "claude_list_sessions",
     "claude_resume_session",
 ];
-
-pub fn echo(msg: &Msg, mut reply: Value) -> Value {
-    if let Some(token) = msg.get("_req_token").filter(|t| !t.is_null()) {
-        reply["_req_token"] = token.clone();
-    }
-    reply
-}
 
 /// 클라가 실어 보낸 종전 키(base64).
 pub fn fallback(msg: &Msg) -> &str {

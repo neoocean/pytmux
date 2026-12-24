@@ -2587,9 +2587,6 @@ impl SessionView {
             self.pending.push(Outgoing::Command(Command::PluginAction { id, act, row, input }));
             return true;
         }
-        // ★ 다열 판(설계 §4.3 `panel`)의 ←→·PgUp/PgDn 은 **열/판 단위**다. 그 기하는
-        //   칸 예산이 정하므로 그리는 쪽만 알고, 뜻은 core 가 든다(`set_spec_grid`).
-        //   ⚠ **열 때가 아니라 여기서** 넣는다 — 창이 바뀌면 열당 줄 수가 함께 바뀐다.
         // 알림 이력의 커서는 **목록 길이로 접는다**(pytmux-539) — `End` 가 두고 간
         // `usize::MAX` 위에서 `↑` 가 헛돌지 않게(목록 판의 `clamp` 와 같은 규약).
         if self.screens.top() == Some(Screen::Notices) {
@@ -2598,8 +2595,6 @@ impl SessionView {
             self.screens.select_row(row);
         }
         if self.screens.top() == Some(Screen::SpecView) {
-            let (per_col, cols) = self.panel_grid();
-            self.screens.set_spec_grid(per_col, cols);
             // 이 키가 위에 판을 쌓을 수 있다(`s` → 시나리오) — 지금 커서를 이 판에 적어 둬야
             // 그 판이 걷힐 때 제자리로 돌아온다(pytmux-638 ③).
             self.state.hold_plugin_selection(self.screens.selected());
@@ -2720,8 +2715,12 @@ impl SessionView {
                     if screen_before == Some(Screen::Commands) && !arg_before.is_empty() {
                         self.record_palette_arg(&format!("{filter_before} {arg_before}"));
                     }
+                    // ★ 친 이름이 **은퇴한 이름**(`m` · pytmux-1057)이어도 친 줄이 뜻이다 — 한 글자
+                    //   별칭 `m` 은 `m…` 으로 시작하는 산 명령들의 접두라, 고른 줄을 따르면 은퇴
+                    //   안내 대신 **다른 명령이 돈다**. 정본 `:` 줄은 친 이름 그대로 안내한다.
                     if screen_before == Some(Screen::Commands)
                         && (base::cmdline::is_alias(&filter_before, &self.config.aliases)
+                            || base::cmdline::is_retired(&filter_before)
                             || self
                                 .palette_pick(cat_before.as_deref(), &filter_before, row)
                                 .is_none())
@@ -8045,27 +8044,15 @@ impl SessionView {
                             // ★ 물음 문구의 주인은 **서버(기능)**이다(`ask_text` — 첫 줄이
                             //   물음, 나머지가 상세). 안 실어 주면 되돌릴 수 없는 것 앞에서
                             //   "서버가 물었다:" 한 줄만 보인다.
-                            // ★ 입력칸의 **초기값도 스펙이 정한다**(pytmux-35). 고치는
-                            //   화면인데 지금 값이 안 실리면 '편집'이 아니라 '다시 치기'가
-                            //   된다 — `namesync`(경로·키워드)가
-                            //   그 부류다. 실을 것이 없는 물음은 종전대로 빈 칸이다.
-                            let (kind, ask, sel, seed) = match self.state.plugin_screen() {
-                                Some(spec) => (
-                                    spec.kind.clone(),
-                                    spec.ask_text(),
-                                    spec.selected,
-                                    spec.text.clone(),
-                                ),
-                                None => (String::new(), String::new(), 0, String::new()),
+                            // (글을 받는 물음 `prompt` 갈래 — 입력칸 초기값을 스펙이 정하던 것 ·
+                            //  pytmux-35 — 는 pytmux-1056 에서 걷었다. 그 모양을 내던 마지막 화면이
+                            //  이름 동기화 규칙 편집기였다. 정본이 안 내는 모양의 갈래는 죽은 무게다:
+                            //  `spec_screen_conformance::the_gui_has_no_arm_for_a_kind_the_canon_never_sends`.)
+                            let (kind, ask, sel) = match self.state.plugin_screen() {
+                                Some(spec) => (spec.kind.clone(), spec.ask_text(), spec.selected),
+                                None => (String::new(), String::new(), 0),
                             };
                             match kind.as_str() {
-                                "prompt" => {
-                                    self.screens.ask_with_detail(
-                                        base::Prompt::SpecAsk,
-                                        &seed,
-                                        ask,
-                                    );
-                                }
                                 "confirm" => {
                                     self.screens.confirm_with(base::Prompt::SpecAsk, ask);
                                 }
@@ -8648,42 +8635,6 @@ impl SessionView {
     #[cfg(test)]
     pub(crate) fn pad_rows_count_for_test(&self, drawn: usize, budget: usize) -> usize {
         drawn + budget.saturating_sub(drawn)
-    }
-
-    /// 다열 판의 한 칸 — 이름은 왼쪽, 부가 칸은 **오른쪽 끝**에(정본 `_item_segment`).
-    ///
-    /// 크기를 오른자리에 세우는 이유는 읽기다: 왼쪽에 붙이면 이름 길이에 따라 숫자가
-    /// 들쭉날쭉해 열끼리 비교가 안 된다. 자리가 모자라면 **이름을 자른다** — 크기를
-    /// 자르면 그 숫자가 거짓이 되지만 이름은 잘려도 `…` 가 그 사실을 말한다.
-    fn panel_cell(label: &str, extra: &str, cells: usize) -> String {
-        let want = footer::width(extra);
-        if want + 2 > cells {
-            return footer::elide(label, cells);
-        }
-        let room = cells - want - 1;
-        let name = footer::elide(label, room);
-        let pad = room.saturating_sub(footer::width(&name));
-        format!("{name}{} {extra}", " ".repeat(pad))
-    }
-
-    /// 다열 판의 기하 — `(열당 줄 수, 열 수)`. 다열 판이 아니면 `(0, 1)`.
-    ///
-    /// 열 수를 푸는 산술은 **proto 가 든다**(`PluginScreen::column_count`) — 여기서 다시
-    /// 적으면 커서가 건너뛰는 폭과 그려지는 열 수가 갈릴 수 있고, 그 어긋남은 "←를
-    /// 눌렀는데 엉뚱한 줄로 뛴다"로 보인다.
-    ///
-    /// 머리·꼬리줄도 판의 줄을 먹는다 — 안 빼면 그만큼 판이 아래로 넘친다(글 판이
-    /// 구역 선을 예산에 세는 것과 같은 규율).
-    fn panel_grid(&self) -> (usize, usize) {
-        let Some(spec) = self.state.plugin_screen() else {
-            return (0, 1);
-        };
-        if spec.kind != "panel" {
-            return (0, 1);
-        }
-        let cols = spec.column_count(Self::PANEL_COLS);
-        let lines = usize::from(!spec.head.is_empty()) + usize::from(!spec.foot.is_empty());
-        (self.panel_budget().saturating_sub(lines).max(1), cols)
     }
 
     fn pad_rows(&self, column: Flex, drawn: usize, budget: usize) -> Flex {
@@ -11034,17 +10985,7 @@ impl SessionView {
         //     이 줄은 길고(Σ·캐시·머신 귀속·미상이 한 줄이다) 잘리면 값이 사라진다.
         //   ⛔ `note` 와 다른 자리다: 저것은 실패·빈 목록이라 평상시엔 비고, 이것은
         //      평상시에 늘 있는 자료다.
-        //
-        //   ☠ **`panel` 은 빼야 한다 — 그 갈래가 제 머리줄을 «제 서식으로» 이미 그린다**
-        //     (아래 `"panel" =>` 의 `mono_row(… PANEL_COLS … CYAN)` · CL 73249). 이 공통
-        //     줄이 CL 74528 로 서면서 그 판정을 안 봐, `mdir` 의 볼륨줄이 **두 번** 떴다:
-        //     여기서 한 번(UI 글꼴 · DIM), 판 안에서 한 번(고정폭 · 시안). 정본 mdir 은
-        //     그 줄을 판 안에 **한 줄만** 그리므로 ⓖ3(전면 1:1 대조)의 갈림이기도 하다.
-        //   ⛔ **여기를 지우고 공통 줄에 맡기지 마라** — 판의 머리줄은 열 폭(`PANEL_COLS`)
-        //     에 맞춰 자르고 고정폭으로 그려야 아래 격자와 자리가 맞는다. 그리고 판은
-        //     제 기하를 `panel_grid()` 가 따로 세는데(거기서 `head`·`foot` 줄을 이미
-        //     뺀다) 이 공통 줄은 그 셈 **밖**이라, 그리는 순간 판이 한 줄만큼 넘친다.
-        if !spec.head.is_empty() && spec.kind != "panel" {
+        if !spec.head.is_empty() {
             budget = budget.saturating_sub(1);
             column = column.with_child(self.hint_text(spec.say_head(), self.ui_font, 12., palette::DIM));
         }
@@ -11162,197 +11103,11 @@ impl SessionView {
                 }
                 column = self.pad_rows(column, drawn, budget);
             }
-            // 표는 목록과 **같은 자료**(rows)를 칸 맞춰 그린 것이다. 갈라 두는 이유는
-            // 정본과 같다 — 목록은 고르는 화면이고 표는 읽으며 고르는 화면이라, 칸의
-            // 세로줄이 맞아야 읽힌다.
-            "table" => {
-                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
-                let start = (selected + 1).saturating_sub(budget);
-                for (row, item) in spec.rows.iter().enumerate().skip(start).take(budget) {
-                    // 목록과 **같은 규칙**으로 색을 푼다(pytmux-12 A) — mdir 이 이 갈래다.
-                    let fg = proto::rowtag::color(&item.tag)
-                        .map_or(palette::FG, |c| to_gui_color(&c));
-                    let mut line = Flex::row()
-                        .with_main_axis_size(MainAxisSize::Min)
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(8.)
-                        .with_child(
-                            ConstrainedBox::new(
-                                Flex::row()
-                                    .with_main_axis_size(MainAxisSize::Min)
-                                    // ★ **표도 트리를 인다**(pytmux-419 ③). 정본 `[기간]`
-                                    //   탭은 월→주→일→시각을 한 트리로 보이고, 서버는
-                                    //   줄마다 `depth`·`expand` 를 **이미 싣고 있었다**
-                                    //   (`screenspec._tree_rows`). 이 갈래만 그 둘을 안
-                                    //   읽어서 판이 통째로 평면이었다 — `"list"` 갈래는
-                                    //   오래전부터 읽는다(pytmux-11 B). 계약이 없던 것이
-                                    //   아니라 소비자 하나가 뒤처진 것이다.
-                                    //
-                                    //   ⚠ **이름 상자 «안에»** 둔다: 표는 칸의 세로줄이
-                                    //   맞아야 읽히는 화면이라, 들여쓰기를 상자 밖에 두면
-                                    //   깊이마다 뒤 칸이 밀려 표가 아니게 된다.
-                                    .with_child(self.text(
-                                        format!(
-                                            "{}{}",
-                                            "  ".repeat(item.depth as usize),
-                                            // 잎에 화살표를 붙이면 그 화살표가 거짓말이다
-                                            // (눌러도 안 열린다) — 서버가 빈 값으로 그것을
-                                            // 말한다.
-                                            match item.expand.as_str() {
-                                                "open" => "▾ ",
-                                                "shut" => "▸ ",
-                                                _ => "",
-                                            }
-                                        ),
-                                        13.,
-                                        palette::DIM,
-                                    ))
-                                    .with_child(self.text(item.say_label(), 13., fg))
-                                    .finish(),
-                            )
-                            .with_width(220.)
-                            .finish(),
-                        );
-                    // 칸은 기능이 **적은 말**이라 우리 로케일로 다시 읽는다
-                    // (이름은 자료라 그대로 — `PluginRow::say_cols`). 칸은 흐리게 — 목록과
-                    // 같은 짜임이다(칸마다의 뜻 `coltags` 는 pytmux-885 에서 걷었다).
-                    for col in item.say_cols() {
-                        line = line.with_child(self.text(col, 12., palette::DIM));
-                    }
-                    let boxed = Container::new(line.finish()).with_uniform_padding(1.);
-                    column = column.with_child(self.clickable_panel(
-                        row,
-                        base::PanelTarget::Row(row),
-                        if row == selected {
-                            boxed.with_background_color(palette::SELECTED_BG).finish()
-                        } else {
-                            boxed.finish()
-                        },
-                    ));
-                }
-            }
-            // ★ **다열 판**(설계 §4.3 · pytmux-126). 표와 같은 자료(`rows`)를 여러 열로
-            //   흘려 담고 위아래에 스펙이 준 한 줄씩을 둔다 — 정본 `mdir` 의 모양이다.
-            //
-            //   ⛔ 표와 합치지 않는다: 표는 **칸의 세로줄이 맞아야 읽히는** 화면이고
-            //      다열은 **한 화면에 몇 개가 보이나**가 요점이라, 같은 자료를 놓고도
-            //      폭 예산을 정반대로 쓴다(표는 칸에, 다열은 열 수에).
-            "panel" => {
-                let (per_col, cols) = self.panel_grid();
-                let per = per_col * cols;
-                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
-                // 스크롤은 **판 단위**다 — 정본 Mdir 의 도스 감각 그대로(부드러운 스크롤이
-                // 없다). 한 줄씩 밀면 열 경계가 매 줄 바뀌어 눈이 자리를 잃는다.
-                let start = if per > 0 { selected / per * per } else { 0 };
-                if !spec.head.is_empty() {
-                    column = column.with_child(self.mono_row(
-                        &footer::elide(&spec.say_head(), Self::PANEL_COLS),
-                        13.,
-                        palette::CYAN,
-                    ));
-                }
-                // 한 열이 쓸 칸. 열 사이 한 칸은 구분에 준다(정본은 `│` 를 긋는다).
-                let cell_cols = (Self::PANEL_COLS / cols).saturating_sub(1).max(1);
-                let cell_px = self.cell_px.get().map(|(w, _)| w * cell_cols as f32);
-                let mut grid = Flex::row()
-                    .with_main_axis_size(MainAxisSize::Min)
-                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                    .with_spacing(8.);
-                for c in 0..cols {
-                    let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Start);
-                    for r in 0..per_col {
-                        // 채움은 **세로 우선**이다(정본과 같은 차례) — 가로로 채우면
-                        // 같은 디렉터리가 두 클라에서 다른 순서로 보인다.
-                        let row = start + c * per_col + r;
-                        let Some(item) = spec.rows.get(row) else {
-                            // 빈 자리도 **줄을 먹는다** — 안 채우면 열마다 높이가 달라져
-                            // 판 아래의 꼬리줄이 들썩인다.
-                            col = col.with_child(self.text(" ", 13., palette::DIM));
-                            continue;
-                        };
-                        let fg = proto::rowtag::color(&item.tag)
-                            .map_or(palette::FG, |c| to_gui_color(&c));
-                        // 부가 칸은 **첫 것만** 오른쪽에 붙인다(정본은 좁은 열에서 크기만
-                        // 보이고 시각은 열이 넓을 때만 붙인다). 칸은 기능이 적은
-                        // 말이라 우리 로케일로 읽는다(`say_cols`).
-                        let extra = item.say_cols().into_iter().next().unwrap_or_default();
-                        let text = Self::panel_cell(&item.say_label(), &extra, cell_cols);
-                        let boxed = Container::new(self.mono_row(&text, 13., fg))
-                            .with_uniform_padding(1.);
-                        let cell = if row == selected {
-                            boxed.with_background_color(palette::SELECTED_BG).finish()
-                        } else {
-                            boxed.finish()
-                        };
-                        col = col.with_child(self.clickable_panel(
-                            row,
-                            base::PanelTarget::Row(row),
-                            cell,
-                        ));
-                    }
-                    let col = col.finish();
-                    grid = grid.with_child(match cell_px {
-                        Some(w) => ConstrainedBox::new(col).with_width(w).finish(),
-                        None => col,
-                    });
-                }
-                column = column.with_child(grid.finish());
-                if !spec.foot.is_empty() {
-                    column = column.with_child(self.mono_row(
-                        &footer::elide(&spec.say_foot(), Self::PANEL_COLS),
-                        13.,
-                        palette::DIM,
-                    ));
-                }
-            }
-            // 폼은 **줄마다 값**이 붙은 목록이다. 값을 바꾸는 길은 `Enter`(그 줄의 액션)
-            // 하나로 두고, 무엇을 물을지는 기능이 다음 스펙(`prompt`)으로 정한다 —
-            // 값 편집 규칙을 스펙에 담기 시작하면 스펙이 화면마다 늘어난다(설계 §10).
-            "form" => {
-                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
-                let start = (selected + 1).saturating_sub(budget);
-                for (row, item) in spec.rows.iter().enumerate().skip(start).take(budget) {
-                    // 값도 **기능이 적은 말**이라 우리 로케일로 읽는다(목록·표와 같은
-                    // 규칙 — `PluginRow::say_cols`). 여기만 `cols` 를 날로 쓰던 동안
-                    // 설정 판의 `끔`·`완료마다` 가 영어 사용자에게 한국어로 떴다.
-                    let value = item.say_cols().into_iter().next().unwrap_or_default();
-                    // ★ 켜기/끄기 값은 네이티브 토글 그림으로(pytmux-182 ⑵) — 서버가
-                    // 켬/끔 값을 로케일 불문 고정 기호로 낸다(`screenspec.py`
-                    // `pscreen.spec_on_mark`/`_off_mark` = "●"/"○"). 클릭 대상은 그대로
-                    // 행 전체(`PanelTarget::Row` — "고르고 곧장 Enter") 이므로 그림만
-                    // 바꿔도 동작은 안 갈린다. 셋 이상(순환값)은 그림이 없어 글자로 남는다.
-                    let value_widget: Box<dyn Element> = match value.as_str() {
-                        "●" => self.toggle(true),
-                        "○" => self.toggle(false),
-                        _ => self.text(value, 13., palette::CYAN),
-                    };
-                    let line = Flex::row()
-                        .with_main_axis_size(MainAxisSize::Min)
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(8.)
-                        .with_child(
-                            ConstrainedBox::new(
-                                Flex::row()
-                                    .with_main_axis_size(MainAxisSize::Min)
-                                    .with_child(self.text(item.say_label(), 13., palette::FG))
-                                    .finish(),
-                            )
-                            .with_width(196.)
-                            .finish(),
-                        )
-                        .with_child(value_widget);
-                    let boxed = Container::new(line.finish()).with_uniform_padding(1.);
-                    column = column.with_child(self.clickable_panel(
-                        row,
-                        base::PanelTarget::Row(row),
-                        if row == selected {
-                            boxed.with_background_color(palette::SELECTED_BG).finish()
-                        } else {
-                            boxed.finish()
-                        },
-                    ));
-                }
-            }
+            // (다열 판 `panel` — 표와 같은 자료를 여러 열로 흘려 담던 갈래 — 은 pytmux-1057 에서
+            //  걷었다. 그 모양을 내던 화면이 은퇴한 파일 관리자 하나였다.)
+            // (표 `table` · 폼 `form` 갈래는 pytmux-1056 에서 걷었다 — 그 두 모양을 내던 마지막 화면이
+            //  이름 동기화 규칙 편집기였다. 정본이 안 내는 모양의 갈래는 죽은 무게다:
+            //  `spec_screen_conformance::the_gui_has_no_arm_for_a_kind_the_canon_never_sends`.)
 
             // ★ 모르는 모양은 **조용히 버리지 않는다**(설계 §8-5) — 빈 판이 뜨면
             //   사용자는 자기가 잘못 골랐다고 읽는다. P5 가 나머지 넷을 더한다.
@@ -12915,7 +12670,7 @@ impl SessionView {
     ///
     /// 탭이 몇 개인지도, 그 탭에 줄이 몇인지도
     /// **뷰만 안다**. core 는 한 칸씩 올리고 내리기만 하고 범위는 여기서 받는다 —
-    /// 스펙 판이 `set_spec_grid` 로, 목록 판이 `clamp_selection` 으로 하는 그 규약이다.
+    /// 스펙 판이 `set_spec_find` 로, 목록 판이 `clamp_selection` 으로 하는 그 규약이다.
     ///
     /// ⛔ 렌더에서 못 한다(`&self`). 그래서 **키를 받은 자리와 클릭을 받은 자리** 둘에서
     /// 부른다 — 그 둘이 이 판의 상태를 바꾸는 전부다.
@@ -13300,7 +13055,6 @@ impl SessionView {
             exit_bang: flags.exit_bang,
             shell_integration: flags.shell_integration,
             prompt_history_bar: flags.prompt_history_bar,
-            namesync_auto: flags.namesync_auto,
             claude_restore: flags.claude_restore,
             mouse: self.config.mouse,
             mouse_drag_copy: self.config.mouse_drag_copy,

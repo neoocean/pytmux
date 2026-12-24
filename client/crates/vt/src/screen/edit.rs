@@ -270,19 +270,47 @@ impl Screen {
 
     /// 파서가 CUP 을 받았다(옮기기 전에 부른다). 크기를 바꾼 뒤의 첫 CUP 은 호스트가 제 커서 줄을
     /// 알려 주는 것이다. 우리 커서 줄이 그보다 아래면 그만큼 위 줄을 스크롤백으로 넘겨 맞춘다.
-    /// 화면의 글은 버리지 않는다. 호스트의 줄이 더 아래면 그대로 둔다(앱이 제 뜻으로 옮긴 것일 수
-    /// 있고, 내려 맞추려면 바닥 줄을 버려야 한다).
-    pub fn sync_host_cursor(&mut self, line: u32) {
+    /// 화면의 글은 버리지 않는다.
+    ///
+    /// 호스트의 줄이 더 아래일 때가 폭을 줄인 뒤의 보통이다: 호스트는 커서 위의 긴 줄도 전부 다시
+    /// 접는데 우리는 자른다(실측 1.24 · 78→39열: 배너 두 줄과 앞 명령 줄이 접혀 커서가 네 줄
+    /// 내려갔다). 그대로 두면 셸이 이어 쓰는 글이 프롬프트와 떨어진 빈 줄에 찍힌다. 그래서 커서 줄을
+    /// 그 줄로 내린다([`Self::lower_cursor_line`]). 앱이 제 뜻으로 아래 줄에 쓰는 CUP 과는 칸으로
+    /// 가른다 — 호스트가 알려 주는 자리는 우리 커서와 칸이 같다.
+    pub fn sync_host_cursor(&mut self, line: u32, column: u32) {
         if !std::mem::take(&mut self.host_cursor) || self.margins.is_some() || self.decom {
             return;
         }
         let want = (count(line) - 1).min(self.lines - 1);
-        let up = self.cursor.y.saturating_sub(want);
-        if up == 0 || self.rows.iter().all(|r| r.len == 0) {
+        if want == self.cursor.y || self.rows.iter().all(|r| r.len == 0) {
             return;
         }
+        if want > self.cursor.y {
+            if count(column) - 1 == self.cursor.x {
+                self.lower_cursor_line(want - self.cursor.y);
+            }
+            return;
+        }
+        let up = self.cursor.y - want;
         self.scroll_up(up as u32);
         self.cursor.y -= up;
+    }
+
+    /// 커서가 있는 줄(접힌 줄이면 그 첫 화면 줄부터)과 그 아래를 `down` 줄 내린다. 빈 줄은 그 위에
+    /// 생긴다. 바닥에서 밀려날 줄에 글이 있으면 아무것도 안 한다 — 글을 버리지 않는다.
+    fn lower_cursor_line(&mut self, down: usize) {
+        let bottom = self.lines - 1;
+        if self.rows[self.lines - down..].iter().any(|r| r.len > 0) {
+            return;
+        }
+        let mut first = self.cursor.y;
+        while first > 0 && self.rows[first - 1].wrapped {
+            first -= 1;
+        }
+        self.rows[first..=bottom].rotate_right(down);
+        self.note_scroll_down(first, bottom, down);
+        self.cursor.y += down;
+        self.mark_all();
     }
 
     fn rotate_up(&mut self, top: usize, bottom: usize) {

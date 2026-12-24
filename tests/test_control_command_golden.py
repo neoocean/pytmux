@@ -31,7 +31,8 @@ GOLDEN_CONTROL = {
     "vt-parser", "win-mouse-motion", "window-size", "winsize",
 }
 GOLDEN_ONOFF = {
-    "coalesce", "coalesce-repaints", "exit-bang", "exit-empty", "namesync-auto",
+    # (`namesync-auto` 는 pytmux-1056 에서 은퇴했다 — 은퇴 안내로 답한다: `test_claude_name_sync.py`.)
+    "coalesce", "coalesce-repaints", "exit-bang", "exit-empty",
     "claude-restore", "nest-attach", "nest-auto-attach", "prompt-history-bar",
 }
 

@@ -12,8 +12,6 @@
     "ime-autoswitch",
     "ime-autoswitch-mode",
     "ime-indicator",
-    "mdir",
-    "namesync",
     "ncd",
     "open-calendar",
     "open-clock",
@@ -30,8 +28,6 @@
   "with_screen": [
     "claude-detail",
     "claude-resume",
-    "mdir",
-    "namesync",
     "ncd",
     "p4changes",
     "prompt-clear-queue",
@@ -71,12 +67,22 @@
   "retired": [
     "capture-output",
     "capture-toggle",
+    "m",
+    "mdir",
+    "namesync",
+    "namesync-auto",
+    "nsync",
     "record",
     "replay"
   ],
   "retired_notice": {
     "capture-output": "ccmsg.retired_rec",
     "capture-toggle": "ccmsg.retired_rec",
+    "m": "ccmsg.retired_mdir",
+    "mdir": "ccmsg.retired_mdir",
+    "namesync": "ccmsg.retired_namesync",
+    "namesync-auto": "ccmsg.retired_namesync",
+    "nsync": "ccmsg.retired_namesync",
     "record": "ccmsg.retired_rec",
     "replay": "ccmsg.retired_rec"
   }

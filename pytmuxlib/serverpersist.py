@@ -44,7 +44,7 @@ _ENDPOINT_RECHECK_DELAY = 0.3
 # 플러그인 관리 팝업으로 끄던 «부르지 않아도 도는 동작» 을, 팝업이 사라진 뒤(S03)에도
 # 끈 채로 두기 위해 그 기능의 **개별 옵션**을 한 번 꺼 둔다. 결정 D2: 상시 동작만 이관하고,
 # Claude 연동 통째 끄기 옵션은 두지 않는다 — claude-code 는 패널에 무언가를 **써 넣는**
-# 개입 넷만 끈다(스캔·상태줄은 남는다). 불러야 뜨는 기능(ncd·mdir·clock …)은 이관할 것이
+# 개입 넷만 끈다(스캔·상태줄은 남는다). 불러야 뜨는 기능(ncd·clock …)은 이관할 것이
 # 없다 — S03 뒤로 명령이 다시 보이는 것은 릴리스 노트(S20) 몫이다.
 #
 # 값의 자리: 코어 키는 opts 최상위, 플러그인 소유 키는 `plugin_opts` 밑(그 플러그인의
@@ -52,12 +52,14 @@ _ENDPOINT_RECHECK_DELAY = 0.3
 #
 # 표에 없는 이름은 이관하지 않고 «이관함» 목록에도 안 올린다 — 표에 한 줄을 더하면 그
 # 이름은 다음 기동에 그때 이관된다(목록이 이름별이라서). 슬라이스 2 가 claude-prompt-history
-# (고정 바 `prompt_history_bar`)와 claude-name-sync(자동 통일 `namesync_auto`)를 더했다 —
-# 그래서 슬라이스 1 판으로 이미 한 번 기동한 사용자도 이 두 이름은 다음 기동에 이관된다.
+# (고정 바 `prompt_history_bar`)를 더했다 — 그래서 슬라이스 1 판으로 이미 한 번 기동한 사용자도
+# 이 이름은 다음 기동에 이관된다.
 DISABLED_PLUGIN_MIGRATION = {
     "claude-exit-bang": {"exit_bang": False},
     "claude-prompt-history": {"prompt_history_bar": False},
-    "claude-name-sync": {"namesync_auto": False},
+    # ("claude-name-sync" — 자동 통일 `namesync_auto` 끄기 — 은 pytmux-1056 에서 이름 동기화와
+    #  함께 걷었다. 기능이 없으니 끌 것도 없다 · 그 이름은 이제 이관하지 않고 «이관함» 목록에도
+    #  안 오른다.)
     "ime-indicator": {"plugin_opts": {"ime_show": False}},
     "blocks": {"plugin_opts": {"shell_integration": False}},
     # ("rec" — 출력 캡처 `capture` 끄기 — 은 pytmux-930 에서 REC 와 함께 걷었다. 캡처가 없으니
@@ -1348,7 +1350,7 @@ class ServerPersistMixin:
         "single_border", "win_mouse_motion", "coalesce_repaints",
         "nest_auto_attach", "vt_parser",
         "window_size", "exit_empty", "history_limit", "exit_bang",
-        "prompt_history_bar", "namesync_auto", "claude_restore",
+        "prompt_history_bar", "claude_restore",
     )
 
     def _save_opts(self):

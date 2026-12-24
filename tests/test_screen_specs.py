@@ -269,12 +269,11 @@ async def test_a_path_with_spaces_survives_the_shell():
     assert _quote("/plain") == "/plain"
 
 
-# ── P6 — `mdir`: 되돌릴 수 없는 조작이 있는 첫 시민 ──────────────────────────────
-
-def _mdir():
-    from pytmuxlib import mdir as FEATURE
-    return FEATURE
-
+# ── P6 — `mdir`(되돌릴 수 없는 조작이 있던 첫 시민)는 은퇴했다(pytmux-1057) ────────────
+#
+# 여기 있던 시험 열하나(다열 판 스펙 · 머리/집계 줄 · 숨김·태그 · 삭제 물음 · 복사의 두 단계 덮어쓰기 ·
+# 건너뛰기 · 디렉터리 삭제 경고 · 압축 보기 · 패널 cd · «지금 목록에 있는 것만» 관문)는 그 기능과 함께
+# 걷었다. 은퇴한 뒤의 계약(이름·옛 와이어가 안내로 답한다 · 파일시스템 불변)은 `tests/test_mdir.py`.
 
 def _tree(tmp):
     """표본 디렉터리 — 하위 하나 + 파일 둘 + 숨김 하나."""
@@ -286,343 +285,35 @@ def _tree(tmp):
     return tmp
 
 
-async def test_mdir_lists_a_directory_as_a_panel_the_client_can_draw(tmp_path=None):
-    """다열 판 스펙의 모양이 계약이다 — 줄의 `key` 가 **절대경로**(그 줄의 뜻)라야 다음
-    액션이 자리가 아니라 그 항목을 가리킨다."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        mine = {"path": tmp, "tags": []}
-        spec = _mdir()._spec(mine, 0, "")
-        assert spec["kind"] == "panel" and spec["id"] == "mdir", spec
-        labels = [r["label"] for r in spec["rows"]]
-        assert labels[0].strip() == "..", labels
-        assert spec["rows"][0]["key"] == os.path.dirname(tmp), spec["rows"][0]
-        # 디렉터리가 먼저, 그 다음 파일(정본 기본 정렬).
-        assert "sub/" in labels[1], labels
-        # 숨김은 기본으로 안 보인다.
-        assert not any(".hidden" in ln for ln in labels), labels
-        # 조작 대상 목록은 `..` 를 안 담는다 — 담기면 부모를 지울 수 있다.
-        assert os.path.dirname(tmp) not in mine["items"], mine["items"]
-        assert os.path.join(tmp, "a.txt") in mine["items"], mine["items"]
-        # 칸 셋(크기·시각·속성 — 정본 정보줄 `크기│날짜│속성` · pytmux-611)이 실린다.
-        row = next(r for r in spec["rows"] if r["label"].strip().startswith("a.txt"))
-        assert len(row["cols"]) == 3 and row["cols"][0] != "<DIR>", row
-        assert row["cols"][2] in ("--", "r-", "-h", "rh"), row
-        # 키는 정본 손(Alt+글자·F-키·Space·Insert·Delete)이고 **글자 별칭은 없다** —
-        # 정본에서 글자는 빨리찾기다(pytmux-611).
-        assert spec["keys"]["enter"] == "into", spec["keys"]
-        assert spec["keys"]["alt-d"] == "delete" and spec["keys"]["f4"] == "cd", spec["keys"]
-        assert "d" not in spec["keys"] and "p" not in spec["keys"], spec["keys"]
-        assert row["find"] == "a.txt" and spec["rows"][0]["find"] == "", row
-
-
-async def test_mdir_panel_carries_the_column_count_and_the_head_and_foot_lines():
-    """다열 판이 스펙으로 나르는 것 셋(pytmux-126 · 설계 §4.3 `panel`).
-
-    ⛔ **셋을 한 칸에 겹치지 않는다.** `note` 는 «실패했거나 비었다»라 평상시엔 비고
-    `foot` 은 평상시에 늘 있는 자료다 — 겹쳐 놓으면 실패한 순간 집계가 사라진다.
-
-    ⚠ 열 수는 **제안**이라 `0`(자동)이 기본이고, 정본 `Alt+1~6` 이 그것을 못박는다.
-    그 손이 스펙을 못 타면 같은 키가 클라마다 다른 일을 한다."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        spec = p._spec(mine, 0, "")
-        # ⑴ 기본은 «자동»이다 — 여기서 수를 못박으면 좁은 창에서 이름이 안 보인다.
-        assert spec["columns"] == 0, spec["columns"]
-        # ⑵ 꼬리줄 = 집계. 셈은 정본 화면과 **같은 함수**라(`listing.counts`) 서식까지 같다.
-        assert " File  " in spec["foot"] and " Dir  " in spec["foot"], spec["foot"]
-        assert spec["foot"].endswith("N"), ("정렬 표시가 없다: %r" % spec["foot"])
-        # ⑶ 평상시 `note` 는 비어 있다 — 빈 목록·실패와 섞이면 안 된다.
-        assert spec["note"] == "", spec["note"]
-        # 머리줄 = 볼륨. 못 재는 자리면 **빈 줄**이고, 그때 클라는 안 그린다.
-        assert spec["head"] == "" or spec["head"].startswith("Free "), spec["head"]
-
-        # 태그를 찍으면 꼬리줄이 그 사실을 말한다 — 손만 있고 눈이 없으면 안 된다.
-        a = os.path.join(tmp, "a.txt")
-        assert "Sel " in p._tag(mine, a, 2)["foot"], "태그가 집계줄에 안 보인다"
-
-        # 정본 `Alt+3` 이 열을 못박고 `Alt+0` 이 자동으로 되돌린다.
-        assert spec["keys"]["alt-3"] == "cols-3", spec["keys"]
-        assert spec["keys"]["alt-0"] == "cols-0", spec["keys"]
-        assert p._spec({**mine, "cols": 3}, 0, "")["columns"] == 3
-        assert p._spec({**mine, "cols": 0}, 0, "")["columns"] == 0
-
-        # 마스크가 걸리면 **제목이** 말한다 — 안 그러면 "파일이 절반 사라졌다"로 보인다.
-        masked = p._spec({**mine, "mask": ["*.txt"]}, 0, "")
-        assert "[*.txt]" in masked["title"], masked["title"]
-        assert "mask" in masked["i18n"]["title"]["args"], masked["i18n"]["title"]
-
-
-async def test_mdir_hidden_toggle_and_tagging_live_in_this_clients_state():
-    """숨김 토글·태그는 **그 클라의 것**이고, 태그는 그 디렉터리를 벗어나면 사라진다.
-
-    태그가 따라다니면 화면에 안 보이는 것이 지워진다 — 삭제가 있는 화면에서 그건
-    사고다."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        p._spec(mine, 0, "")
-        a = os.path.join(tmp, "a.txt")
-        spec = p._tag(mine, a, 2)
-        assert mine["tags"] == [a], mine
-        assert any(r["label"].startswith("✓") for r in spec["rows"]), spec["rows"]
-        # 커서는 한 줄 내려간다(연달아 찍는 것이 이 키의 쓰임이다).
-        assert spec["selected"] == 3, spec["selected"]
-        # 숨김 토글은 왕복 없이 목록을 늘린다.
-        mine["hidden"] = True
-        spec = p._spec(mine, 0, "")
-        assert any(".hidden" in r["label"] for r in spec["rows"]), spec["rows"]
-        # 하위로 들어가면 그 디렉터리의 태그만 남는다 → 여기서는 전부 사라진다.
-        p._into(mine, os.path.join(tmp, "sub"), 0)
-        assert mine["tags"] == [], mine
-
-
-async def test_mdir_delete_asks_before_it_does_anything_and_says_what_disappears():
-    """되돌릴 수 없는 것 앞의 규칙 — **묻는 단계에서는 아무것도 안 한다**, 그리고
-    무엇이 사라지는지를 물음이 들고 간다(클라는 스펙의 `title`·`note` 를 그린다)."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        p._spec(mine, 0, "")
-        a = os.path.join(tmp, "a.txt")
-        ask = p._begin(mine, "delete", a, 2)
-        assert ask["kind"] == "confirm", ask
-        assert "되돌릴 수 없" in ask["title"], ask
-        assert "a.txt" in ask["note"], "무엇이 지워지는지 안 보인다: %r" % (ask,)
-        assert ask["keys"] == {"enter": "apply"}, ask
-        assert os.path.exists(a), "묻기만 했는데 벌써 지웠다"
-        # 답이 오면 그때 지운다.
-        spec = p._apply(mine, "y", 2)
-        assert not os.path.exists(a), "답했는데 안 지워졌다"
-        assert "삭제 1건" in spec["note"], spec["note"]
-        assert spec["kind"] == "panel", spec
-
-
-async def test_mdir_copy_asks_where_and_the_two_step_overwrite_protocol_survives():
-    """복사는 목적지를 되묻고, 겹치면 **아무것도 안 한 채** 덮어쓸지 다시 묻는다.
-
-    절반만 수행하고 묻는 것보다 결정론적이다(정본 서버의 2단계 프로토콜 그대로)."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        src, dst = os.path.join(tmp, "src"), os.path.join(tmp, "dst")
-        os.makedirs(src)
-        os.makedirs(dst)
-        for d in (src, dst):
-            with open(os.path.join(d, "same.txt"), "w") as f:
-                f.write("old" if d is dst else "new")
-        p = _mdir()
-        mine = {"path": src, "tags": []}
-        p._spec(mine, 0, "")
-        ask = p._begin(mine, "copy", os.path.join(src, "same.txt"), 1)
-        assert ask["kind"] == "prompt" and "복사" in ask["title"], ask
-        # 답 = 목적지. 겹치니 **수행 없이** 되묻는다 — 정본과 같은 셋(모두 덮어쓰기 /
-        # 건너뛰기 / 취소)이고 기본은 '취소'다(pytmux-611 · 정본 `apply_result`).
-        again = p._apply(mine, dst, 1)
-        assert again["id"] == "mdir-ow" and again["kind"] == "list", again
-        assert [r["key"] for r in again["rows"]] == ["all", "skip", "cancel"], again
-        assert again["selected"] == 2 and again["keys"] == {"enter": "ow"}, again
-        assert "same.txt" in again["note"], again
-        with open(os.path.join(dst, "same.txt")) as f:
-            assert f.read() == "old", "되묻기 전에 이미 덮어썼다"
-        # '모두 덮어쓰기' 면 그때 덮어쓰고, 물음 판을 닫고 mdir 판을 낸다.
-        closing, spec = p._overwrite(mine, "all", 1)
-        assert closing == {"t": "plugin_screen_close", "id": "mdir-ow"}, closing
-        with open(os.path.join(dst, "same.txt")) as f:
-            assert f.read() == "new", spec
-        assert "복사 1건" in spec["note"], spec["note"]
-
-
-async def test_mdir_skip_copies_only_what_does_not_collide():
-    """덮어쓰기 물음의 **건너뛰기**는 겹치는 것만 거르고 나머지는 복사한다(pytmux-611).
-
-    종전 GUI 판에는 이 갈래가 없었다(예/아니오 둘뿐 — 「터미널 클라에서 하라」는 빚)."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        src, dst = os.path.join(tmp, "src"), os.path.join(tmp, "dst")
-        os.makedirs(src)
-        os.makedirs(dst)
-        for name, body in (("same.txt", "new"), ("fresh.txt", "fresh")):
-            with open(os.path.join(src, name), "w") as f:
-                f.write(body)
-        with open(os.path.join(dst, "same.txt"), "w") as f:
-            f.write("old")
-        p = _mdir()
-        mine = {"path": src, "tags": []}
-        p._spec(mine, 0, "")
-        mine["tags"] = [os.path.join(src, "same.txt"), os.path.join(src, "fresh.txt")]
-        p._begin(mine, "copy", "", 0)
-        assert p._apply(mine, dst, 0)["id"] == "mdir-ow"
-        _closing, spec = p._overwrite(mine, "skip", 0)
-        with open(os.path.join(dst, "same.txt")) as f:
-            assert f.read() == "old", "건너뛰기인데 덮어썼다"
-        with open(os.path.join(dst, "fresh.txt")) as f:
-            assert f.read() == "fresh", "건너뛰기가 겹치지 않는 것까지 걸렀다"
-        # 취소는 아무것도 안 한다.
-        p._begin(mine, "copy", "", 0)
-        mine["tags"] = [os.path.join(src, "same.txt")]
-        p._begin(mine, "copy", "", 0)
-        assert p._apply(mine, dst, 0)["id"] == "mdir-ow"
-        closing, _spec = p._overwrite(mine, "cancel", 0)
-        assert closing["id"] == "mdir-ow"
-        with open(os.path.join(dst, "same.txt")) as f:
-            assert f.read() == "old"
-
-
-async def test_mdir_delete_of_a_directory_warns_that_the_subtree_goes_too():
-    """디렉터리가 섞인 삭제 물음은 **하위까지 지워진다**고 말한다(정본 `_DEL_WARN` · 611)."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        p._spec(mine, 0, "")
-        ask = p._begin(mine, "delete", os.path.join(tmp, "sub"), 1)
-        assert ask["kind"] == "confirm", ask
-        assert "하위까지 영구 삭제" in ask["title"], ask["title"]
-        assert ask["i18n"]["title"]["args"] == {"n": "1", "d": "1"}, ask["i18n"]
-        # 파일 하나면 경고가 없다(대조군).
-        ask = p._begin(mine, "delete", os.path.join(tmp, "a.txt"), 2)
-        assert "하위까지" not in ask["title"], ask["title"]
-
-
-async def test_mdir_enter_on_an_archive_opens_the_read_only_archive_view():
-    """압축 파일 `Enter` 는 **안 보기 판**을 연다(정본 `_open_file` → `apply_arc` · 611).
-
-    안에서 디렉터리로 들어가고, 최상위 `..` 는 그 판만 닫고 mdir 판을 압축 파일 줄에
-    커서를 둔 채로 다시 낸다(정본 `_exit_arc`). 조작 키는 「읽기전용」을 말한다."""
-    import os
-    import tempfile
-    import zipfile
-    with tempfile.TemporaryDirectory() as tmp:
-        arc = os.path.join(tmp, "box.zip")
-        with zipfile.ZipFile(arc, "w") as z:
-            z.writestr("docs/readme.txt", "hi")
-            z.writestr("top.txt", "x")
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        p._spec(mine, 0, "")
-        spec = p._into(mine, arc, 1)
-        assert spec["id"] == "mdir-arc" and spec["kind"] == "panel", spec
-        keys = [r["key"] for r in spec["rows"]]
-        assert keys == ["..", "d:docs", "f:top.txt"], keys
-        req = {"id": "mdir-arc", "state": {"mdir": mine}}
-        inner = p.plugin_screen(None, None, dict(req, do="arc-into", input="d:docs", row=1))
-        assert [r["key"] for r in inner["rows"]] == ["..", "f:readme.txt"], inner["rows"]
-        ro = p.plugin_screen(None, None, dict(req, do="ro", row=1))
-        assert ro["note"] == "압축 보기: 읽기전용", ro
-        up = p.plugin_screen(None, None, dict(req, do="arc-up", row=0))
-        assert up["rows"][up["selected"]]["key"] == "d:docs", up
-        out = await p.plugin_screen(None, None, dict(req, do="arc-up", row=0))
-        closing, panel = out
-        assert closing == {"t": "plugin_screen_close", "id": "mdir-arc"}, closing
-        assert panel["id"] == "mdir" and panel["rows"][panel["selected"]]["key"] == arc
-
-
-async def test_a_closed_screen_reaches_the_other_plugins_through_a_hook():
+async def test_the_core_names_no_feature_and_the_closed_hook_is_gone():
     """☠ 검수 2026-09-05 S-8 — **코어는 플러그인을 모른다.**
 
-    ncd→mdir 연동(pytmux-207)은 `servercmd` 안에서 `p.name == "mdir"` 로 플러그인을
-    찾아 그 **사설** `_spec` 을 불렀다. delete-to-disable 의 계약은 「코어는 플러그인을
-    직접 import 하지도 이름으로 부르지도 않는다」였고, 사설 메서드 호출은 그 계약 밖이다 —
-    mdir 은 그 이름도 그 내부도 못 바꾼다. (delete-to-disable 은 끝났지만 «코어는 기능
-    이름을 글자로 안 가른다»는 남는다 — 담당은 `featurecalls_screens` 표가 쥔다 · pytmux-810 S11.)
+    ncd→mdir 연동(pytmux-207)은 한때 `servercmd` 안에서 `p.name == "mdir"` 로 플러그인을 찾아
+    그 **사설** `_spec` 을 불렀다. 그것을 훅(`plugin_screen_closed`)으로 고쳤고, 그 훅을 듣는
+    기능이 mdir 하나였으므로 은퇴(pytmux-1057)와 함께 훅도 걷었다.
 
-    잰다: ⓐ 코어 소스에 플러그인 이름이 없다 ⓑ 코어가 **훅을 부르는 자리**가 있다
-    (호출부 오라클 — 훅만 재면 그 줄을 지워도 통과한다) ⓒ mdir 이 그 훅으로 같은
-    일을 한다."""
+    잰다: ⓐ 코어 소스에 기능 이름이 글자로 없다(은퇴 안내도 표 `featurecalls_io.retired_*` 로 간다)
+    ⓑ 코어가 «닫혔다» 를 흘리던 자리가 남아 있지 않다(듣는 이 없는 훅을 부르지 않는다)."""
     import ast
     import inspect as _inspect
-    import os
-    import tempfile
 
-    from pytmuxlib import servercmd
+    from pytmuxlib import featurecalls_screens, servercmd
 
     src = _inspect.getsource(servercmd)
-    for banned in ('"mdir"', "'mdir'", '"ncd"', "'ncd'"):
+    for banned in ('"mdir"', "'mdir'", '"ncd"', "'ncd'", '"mdir-arc"', '"mdir-ow"'):
         assert banned not in src, \
-            f"코어가 플러그인 이름 {banned} 를 안다 — delete-to-disable 계약 위반"
+            f"코어가 플러그인 이름 {banned} 를 안다 — «코어는 기능 이름을 글자로 안 가른다» 위반"
     tree = ast.parse(src)
     calls = [n for n in ast.walk(tree)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr == "plugin_screen_closed"]
-    assert len(calls) == 1, \
-        "코어가 «닫혔다»를 흘리는 자리가 하나여야 한다(지우면 연동이 조용히 죽는다)"
-
-    # ⓒ mdir 쪽 — ncd 가 남긴 경로로 옮겨간 판을 낸다.
-    p = _mdir()
-    with tempfile.TemporaryDirectory() as tmp:
-        os.mkdir(os.path.join(tmp, "sub"))
-        req = {"state": {"mdir": {"path": os.sep, "tags": [], "items": []}}}
-        closed = {"t": "plugin_screen_close", "id": "ncd", "input": tmp}
-        spec = await p.plugin_screen_closed(None, None, req, closed)
-        assert spec["kind"] == "panel" and spec["id"] == "mdir", spec
-        assert req["state"]["mdir"]["path"] == tmp, "상태가 안 옮겨갔다"
-        assert any(r.get("tag") == "dir" and "sub" in r.get("label", "")
-                   for r in spec["rows"]), spec["rows"][:3]
-        # 남의 화면이 닫힌 것에는 안 반응한다.
-        assert p.plugin_screen_closed(
-            None, None, req, dict(closed, id="p4changes")) is None
-        # 내 판이 안 열려 있으면 안 튀어나온다(delete-to-disable 의 다른 쪽).
-        assert p.plugin_screen_closed(
-            None, None, {"state": {}}, closed) is None
-
-
-async def test_mdir_cd_writes_to_the_pane_and_closes_the_screen():
-    """`p` 는 정본 F4 와 **같은 결과**다 — 패널에 cd 를 치고 판을 닫는다.
-    셸 방언은 **이 서버의** OS 가 정한다(원격이면 원격 셸의 방언이라야 한다)."""
-    import tempfile
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = _mdir()
-        with tempfile.TemporaryDirectory() as tmp:
-            pane = sess.active_window.active_pane
-            with _pty_capture(pane) as wrote:
-                resp = p.plugin_screen(srv, sess, {
-                    "id": "mdir", "do": "cd", "row": 0, "input": "",
-                    "state": {"mdir": {"path": tmp, "tags": [], "items": []}},
-                })
-            assert resp == {"t": "plugin_screen_close", "id": "mdir"}, resp
-            assert wrote and tmp.encode() in wrote[0], wrote
-            assert wrote[0].endswith(b"\n"), "Enter 없이 보내면 셸이 실행하지 않는다"
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_mdir_only_operates_on_what_the_current_listing_holds():
-    """클라가 되돌려준 경로는 **지금 목록에 있는 것**이라야 한다.
-
-    옛 목록의 줄(또는 지어낸 경로)이 그대로 삭제 대상이 되면, 화면에 없던 것이
-    사라진다. 목록을 만들 때 담아 둔 `items` 가 그 관문이다."""
-    import os
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        p._spec(mine, 0, "")
-        outsider = os.path.join(tmp, "..", "somewhere-else")
-        assert p._targets(mine, outsider) == [], "목록 밖 경로가 대상이 됐다"
-        # `..` 줄도 대상이 아니다(정본 동형).
-        assert p._targets(mine, os.path.dirname(tmp)) == []
-        spec = p._begin(mine, "delete", outsider, 0)
-        # 대상이 없으면 묻지 않는다 — 빈 확인 화면은 "누르면 뭔가 지워진다"로 읽힌다.
-        assert not isinstance(spec, dict) or spec.get("kind") != "confirm", spec
+    assert calls == [], "듣는 기능이 없는 «닫혔다» 훅을 코어가 아직 부른다"
+    assert not hasattr(featurecalls_screens, "plugin_screen_closed")
+    # 은퇴 답은 표를 거친다 — 그 호출이 남아 있다(지우면 옛 판의 키가 «화면 스펙 없음» 으로 떨어진다).
+    for hook in ("retired_screen", "retired_request", "retired_command"):
+        assert [n for n in ast.walk(tree)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == hook], hook
 
 
 # ── P7 — Claude 쪽 둘: 화면이 없던 마지막 플러그인들 ────────────────────────────
@@ -678,6 +369,10 @@ async def test_claude_resume_lists_sessions_and_remembers_where_each_one_lives()
         assert resp[0] == {"t": "plugin_screen_close", "id": "claude-resume"}, resp
         assert resp[1]["t"] == "notice" and resp[1]["key"] == "cresume.opening", resp
         assert resp[1]["kw"] == {"title": "둘"}, resp
+        # pytmux-1046: `key`+`kw` 는 정본 클라만 읽는다 — 원문이 곧 키인 네이티브 클라가 제 말로
+        # 다시 짓게 **재료**(`i18n.text`)도 싣는다. 종전에는 `phrase` 가 돌려준 재료를 버렸다.
+        assert resp[1]["i18n"] == {"text": {"fmt": "새 탭에서 세션 리줌: {title}",
+                                            "args": {"title": "둘"}}}, resp
         assert opened == ["/work/two"], "적어 둔 cwd 로 안 열었다: %r" % opened
     finally:
         await teardown(srv, task, sock)
@@ -743,23 +438,21 @@ async def test_prompt_history_lists_the_same_tail_the_jump_indexes():
         await teardown(srv, task, sock)
 
 
-def test_ncd_into_includes_the_chosen_path_for_mdir_update():
-    """`ncd` 의 "into" 응답에 경로가 실린다 — mdir 갱신용(pytmux-207).
+def test_ncd_into_closes_without_carrying_the_chosen_path():
+    """`ncd` 의 "into"(Enter) 응답은 «닫아라» 뿐이다 — 고른 경로를 싣지 않는다.
 
-    정본과 달리 콜백이 없으므로, ncd 응답에 경로를 담아 돌려준다."""
+    종전에는 `input` 에 경로를 실었다(pytmux-207): 파일 관리자(mdir)의 F10 이 연 트리에서 고른
+    자리로 그 판을 옮기는 데만 쓰던 칸이다. mdir 이 은퇴(pytmux-1057)해 읽는 이가 없다."""
     import os
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         _tree(tmp)
         sub = os.path.join(tmp, "sub")
-        state = {}
-        # ncd 의 "into"(Enter) 응답은 경로를 담아 돌려준다
         from pytmuxlib import ncd as ncd_plugin
         resp = ncd_plugin.plugin_screen(None, None, {
-            "id": "ncd", "do": "into", "input": sub, "state": state,
+            "id": "ncd", "do": "into", "input": sub, "state": {},
         })
-        assert resp["t"] == "plugin_screen_close" and resp["id"] == "ncd"
-        assert resp.get("input") == sub, f"경로가 없다: {resp}"
+        assert resp == {"t": "plugin_screen_close", "id": "ncd"}, resp
 
 
 async def test_prompt_history_says_it_is_empty_instead_of_showing_nothing():
@@ -817,78 +510,8 @@ async def test_a_screen_spec_says_the_same_words_the_catalog_does():
         await teardown(srv, task, sock)
 
 
-async def test_mdir_says_everything_through_the_catalog():
-    """`mdir` 이 내보내는 **모든 칸**이 카탈로그를 거친다(2026-08-02p).
-
-    다른 스펙과 달리 이 화면은 제목·안내·빈 줄만이 아니라 **줄의 칸**(`<상위>`·
-    `<드라이브>`)과 **물음**(삭제·복사)과 **결과 한 줄**까지 서버가 짓는다. 그 자리
-    하나가 손으로 적힌 채 남으면 영어 사용자에게 그 줄만 한국어로 뜬다.
-
-    이름(`label`)은 일부러 안 본다 — 파일 이름은 자료라 번역 대상이 아니다."""
-    import os
-    import tempfile
-    from pytmuxlib import i18n
-    values = set(i18n._CATALOG["ko"].values())
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        spec = p._spec(mine, 0, "")
-        # 제목은 자리가 있어(`{path}`) 지어진 글이 아니라 **포맷**이 카탈로그의 것이다.
-        assert spec["i18n"]["title"]["fmt"] in values, spec["i18n"]
-        assert spec["hint"] in values, (
-            "mdir 스펙의 hint 가 카탈로그에 없다: %r" % (spec["hint"],))
-        # `..` 와 드라이브 줄의 칸도 카탈로그 값이다(크기·시각은 자료라 제외).
-        assert spec["rows"][0]["cols"] == [i18n.t("mdir.parent")], spec["rows"][0]
-        # 빈 디렉터리·물음·결과 — 서버가 짓는 나머지 자리.
-        empty = p._spec({"path": os.path.join(tmp, "sub"), "tags": []}, 0, "")
-        assert empty["note"] in values, empty["note"]
-        ask = p._begin(mine, "delete", os.path.join(tmp, "a.txt"), 1)
-        assert ask["i18n"]["title"]["fmt"] in values, ask["i18n"]
-        assert p._begin(mine, "mkdir", "", 0)["title"] in values, "mkdir 물음"
-        # ⚠ **머리·꼬리줄은 일부러 카탈로그 밖이다**(pytmux-126). `Free`·`File`·`Dir`·
-        #   `Byte`·`free` 는 Mdir III 원조의 서식이고 색과 같은 부류다 — 정본도 로케일과
-        #   무관하게 이 글자를 쓴다. 여기서 `i18n.t` 를 부르면 **서버 로케일이 스펙에
-        #   실려** 영어 클라로 샌다(그 자리가 이 시험이 지키는 것의 반대편이다).
-        assert not spec["head"] or spec["head"].startswith("Free "), spec["head"]
-        assert "File" in spec["foot"] and spec["foot"] not in values, spec["foot"]
-
-
-async def test_mdir_tells_why_it_failed_in_words_the_client_can_translate():
-    """왜 안 됐는지는 **그 줄의 칸**으로 간다 — 결과 한 줄은 수만 말한다.
-
-    종전에는 `실패 2건 — a(이미 있습니다)` 처럼 사유를 결과 줄에 이어 붙였다. 그러면
-    번역이 안 된다: 사유를 인자로 넘기면 영어 클라가 자기 포맷에 한국어 조각을 끼우고
-    (`i18n.phrase` 의 그 함정), 판을 조작×사유로 만들면 쉰 개가 된다. 사유가 **그 자체로
-    카탈로그의 한 줄**이면 클라가 `t()` 로 읽는다(`PluginRow::say_cols`).
-    """
-    import os
-    import tempfile
-    from pytmuxlib import i18n
-    values = set(i18n._CATALOG["ko"].values())
-    with tempfile.TemporaryDirectory() as tmp:
-        _tree(tmp)
-        p = _mdir()
-        mine = {"path": tmp, "tags": []}
-        p._spec(mine, 0, "")
-        # 둘을 `sub` 로 옮긴다 — 파일은 되고 `sub` 자신은 **자기 안으로**라 안 된다.
-        # 일괄 작업이 절반만 성공하는 것이 정상이고(서버가 개별 실패를 모아 계속한다)
-        # 바로 그때 "무엇이 왜 안 됐나"가 필요하다.
-        sub = os.path.join(tmp, "sub")
-        mine["tags"] = [os.path.join(tmp, "a.txt"), sub]
-        p._begin(mine, "move", "", 1)
-        spec = p._apply(mine, sub, 1)
-        row = next(r for r in spec["rows"] if r["label"].strip().startswith("sub"))
-        assert "✗" in row["cols"], "안 된 줄에 표식이 없다: %r" % (row,)
-        why = [c for c in row["cols"] if c in values]
-        assert why, "사유가 카탈로그를 안 거쳤다(영어 클라엔 한국어로 뜬다): %r" % (row,)
-        # 표식과 사유는 **다른 칸**이다 — 이어 붙이면 그 칸은 카탈로그의 글이 아니다.
-        assert not any(c.startswith("✗ ") and len(c) > 2 for c in row["cols"]), row
-        # 결과 한 줄은 수만 말하고, 재료를 싣는다.
-        assert spec["i18n"]["note"]["fmt"] in values, spec["i18n"]
-        assert "f" in spec["i18n"]["note"]["args"], spec["i18n"]["note"]
-        # 사유는 한 번만 보인다 — 다음 화면에는 안 남는다.
-        assert "✗" not in str(p._spec(mine, 0, "")["rows"]), "표식이 눌러앉았다"
+# (`mdir` 의 «모든 칸이 카탈로그를 거친다» · «실패 사유가 번역되는 글로 온다» 시험 둘은 pytmux-1057 에서
+#  그 기능과 함께 걷었다.)
 
 
 async def test_a_composed_title_carries_the_ingredients_not_just_the_words():

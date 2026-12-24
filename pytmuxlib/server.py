@@ -38,7 +38,20 @@ from .servertree import ServerTreeMixin
 #: 여기서 빼지 않으면 그 칸이 영영 남는다(claude 몫은 `claude._RETIRED_OPTS` 가 같은 일을 한다).
 #: pytmux-930: 출력 캡처(REC)의 `capture` — 켜 둔 옛 설정이 있어도 아무것도 기록하지 않는다.
 #: (옛 top-level `capture` 키는 `_save_opts` 가 원래 안 쓰므로 첫 저장에서 저절로 사라진다.)
-_RETIRED_PLUGIN_OPTS = ("capture",)
+#: pytmux-1056: 이름 동기화의 토글 `namesync_auto` — 기록이 아니라 설정값이라 `capture` 와 같은 길이다
+#: (같은 기능의 **규칙** `namesync_rules` 는 아래 `_KEPT_RETIRED_PLUGIN_OPTS` — 지우지 않는다).
+_RETIRED_PLUGIN_OPTS = ("capture", "namesync_auto")
+
+#: 은퇴한 기능의 칸이지만 **사용자의 기록이라 지우지 않는** 것 — 읽어 동작에 쓰지 않고, 저장 때
+#: `plugin_opts` 밑에 읽은 그대로 이어 쓴다(`_plugin_opts_carry`).
+#: pytmux-1056: 디렉토리별 이름 동기화의 규칙 목록 `namesync_rules` — 사용자가 편집기로 적어 넣은
+#: (머신·OS·경로 → 키워드) 표다. 서버는 그 규칙으로 탭·패널·세션 이름을 더는 바꾸지 않는다.
+#: `plugin_opts` 밑의 값은 통째 이어 쓰기가 이미 지킨다 — 여기 적는 것은 아주 옛 판이 **최상위**에
+#: 쓰던 같은 이름의 칸이다(`_save_opts` 는 아는 최상위 키만 쓰므로, 옮겨 두지 않으면 첫 저장에서
+#: 사라진다). (같은 기능의 토글 `namesync_auto` 는 기록이 아니라 설정값이라 `capture` 처럼 첫
+#: 저장에서 사라지게 둔다 — 최상위 것은 `_PERSISTED_OPT_KEYS` 에서 뺐고 `plugin_opts` 밑의 것은
+#: 위 `_RETIRED_PLUGIN_OPTS` 가 읽고 버린다.)
+_KEPT_RETIRED_PLUGIN_OPTS = ("namesync_rules",)
 
 # 다중 클라 미러링 시 세션 공유 격자 크기 규칙(tmux window-size 와 동형, _session_size).
 _WINDOW_SIZE_MODES = ("smallest", "latest", "largest", "focused")
@@ -436,6 +449,10 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         # 은퇴한 기능의 칸은 이어받지 않는다 — 이어받으면 opts.json 에 영영 남는다.
         for _k in _RETIRED_PLUGIN_OPTS:
             self._plugin_opts_carry.pop(_k, None)
+        # 은퇴했어도 지우지 않는 기록(pytmux-1056 `namesync_rules`) — 옛 최상위 칸이면 옮겨 쥔다.
+        for _k in _KEPT_RETIRED_PLUGIN_OPTS:
+            if _k not in self._plugin_opts_carry and _k in _opts:
+                self._plugin_opts_carry[_k] = _opts[_k]
         # (Claude 프롬프트 헤더 claude_header 옵션은 완전 제거됨 — 2026-06-13.
         #  프롬프트 UI 는 claude-prompt-history 플러그인의 transient 미리보기가 맡는다.
         #  구 opts.json 의 claude_header 키는 무시되고 다음 _save_opts 에서 사라진다.)
@@ -521,12 +538,12 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         # 플러그인 단위 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 — 관리 팝업이 사라져도
         # 끌 길). `exit-bang on|off`, opts.json 영속.
         self.exit_bang = bool(_opts.get("exit_bang", True))
-        # Claude 패널 첫 줄의 «가장 최근 프롬프트» 고정 바(pytmux-560 · claude-prompt-history)
-        # 와 디렉터리별 이름 자동 통일(claude-name-sync). 둘 다 기본 ON(종전 동작)이고 플러그인
-        # 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 슬라이스 2). 고정 바는 클라가 그리므로
-        # 값은 status 로 실려 가고(`prompt_history_bar`), 자동 통일은 서버 스캔이 읽는다.
+        # Claude 패널 첫 줄의 «가장 최근 프롬프트» 고정 바(pytmux-560 · claude-prompt-history).
+        # 기본 ON(종전 동작)이고 플러그인 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 슬라이스 2).
+        # 고정 바는 클라가 그리므로 값은 status 로 실려 간다(`prompt_history_bar`).
+        # (같은 슬라이스의 디렉터리별 이름 자동 통일 `namesync_auto` 는 pytmux-1056 에서 그 기능과
+        #  함께 은퇴했다 — 옛 opts.json 의 그 칸은 안 읽고 다음 저장에서 사라진다.)
         self.prompt_history_bar = bool(_opts.get("prompt_history_bar", True))
-        self.namesync_auto = bool(_opts.get("namesync_auto", True))
         # 시스템 재시작 뒤 진행 중이던 Claude Code 세션 자동 리줌(pytmux-974). 기본 ON.
         self.claude_restore = bool(_opts.get("claude_restore", True))
         # tmux history-limit 동형(pytmux-789): **새로 만드는 패널부터** 이 스크롤백 한도를
@@ -778,14 +795,6 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         self._save_opts()
         return self.prompt_history_bar
 
-    def set_namesync_auto(self, value=None):
-        """디렉터리별 이름 자동 통일 토글(pytmux-801). value 미지정 시 반전. opts.json 영속.
-        끄면 새로 뜨는 Claude 패널부터 탭·패널·세션 이름을 건드리지 않는다(이미 바꾼 이름은
-        그대로) — `:namesync` 규칙은 지우지 않고 남는다."""
-        self.namesync_auto = (not self.namesync_auto) if value is None else bool(value)
-        self._save_opts()
-        return self.namesync_auto
-
     def set_claude_restore(self, value=None):
         """재시작 뒤 Claude 세션 자동 리줌 토글(pytmux-974). value 미지정 시 반전. opts.json 영속.
         끄면 어느 패널에서 어떤 세션이 돌았는지 기록하지 않고, 다음 기동에 리줌하지도 않는다."""
@@ -872,7 +881,8 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         "exit-empty": "set_exit_empty",
         "exit-bang": "set_exit_bang",
         "prompt-history-bar": "set_prompt_history_bar",
-        "namesync-auto": "set_namesync_auto",
+        # (namesync-auto 는 pytmux-1056 에서 은퇴했다 — 아래 else 의 `featurecalls_io.server_control`
+        #  이 은퇴 표로 안내를 돌려준다. REC 의 옛 이름과 같은 길이다.)
         "claude-restore": "set_claude_restore",
     }
 

@@ -1147,18 +1147,6 @@
       ]
     },
     {
-      "key": "namesync-auto on",
-      "line": "namesync-auto on",
-      "effects": [
-        {
-          "wire": {
-            "action": "set_namesync_auto",
-            "value": true
-          }
-        }
-      ]
-    },
-    {
       "key": "claude-restore on",
       "line": "claude-restore on",
       "effects": [

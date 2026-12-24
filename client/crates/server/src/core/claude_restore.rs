@@ -253,10 +253,15 @@ impl Hub {
 
     pub(super) fn restore_switched(&mut self, on: bool) {
         let r = &mut self.restore;
-        r.on = on;
+        let was = std::mem::replace(&mut r.on, on);
         if on {
-            if r.why.is_none() && r.stop.load(Ordering::Acquire) {
-                (r.stop, r.book.failed) = (Flag::default(), false);
+            let stopped = r.stop.load(Ordering::Acquire);
+            // 꺼진 채 뜬 서버는 멈춘 적도 때를 잡은 적도 없다. 그때도 켜면 적기 시작한다(정본은 적는
+            // 루프가 늘 돌고 설정만 본다).
+            if r.why.is_none() && (stopped || !was) {
+                if stopped {
+                    (r.stop, r.book.failed) = (Flag::default(), false);
+                }
                 r.next = Some(self.core.now());
             }
             return;

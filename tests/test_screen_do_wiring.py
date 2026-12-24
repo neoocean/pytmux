@@ -39,7 +39,7 @@
 
  · 내는 쪽 — `{"t": "plugin_screen", …}` dict 리터럴의 `id` 와 `keys`. 값이 글자면
    그대로, **매개변수면**(스펙을 한 곳에서 짓는 공장 — `screenspec._spec` ·
-   `namesync._ask`) 그 공장의 호출부를 다시 훑어 실제로 실리는 글자를 모은다.
+   `mdir._ask`) 그 공장의 호출부를 다시 훑어 실제로 실리는 글자를 모은다.
  · 받는 쪽 — 그 플러그인 꾸러미 안에서 `do` 를 글자와 견주는 자리 전부
    (`do == "x"` · `do in (…)` · `do != "x"` · `do.startswith("x-")` · `do in ACTIONS`).
    화면 id 로 좁히는 관문(`if sid == "x"` · `if req.get("id") != "x": return`)을
@@ -187,7 +187,7 @@ def _param_slot(fn, name):
 
     `self`/`cls` 는 자리에서 뺀다 — 호출부는 `self.f(x)` 로 부르므로 위치가 하나 밀린다.
     기본값도 함께 든다: 그 자리를 **안 주는 호출부**가 무엇을 싣는지는 기본값이 답이다
-    (`namesync._ask(act="apply")`)."""
+    (은퇴한 namesync 판의 `_ask(act="apply")` 가 그런 모양이었다 · pytmux-1056)."""
     args = list(fn.args.posonlyargs) + list(fn.args.args)
     names = [a.arg for a in args]
     defaults = [None] * (len(args) - len(fn.args.defaults)) + list(fn.args.defaults)
@@ -260,8 +260,8 @@ def _resolve_keys(node, fn, consts):
 
     매개변수 자리는 `(위치, 이름, 기본값, 역할)` 이고 **역할이 둘**이다:
     `"table"` = 그 자리에 **표 전체**가 실린다(`screenspec._spec(keys=…)`) ·
-    `"name"` = 그 자리에 **이름 하나**가 실린다(`namesync._ask(act=…)` — 표는
-    `{"enter": act}` 라 값 한 칸만 매개변수다). 둘을 안 가르면 호출부에서 글자를
+    `"name"` = 그 자리에 **이름 하나**가 실린다(은퇴한 namesync 판의 `_ask(act=…)` — 표는
+    `{"enter": act}` 라 값 한 칸만 매개변수다 · pytmux-1056). 둘을 안 가르면 호출부에서 글자를
     표로 읽으려다 "못 푼다" 가 된다.
 
     칸이 아예 없으면 **선언한 키가 없다**(빈 집합)다 — 못 푼 것과 다르다."""
@@ -689,8 +689,8 @@ def test_every_key_the_spec_declares_is_a_do_the_plugin_takes():
     for pkg, rows in sorted(emits.items()):
         for sid, dos, where in rows:
             for do in sorted(dos):
-                # `@` 이름은 **클라 로컬 손**이라 서버에 안 간다(pytmux-615 — namesync 의
-                # `j`/`k`). 받는 쪽은 GUI 의 `session_view.rs` 한 자리이고 그 어휘는 둘뿐이다
+                # `@` 이름은 **클라 로컬 손**이라 서버에 안 간다(pytmux-615 — 은퇴한 namesync 판의
+                # `j`/`k` 가 처음 쓴 부류다). 받는 쪽은 GUI 의 `session_view.rs` 한 자리이고 그 어휘는 둘뿐이다
                 # — 모르는 `@` 는 여기서도 죽은 키로 센다.
                 if do in _CLIENT_LOCAL_DOS:
                     continue

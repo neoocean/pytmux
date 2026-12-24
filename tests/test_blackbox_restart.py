@@ -102,3 +102,36 @@ async def test_restart_keeps_the_same_shell_and_screen():
         assert new_pid is not None, "재시작 뒤 엔드포인트에 pid 가 게시되지 않았다"
         if IS_WINDOWS:
             assert new_pid != old_pid, ("host 모드 재시작은 후속 프로세스여야 한다", old_pid, new_pid)
+
+
+async def test_restart_all_tells_attached_clients_to_relaunch():
+    """밖에서 친 `restart-all`(단발 control)은 붙은 클라의 `restarting` 통지에 `relaunch: true` 를
+    싣는다 — 클라가 제자리 재접속 대신 **자기를 다시 띄우게** 하는 유일한 신호다(외부 트리거라 클라가
+    제 손으로 그 모드를 세울 수 없다). 패널 안에서 친 `cmd restart_server` 는 그 칸을 싣지 않는다
+    (위 시험이 그 길이다 — 여기서 대조로 다시 본다). 짝: `test_restart.py`
+    `test_restart_server_relaunch_flag_on_wire`(POSIX 전용 · fake writer) · pytmux-1043."""
+    async with cmd_server(pty_host=IS_WINDOWS) as bb:
+        c = await bb.connect(cols=80, rows=24)
+        await ready(c)
+        ctl = await bb.connect_raw({"t": "control", "line": "restart-all", "token": bb.read_token()})
+        note = await c.wait_for(lambda m: m.get("t") == "restarting", 15)
+        assert note is not None, "restart-all 뒤 재시작 통지가 안 왔다: %r" % [m.get("t") for m in c.seen[-20:]]
+        assert note.get("relaunch") is True, f"restart-all 의 통지에 relaunch 가 없다: {note}"
+        await ctl.wait_eof(15)
+        ok = last(ctl.seen, "ok")
+        assert ok is not None and ok.get("result") == "restarting", (
+            "restart-all 단발의 답이 `restarting` 이 아니다", ctl.seen)
+        assert await c.wait_eof(), "재시작 통지 뒤에도 앞 서버가 연결을 안 닫았다"
+        c.close()
+        c2 = await _reconnect(bb)
+        bb.note_pids()
+
+        # 대조 — 패널 안에서 친 재시작은 relaunch 를 싣지 않는다.
+        await c2.send({"t": "cmd", "action": "restart_server"})
+        plain = await c2.wait_for(lambda m: m.get("t") == "restarting", 15)
+        assert plain is not None, "restart_server 뒤 재시작 통지가 안 왔다"
+        assert not plain.get("relaunch"), f"제자리 재시작의 통지에 relaunch 가 실렸다: {plain}"
+        assert await c2.wait_eof(), "재시작 통지 뒤에도 앞 서버가 연결을 안 닫았다"
+        c2.close()
+        await _reconnect(bb)
+        bb.note_pids()

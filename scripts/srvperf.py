@@ -30,6 +30,8 @@ P/E 코어 혼합(12세대)이라 같은 코드가 한 반복 통째로 30% 느�
   python scripts/srvperf.py check --quick --gate    # 합본 게이트 모드(기준 상자에서만 판정)
   python scripts/srvperf.py check --quick --inject-slowdown 1.5   # 관문이 무는지 본다
   python scripts/srvperf.py run --e2e               # + 서버를 격리해 띄워 끝단 W1·W2·W4~W7(1~2분)
+  python scripts/srvperf.py run --e2e-only          # 끝단만(프로세스 안 측정을 건너뛴다)
+  PYTMUX_SERVER_BIN=<pytmux-server> python scripts/srvperf.py run --e2e-only   # Rust 서버의 끝단(pytmux-1043)
   python scripts/srvperf.py cases --list            # 별도 측정 이름
   python scripts/srvperf.py cases parser-box search-100k --json _scratch/after_server.json
   python scripts/srvperf.py cases all --reps 7 --json _scratch/before_server.json
@@ -515,8 +517,29 @@ def gate_preflight(base, box: str, gate: bool):
     return None
 
 
-def skip_reason(base, cur):
-    """비교하면 안 되는 사유(없으면 None). 순서 = 가장 근본적인 것부터."""
+def load_skip_reason(base, cur):
+    """**부하** 때문에 비교를 접는 사유(없으면 None) — 상자가 바쁘거나 기준보다 느리게 돈다.
+
+    `skip_reason` 의 마지막 두 갈래다. 따로 둔 까닭(pytmux-1051~1054 · 1022): 「주입한 ×3 느려짐을
+    무는가」를 재는 뮤테이션은 이 사유와 무관하게 답이 나온다(소음보다 훨씬 큰 차이다). 그런데
+    관문이 판정을 접으면 그 시험이 SKIP 을 「못 물었다」로 읽어, 부하가 높은 상자에서 늘 붉었다.
+    """
+    be, ce = base["env"], cur["env"]
+    load = ce.get("load1")
+    if load is not None and load >= max(4.0, 0.7 * (ce.get("cpu_count") or 1)):
+        return f"상자가 바쁘다(load1 {load} · 코어 {ce.get('cpu_count')})"
+    bc, cc = be.get("calib_ms"), ce.get("calib_ms")
+    if bc and cc and cc > bc * CALIB_SLOW_LIMIT:
+        return (f"상자가 기준보다 느리게 돈다(보정 루프 {cc} ms ≥ 기준 {bc} ms × "
+                f"{CALIB_SLOW_LIMIT}) — 부하 의심")
+    return None
+
+
+def skip_reason(base, cur, judge_under_load: bool = False):
+    """비교하면 안 되는 사유(없으면 None). 순서 = 가장 근본적인 것부터.
+
+    `judge_under_load` — 부하 사유(`load_skip_reason`)를 건너뛴다. ⛔ 관문(`check`)은 쓰지 않는다:
+    바쁜 상자의 측정으로 회귀를 판정하면 헛붉음이 난다. 뮤테이션 자기 검사 전용이다."""
     if base is None:
         return "기준값 없음 — `srvperf.py baseline` 으로 이 상자의 기준값을 먼저 쓴다"
     if base.get("schema") != SCHEMA:
@@ -528,14 +551,7 @@ def skip_reason(base, cur):
         return f"파이썬 판이 다르다({be.get('python')} → {ce.get('python')})"
     if _comparable_params(base["params"]) != _comparable_params(cur["params"]):
         return "측정 인자가 다르다(quick/full · mb · reps) — 같은 모드의 기준값이 필요하다"
-    load = ce.get("load1")
-    if load is not None and load >= max(4.0, 0.7 * (ce.get("cpu_count") or 1)):
-        return f"상자가 바쁘다(load1 {load} · 코어 {ce.get('cpu_count')})"
-    bc, cc = be.get("calib_ms"), ce.get("calib_ms")
-    if bc and cc and cc > bc * CALIB_SLOW_LIMIT:
-        return (f"상자가 기준보다 느리게 돈다(보정 루프 {cc} ms ≥ 기준 {bc} ms × "
-                f"{CALIB_SLOW_LIMIT}) — 부하 의심")
-    return None
+    return None if judge_under_load else load_skip_reason(base, cur)
 
 
 def _gate_value(m):
@@ -558,10 +574,12 @@ def merge_confirm(first: dict, second: dict) -> dict:
     return out
 
 
-def compare(base, cur, tolerance: float = DEFAULT_TOLERANCE) -> dict:
+def compare(base, cur, tolerance: float = DEFAULT_TOLERANCE,
+            judge_under_load: bool = False) -> dict:
     """기준값 대비 판정. verdict = pass | fail | skip. 속도 비(1 = 같음 · 작을수록 느려짐)를
-    칸마다 내고, 1 − tolerance 아래면 그 칸이 붉다."""
-    reason = skip_reason(base, cur)
+    칸마다 내고, 1 − tolerance 아래면 그 칸이 붉다. `judge_under_load` 는 `skip_reason` 참조
+    (뮤테이션 자기 검사 전용 — 관문은 기본값으로 부른다)."""
+    reason = skip_reason(base, cur, judge_under_load)
     if reason:
         return {"verdict": "skip", "reason": reason, "rows": [], "tolerance": tolerance}
     rows = []
@@ -679,7 +697,9 @@ def selftest() -> list:
     small = dict(mb=0.05, reps=1, echo=30, render_frames=2, only={"plain", "color-256"})
     clean = measure("quick", **small)
     slow = measure("quick", slowdown=3.0, **small)
-    v = compare(clean, slow)
+    # 부하가 높아도 잰다 — 여기서 묻는 것은 「측정이 ×3 을 무는가」이지 관문의 SKIP 정책이 아니다.
+    # 기본값으로 부르면 바쁜 상자에서 관문이 판정을 접고, 그 SKIP 이 「못 잡았다」로 읽힌다.
+    v = compare(clean, slow, judge_under_load=True)
     if v["verdict"] != "fail":
         errs.append(f"×3 느려짐 주입을 관문이 못 잡았다: {format_verdict(v)}")
     from pytmuxlib.model import Pane
@@ -737,6 +757,61 @@ def _stdout_utf8():
         pass
 
 
+#: `--e2e-small` 의 끝단 인자(스모크 · 수십 초).
+E2E_SMALL = {"echo": 30, "plain_mb": 3, "color_mb": 2, "reps": 1, "fanout_mb": 1,
+             "w6_mb": 4, "w6_echo": 20, "idle_s": 3}
+
+
+def e2e_params(args):
+    """끝단 인자 — `--e2e-small` 의 작은 값에 `--e2e-set 키=값` 을 덮는다(둘 다 없으면 None = 기본값).
+
+    키는 `srvperf_e2e.DEFAULTS` 의 것만 받는다(모르는 키는 ValueError — 오타가 조용히 기본값으로
+    재는 일이 없게). 쓰는 자리: 폭주가 타이핑보다 먼저 끝나는 빠른 서버에서 `w6_mb` 를 키운다 —
+    기본 40 MB 는 수십 MB/s 를 내는 서버에서 1초도 못 가 «폭주 중» 표본이 0 이 된다(pytmux-1043)."""
+    import srvperf_e2e
+    out = dict(E2E_SMALL) if getattr(args, "e2e_small", False) else {}
+    for item in getattr(args, "e2e_set", None) or ():
+        key, sep, val = item.partition("=")
+        if not sep or key not in srvperf_e2e.DEFAULTS:
+            raise ValueError(f"--e2e-set {item!r}: 키=값 이어야 하고 키는 "
+                             f"{sorted(srvperf_e2e.DEFAULTS)} 가운데 하나다")
+        out[key] = type(srvperf_e2e.DEFAULTS[key])(float(val))
+    return out or None
+
+
+def e2e_failed(e2e) -> bool:
+    """끝단 리포트가 실패인가 — 오류 · 정리 뒤 남은 pid · 남은 엔드포인트 파일."""
+    return bool(e2e and (e2e.get("error") or e2e.get("cleanup_left_pids")
+                         or e2e.get("leftover_endpoints")))
+
+
+def run_e2e_only(args, prog) -> int:
+    """`run --e2e-only` — 끝단만 잰다(pytmux-1043).
+
+    프로세스 안 측정(`measure`)은 **파이썬 서버의** 핫패스라 서버 구현을 바꿔도 같은 값이 나온다 —
+    두 서버를 번갈아 잴 때 회차마다 그것을 다시 도는 것은 시간만 쓴다. 상자의 «지금 속도» 는
+    끝단 앞뒤로 보정 루프(`calib_ms`)와 부하(`load1`)를 재서 함께 싣는다: 두 서버의 표를 나란히
+    놓을 때 「같은 부하였나」를 그 값으로 본다."""
+    import srvperf_e2e
+    rep = {"schema": SCHEMA, "mode": "e2e-only",
+           "generated_utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
+           "env": collect_env()}
+    rep["e2e"] = srvperf_e2e.run_e2e(e2e_params(args), log=prog or (lambda s: None))
+    rep["env_after"] = {"load1": load_average(), "calib_ms": calibrate()}
+    if args.json == "-":
+        print(json.dumps(rep, ensure_ascii=False, indent=1))
+    else:
+        e = rep["env"]
+        print(f"pytmux srvperf (e2e-only) — box {e['box']} · git {e['git']} · "
+              f"calib {e['calib_ms']} → {rep['env_after']['calib_ms']} ms · "
+              f"load1 {e['load1']} → {rep['env_after']['load1']}")
+        print(srvperf_e2e.summarize_e2e(rep["e2e"]))
+        if args.json:
+            with open(args.json, "w", encoding="utf-8") as f:
+                json.dump(rep, f, ensure_ascii=False, indent=1)
+    return 1 if e2e_failed(rep["e2e"]) else 0
+
+
 def main(argv=None) -> int:
     _stdout_utf8()
     ap = argparse.ArgumentParser(description=__doc__,
@@ -758,6 +833,11 @@ def main(argv=None) -> int:
                             help="서버를 격리해 띄워 W1·W2·W4·W5·W6(b)·W7 끝단도 잰다(1~2분)")
             sp.add_argument("--e2e-small", action="store_true",
                             help="끝단을 작게(스모크 · 수십 초)")
+            sp.add_argument("--e2e-only", action="store_true",
+                            help="끝단만 잰다 — 프로세스 안 측정(파이썬 핫패스)을 건너뛴다. 서버 구현을 "
+                                 "바꿔 가며(PYTMUX_SERVER_BIN) 나란히 잴 때 쓴다 · --e2e-small 과 함께 쓸 수 있다")
+            sp.add_argument("--e2e-set", action="append", metavar="키=값",
+                            help="끝단 인자 하나를 덮는다(여러 번 · 키는 srvperf_e2e.DEFAULTS — 예: w6_mb=400)")
         if name == "check":
             sp.add_argument("--tolerance", type=float, default=DEFAULT_TOLERANCE)
             sp.add_argument("--no-confirm", action="store_true",
@@ -828,14 +908,19 @@ def main(argv=None) -> int:
                 return 3
         quiet = args.json == "-"
         prog = None if quiet else (lambda s: print(f"  … {s}", flush=True))
+        try:
+            e2e_params(args)
+        except ValueError as e:
+            print(f"srvperf: {e}", file=sys.stderr)
+            return 2
+        if getattr(args, "e2e_only", False):
+            return run_e2e_only(args, prog)
         rep = measure(mode, mb=args.mb, reps=args.reps,
                       slowdown=getattr(args, "inject_slowdown", 1.0), progress=prog)
-        if getattr(args, "e2e", False) or getattr(args, "e2e_small", False):
+        if (getattr(args, "e2e", False) or getattr(args, "e2e_small", False)
+                or getattr(args, "e2e_set", None)):
             import srvperf_e2e
-            small = {"echo": 30, "plain_mb": 3, "color_mb": 2, "reps": 1, "fanout_mb": 1,
-                     "w6_mb": 4, "w6_echo": 20, "idle_s": 3}
-            rep["e2e"] = srvperf_e2e.run_e2e(small if args.e2e_small else None,
-                                             log=prog or (lambda s: None))
+            rep["e2e"] = srvperf_e2e.run_e2e(e2e_params(args), log=prog or (lambda s: None))
         if args.json == "-":
             print(json.dumps(rep, ensure_ascii=False, indent=1))
         else:

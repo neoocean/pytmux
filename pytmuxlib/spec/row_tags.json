@@ -1,17 +1,6 @@
 {
- "_comment": "줄의 의미 태그 → 색(hex). mdir/screen.py 의 _TAG_STYLES·_EXT_COLORS·_ARC_COLOR, ncd/screen.py 의 _CWD 의 원천. (토큰 팝업 [세션] 탭의 활성 세션 색 `active` 와 그것만 쓰던 Rich 색 이름 칸 `rich_names` 는 pytmux-885 에서 걷었다.)",
+ "_comment": "줄의 의미 태그 → 색(hex). ncd/screen.py 의 _CWD 의 원천. (파일 관리자 mdir 이 쓰던 이름 — archive·com·dir·drive·exe·exec·hidden·script·tagged·text·updir — 은 pytmux-1057 에서 그 기능과 함께 걷었다. 토큰 팝업 [세션] 탭의 활성 세션 색 `active` 와 그것만 쓰던 Rich 색 이름 칸 `rich_names` 는 pytmux-885 에서 걷었다.)",
  "tags": {
-  "archive": "#ff55ff",
-  "com": "#55ffff",
-  "cwd": "#ffff55",
-  "dir": "#ff5555",
-  "drive": "#ffaa00",
-  "exe": "#55ff55",
-  "exec": "#55ff55",
-  "hidden": "#aa00aa",
-  "script": "#ffff55",
-  "tagged": "#ffff55",
-  "text": "#aaaaaa",
-  "updir": "#ffffff"
+  "cwd": "#ffff55"
  }
 }

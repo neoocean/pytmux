@@ -9,7 +9,7 @@
    기능의 `name`(와이어에 찍히는 글자)과 같고, 훅을 가진 기능 집합·차례가 종전 순회와 같다.
 3. **차례·합치기·예외** — 셀·딤·네이티브·트리거·오버레이 동작·배지를 부르는 차례와 합치는 법,
    예외를 삼키지 않는다는 것(가드는 부르는 쪽 몫이다).
-4. **호출 자리(AST 정적 게이트)** — 코어(servercmd·serverio)가 이 여덟 훅을 레지스트리가 아니라
+4. **호출 자리(AST 정적 게이트)** — 코어(servercmd·serverio)가 이 일곱 훅을 레지스트리가 아니라
    이 모듈로 부르고, 그 자리가 실제로 있다(값 만드는 함수만 재면 호출을 지워도 통과한다).
 """
 import ast
@@ -17,7 +17,6 @@ import asyncio
 import contextlib
 import inspect
 import os
-import tempfile
 from unittest.mock import MagicMock
 
 from harness import patched
@@ -27,14 +26,14 @@ from pytmuxlib import featurecalls_screens as fs
 _OLD_ORDER = (
     "pytmuxlib.blocks", "pytmuxlib.overlays.calendar",
     "pytmuxlib.claude", "pytmuxlib.claude.exitbang",
-    "pytmuxlib.claude.namesync", "pytmuxlib.claude.prompthistory",
+    "pytmuxlib.claude.prompthistory",
     "pytmuxlib.claude.resume",
-    "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.mdir", "pytmuxlib.ncd",
+    "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.ncd",
     "pytmuxlib.p4changes",
 )
 
-#: 이 단계가 레지스트리에서 걷은 훅 여덟.
-_HOOKS = ("plugin_screen", "plugin_screen_closed", "plugin_cells", "plugin_dim_panes",
+#: 이 단계가 레지스트리에서 걷은 훅 여덟 가운데 남은 일곱(`plugin_screen_closed` 는 pytmux-1057 에서 걷었다).
+_HOOKS = ("plugin_screen", "plugin_cells", "plugin_dim_panes",
           "plugin_native", "plugin_triggers", "plugin_overlay_action", "plugin_badges")
 
 
@@ -124,10 +123,10 @@ def _requests():
     """열기(표의 모든 이름 + 모르는 이름 + 와이어 쓰레기) · 동작(표의 모든 id + 모르는 id)."""
     out = [{"do": "open", "name": n, "args": []} for n in sorted(fs.SCREEN_BY_NAME)]
     out += [{"do": "open", "name": n, "args": []}
-            for n in ("no-such-screen", "", None, ["mdir"], 7)]
+            for n in ("no-such-screen", "", None, ["ncd"], 7)]
     out += [{"id": i, "do": "close", "row": 0, "input": ""} for i in sorted(fs.SCREEN_BY_ID)]
     out += [{"id": i, "do": "close"} for i in ("no-such-id", "", None, ["ncd"])]
-    out += [{"do": "open"}, {}, {"id": "mdir"}]              # do 없음 = 동작
+    out += [{"do": "open"}, {}, {"id": "ncd"}]               # do 없음 = 동작
     return out
 
 
@@ -159,15 +158,16 @@ async def test_routing_matches_the_old_first_answer_loop():
 
 
 async def test_old_loop_side_slots_are_the_only_difference():
-    """종전 순회는 mdir·ncd 가 이름을 보기 **전에** 보관함에 빈 칸을 만들었다(남의 화면 요청이
-    지나가기만 해도). 표 길에서는 안 생긴다 — 와이어에 안 나가는 칸이라 이것이 유일한 차이다."""
+    """종전 순회는 ncd 가 이름을 보기 **전에** 보관함에 빈 칸을 만들었다(남의 화면 요청이
+    지나가기만 해도). 표 길에서는 안 생긴다 — 와이어에 안 나가는 칸이라 이것이 유일한 차이다.
+    (같은 일을 하던 파일 관리자 mdir 은 pytmux-1057 에서 은퇴했다.)"""
     feats = _features()
     old_state, new_state = {}, {}
     req = {"do": "open", "name": "p4changes", "args": []}
     with patched(asyncio, get_event_loop=lambda: _NoLoop()):
         _fold(_old_screen(feats, MagicMock(), MagicMock(), dict(req, state=old_state)))
         _fold(fs.plugin_screen(MagicMock(), MagicMock(), dict(req, state=new_state)))
-    assert old_state == {"mdir": {}, "ncd": {}}, old_state
+    assert old_state == {"ncd": {}}, old_state
     assert new_state == {}, new_state
 
 
@@ -176,38 +176,36 @@ async def test_old_loop_side_slots_are_the_only_difference():
 async def test_screen_tables_match_each_features_own_name_tables():
     """`SCREEN_OWNERS` 의 글자 = 각 기능이 «내 이름인가» 를 가르는 표. 기능이 이름을 더했는데 여기
     안 적으면(그 이름이 «화면 스펙 없음» 으로 죽는다) 운다."""
-    from pytmuxlib import claude, mdir, p4changes
-    from pytmuxlib.claude import namesync, prompthistory, resume, screenspec, turnspanel
-    from pytmuxlib.claude.namesync import screenspec as ns_spec
-    # (한도 판·모델·토큰 팝업 탭들의 이름은 pytmux-884 에서 은퇴했다 — 안내로만 답한다.)
+    from pytmuxlib import claude, p4changes
+    from pytmuxlib.claude import prompthistory, resume, screenspec, turnspanel
+    # (한도 판·모델·토큰 팝업 탭들의 이름은 pytmux-884 에서, 이름 동기화 규칙 판(`namesync`·`nsync` ·
+    #  `namesync-form`)은 pytmux-1056 에서 은퇴했다 — 안내로만 답한다.)
     cc_open = (set(turnspanel.NAMES)
                | set(screenspec.PC_QUEUE + screenspec.DETAIL
                      + screenspec.PERM + screenspec.RC))
     want = {
         "claude-code": (cc_open, set(turnspanel.IDS) | set(screenspec.IDS)),
-        "claude-name-sync": (set(ns_spec.NAMES), {ns_spec.SID, ns_spec.FORM_ID}),
         "claude-prompt-history": (set(prompthistory._OPEN_ALIASES), {"prompt-history"}),
         "claude-resume": (set(resume._ALIASES), {"claude-resume"}),
-        "mdir": ({"mdir", "m"}, {"mdir", mdir.ARC_ID, mdir.OW_ID}),
         "ncd": ({"ncd", "nc"}, {"ncd"}),
         "p4-show-submitted-changelists": (set(p4changes._ALIASES), {"p4changes"}),
     }
     got = {owner: (set(opens), set(ids)) for owner, opens, ids in fs.SCREEN_OWNERS}
     assert got == want, {k: (got.get(k), want.get(k)) for k in set(got) | set(want)
                          if got.get(k) != want.get(k)}
-    assert namesync.NAME == "claude-name-sync"
+    assert "claude-name-sync" not in got
 
 
 async def test_no_screen_key_belongs_to_two_owners():
     """키가 두 담당에 걸리면 표는 순회와 다른 답을 낸다 — 펴는 함수가 넘어져야 한다."""
     for col, table in ((1, fs.SCREEN_BY_NAME), (2, fs.SCREEN_BY_ID)):
         assert len(table) == sum(len(row[col]) for row in fs.SCREEN_OWNERS), col
-    dup = fs.SCREEN_OWNERS + (("rogue", ("mdir",), ()),)
+    dup = fs.SCREEN_OWNERS + (("rogue", ("ncd",), ()),)
     with patched(fs, SCREEN_OWNERS=dup):
         try:
             fs._index(1)
         except ValueError as e:
-            assert "mdir" in str(e) and "rogue" in str(e), e
+            assert "ncd" in str(e) and "rogue" in str(e), e
         else:
             raise AssertionError("겹친 키를 조용히 덮었다")
 
@@ -230,7 +228,9 @@ async def test_hook_tuples_match_the_old_loop_membership_and_order():
     assert has["plugin_triggers"] == list(fs.TRIGGERS)
     assert has["plugin_overlay_action"] == list(fs.OVERLAY_ACTION)
     assert has["plugin_badges"] == list(fs.BADGES)
-    assert has["plugin_screen_closed"] == list(fs.SCREEN_CLOSED)
+    # («판이 닫혔다» 를 듣던 `plugin_screen_closed` · `SCREEN_CLOSED` 는 듣는 기능이 파일 관리자
+    #  하나였다 — pytmux-1057 에서 함께 걷었다.)
+    assert not hasattr(fs, "SCREEN_CLOSED") and not hasattr(fs, "plugin_screen_closed")
     assert has["plugin_screen"] == [row[0] for row in fs.SCREEN_OWNERS]
     # 그리고 이 차례는 바꾸지 않는다(골든) — 셀은 이어 붙이는 차례가 곧 그리는 차례다.
     # (pytmux-881: 한도 오버레이 `claude-token-usage-view` 는 은퇴해 두 표에서 빠졌다.)
@@ -303,11 +303,6 @@ async def test_overlay_and_badge_calls_run_in_order_and_merge_like_the_old_loop(
     with _recording("plugin_overlay_action", [], lambda n: 0):
         assert fs.plugin_overlay_action(None, None, {}) is False
 
-    log = []
-    with _recording("plugin_screen_closed", log, lambda n: None):
-        assert fs.plugin_screen_closed(None, None, {}, {}) == []
-    assert log == ["mdir"]
-
 
 async def test_exceptions_are_not_swallowed_here():
     """가드는 부르는 쪽(serverio 의 flush 자리) 몫이다 — 종전 순회도 안 삼켰고, 배지에는 가드가
@@ -318,7 +313,7 @@ async def test_exceptions_are_not_swallowed_here():
                        ("plugin_badges", lambda: fs.plugin_badges(None, None, {})),
                        ("plugin_triggers", lambda: fs.plugin_triggers(None, None, {})),
                        ("plugin_screen", lambda: fs.plugin_screen(
-                           None, None, {"do": "open", "name": "mdir", "state": {}}))):
+                           None, None, {"do": "open", "name": "ncd", "state": {}}))):
         with _recording(hook, [], boom):
             try:
                 call()
@@ -328,20 +323,8 @@ async def test_exceptions_are_not_swallowed_here():
                 raise AssertionError(f"{hook}: 예외를 삼켰다")
 
 
-# ---- mdir F10 → ncd (레지스트리 목록 훑기 → 직접) ----
-
-async def test_mdir_tree_opens_the_ncd_tree_without_a_registry():
-    """mdir 의 `tree`(F10)는 ncd 의 트리 스펙을 **직접** 받는다 — server 가 없어도(레지스트리를
-    안 본다) 나온다. 트리에서 고른 자리는 mdir 만 옮긴다(`pick_only`)."""
-    from pytmuxlib import mdir
-    with tempfile.TemporaryDirectory() as tmp:
-        state = {"mdir": {"path": tmp, "tags": [], "items": []}}
-        spec = mdir.plugin_screen(None, None, {"id": "mdir", "do": "tree", "state": state})
-        assert isinstance(spec, dict) and spec.get("id") == "ncd", spec
-        assert state["ncd"]["pick_only"] is True and state["ncd"]["path"] == tmp, state["ncd"]
-    src = inspect.getsource(mdir.plugin_screen)
-    assert ".plugins" not in src, "mdir 이 다시 레지스트리 목록을 훑는다"
-
+# (파일 관리자의 F10 → ncd 트리 «자리만 고르기» 시험은 pytmux-1057 에서 그 기능과 함께 걷었다 —
+#  ncd 에 `pick_only` 길이 남아 있지 않다는 것은 `tests/test_ncd_tree.py` 가 잰다.)
 
 # ---- 무게 · 호출 자리 ----
 
@@ -357,7 +340,7 @@ async def test_module_head_imports_nothing():
 
 #: 훅 → 그것을 부르는 코어 파일(호출부 오라클 — 이 자리를 지우면 그 기능이 GUI 에서 사라진다).
 _CALL_SITES = {
-    "plugin_screen": "servercmd.py", "plugin_screen_closed": "servercmd.py",
+    "plugin_screen": "servercmd.py",
     "plugin_overlay_action": "servercmd.py",
     "plugin_badges": "serverio.py", "plugin_triggers": "serverio.py",
     "plugin_cells": "serverio.py", "plugin_dim_panes": "serverio.py",
@@ -366,7 +349,7 @@ _CALL_SITES = {
 
 
 async def test_core_reaches_these_hooks_through_this_module_only():
-    """AST 정적 게이트 — servercmd·serverio 가 여덟 훅을 `featurecalls_screens.<훅>` 으로만 부르고
+    """AST 정적 게이트 — servercmd·serverio 가 일곱 훅을 `featurecalls_screens.<훅>` 으로만 부르고
     (레지스트리로 되살아나면 운다), 그 자리가 실제로 있다."""
     lib = os.path.dirname(fs.__file__)
     bad, seen = [], set()

@@ -47,7 +47,7 @@ const REQUEST: Link = Core("core/feat.rs::request");
 const SCREEN: Link = Core("core/feat.rs::screen");
 const CELLS: Link = Core("core/view.rs::cells");
 
-pub const CONTACTS: [Contact; 54] = [
+pub const CONTACTS: [Contact; 53] = [
     // ── life
     row(
         "life",
@@ -56,7 +56,6 @@ pub const CONTACTS: [Contact; 54] = [
             ("blocks", LOAD),
             ("claude", LOAD),
             ("ime", LOAD),
-            ("claude.namesync", LOAD),
             ("claude.prompthistory", LOAD),
         ],
     ),
@@ -67,7 +66,6 @@ pub const CONTACTS: [Contact; 54] = [
             ("blocks", SAVE),
             ("claude", SAVE),
             ("ime", SAVE),
-            ("claude.namesync", SAVE),
             ("claude.prompthistory", SAVE),
         ],
     ),
@@ -88,7 +86,6 @@ pub const CONTACTS: [Contact; 54] = [
         &[
             ("claude", Core("core/claude.rs::respawned")),
             ("claude.exitbang", Core("core/claude.rs::respawned")),
-            ("claude.namesync", Core("core/claude.rs::respawned")),
             ("claude.prompthistory", Core("core/claude.rs::respawned")),
         ],
     ),
@@ -97,7 +94,6 @@ pub const CONTACTS: [Contact; 54] = [
         "pane_serialize",
         &[
             ("claude", Core("core/claude.rs::save_into")),
-            ("claude.namesync", Core("core/claude.rs::save_into")),
             ("claude.prompthistory", Core("core/claude.rs::save_into")),
         ],
     ),
@@ -106,7 +102,6 @@ pub const CONTACTS: [Contact; 54] = [
         "pane_restore",
         &[
             ("claude", Core("core/claude.rs::restored")),
-            ("claude.namesync", Core("core/claude.rs::restored")),
             ("claude.prompthistory", Core("core/claude.rs::restored")),
         ],
     ),
@@ -119,7 +114,7 @@ pub const CONTACTS: [Contact; 54] = [
     row(
         "life",
         "pane_osc",
-        &[("blocks", PARSER), ("claude", Core("features/claude/namesync.rs::titled"))],
+        &[("blocks", PARSER)],
     ),
     row("life", "pane_erased", &[("blocks", PARSER)]),
     row("life", "pane_scrollback_dropped", &[("blocks", PARSER)]),
@@ -139,7 +134,6 @@ pub const CONTACTS: [Contact; 54] = [
         &[
             ("claude", Core("core/claude.rs::scanned")),
             ("claude.exitbang", Core("core/claude.rs::claude_pass")),
-            ("claude.namesync", Core("core/claude.rs::sync_name")),
         ],
     ),
     row("io", "server_wants_tick", &[("claude", Core("core/claude.rs::deadline"))]),
@@ -215,6 +209,8 @@ pub const CONTACTS: [Contact; 54] = [
         ],
     ),
     row("io", "retired_command", &[("claude.cmdmap", Core("cmd/dispatch.rs::name_as_command"))]),
+    row("io", "retired_screen", &[("claude.cmdmap", Core("cmd/names.rs::retired_screen"))]),
+    row("io", "retired_request", &[("claude.cmdmap", Core("cmd/names.rs::retired_request"))]),
     row("io", "claude_command", &[("claude", Core("core/claude_ask.rs::core_cmd"))]),
     row(
         "io",
@@ -231,9 +227,7 @@ pub const CONTACTS: [Contact; 54] = [
         "ime_command",
         &[("ime", Core("cmd/dispatch.rs::shared_option"))],
     ),
-    row("io", "namesync_request", &[("claude.namesync", Core("core/claude_ask.rs::core_cmd"))]),
     row("io", "resume_request", &[("claude.resume", Core("core/claude_ask.rs::core_cmd"))]),
-    row("io", "mdir_request", &[("mdir", REQUEST)]),
     row("io", "ncd_request", &[("ncd", REQUEST)]),
     row("io", "p4changes_request", &[("p4changes", REQUEST)]),
     row("io", "claude_exact", &[("claude.exactedit", Core("core/claude_exact.rs::claude_exact"))]),
@@ -250,15 +244,12 @@ pub const CONTACTS: [Contact; 54] = [
         "plugin_screen",
         &[
             ("claude", Core("core/claude_ask.rs::claude_screen")),
-            ("claude.namesync", Core("core/claude_ask.rs::claude_screen")),
             ("claude.prompthistory", Core("core/claude_ask.rs::claude_screen")),
             ("claude.resume", Core("core/claude_ask.rs::claude_screen")),
-            ("mdir", SCREEN),
             ("ncd", SCREEN),
             ("p4changes", SCREEN),
         ],
     ),
-    row("screens", "plugin_screen_closed", &[("mdir", SCREEN)]),
     row(
         "screens",
         "plugin_cells",

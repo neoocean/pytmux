@@ -519,6 +519,38 @@ async def test_english_locale_has_no_hangul_in_these_paths():
     await _with_app(body)
 
 
+async def test_the_server_notices_of_the_turns_panel_are_said_in_english():
+    """pytmux-1046(소비자 = 정본 Textual 클라): 서버 로케일은 ko 라 알림의 `text` 는 한국어다.
+    클라는 `key`+`kw` 로 제 글을 짓는다(`_notice_text`) — 그 길로 영어가 나오는지를 **서버가
+    실제로 보내는 메시지**로 잰다. 키가 클라 카탈로그에 없으면 `text`(한국어)가 그대로 뜬다:
+    빈 복사 알림이 그랬다(등록이 지연 import 모듈에 있었다 — 그 축은
+    `test_claude_turns_panel` 의 서브프로세스 시험이 쥔다)."""
+    from types import SimpleNamespace
+
+    from test_client import _with_app
+    from pytmuxlib.claude import turnspanel
+
+    blank = [SimpleNamespace(prompt="  ", answer="", tools=[], interrupted=False)]
+    sent = [
+        (turnspanel._copy_reply(blank, 1, 0, "copy-answer"), "Nothing to copy (empty answer)"),
+        (turnspanel._copy_reply(blank, 1, 0, "copy-prompt"), "Nothing to copy (empty prompt)"),
+        # (셋째였던 namesync 규칙 저장 알림 `nsmsg.saved` 는 pytmux-1056 에서 그 기능과 함께 걷었다.)
+    ]
+
+    async def body(app, pilot, srv):
+        prev = i18n.get_locale()
+        for msg, english in sent:
+            assert _HANGUL.search(msg["text"]), msg      # 서버가 지은 글은 한국어다(대조군)
+            i18n.set_locale("en")
+            try:
+                said = app._notice_text(msg)
+            finally:
+                i18n.set_locale(prev)
+            assert said == english, (said, msg)
+
+    await _with_app(body)
+
+
 # ── #17 ───────────────────────────────────────────────────────────────────────
 def test_a_non_ascii_lang_file_is_ignored():
     with tempfile.TemporaryDirectory() as d:

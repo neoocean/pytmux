@@ -1,4 +1,4 @@
-﻿# 배포용 GUI 이진을 굽는다(Windows) — `build_release.sh` 의 짝. 근거는 그쪽 머리말에
+﻿# 배포용 이진을 굽는다(Windows) — `build_release.sh` 의 짝. 근거는 그쪽 머리말에
 # 다 적었다. 요지: rustc 가 박는 절대 소스경로에 이 상자의 계정·워크스페이스가 들어가고
 # (실측 `C:\Users\<계정>\.cargo` 1013건 · `<드라이브>:\<depot 루트>\...` 21건 — 자리표시자로
 # 적는 이유는 실제 문자열을 적으면 이 파일이 미러 게이트 ⑤ 에 걸리기 때문이다), `build/` 는 공개 git
@@ -6,8 +6,22 @@
 #
 # 크로스 컴파일이 안 되므로(GUI 가 창·GPU 백엔드를 실제로 링크한다) Windows 이진은
 # 반드시 이 상자에서 이 스크립트로 구워야 한다.
+#
+# ★ 굽는 것은 둘이다(pytmux-1044): GUI `pytmux-gui` 와 Rust 서버 `pytmux-server`.
+#   `$env:PYTMUX_RELEASE` 로 고른다 — `all`(기본 · 둘 다) · `gui` · `server`. 서버 몫은
+#   `build\pytmux-server-windows-x64.exe` 와 그 옆의 번들 ConPTY `build\conpty\`(conpty.dll ·
+#   OpenConsole.exe — `bundle_conpty.py`)다. 서버는 이진 옆의 `conpty\` 를 스스로 찾는다.
+# ⚠ 부를 때 `2>&1` 을 붙이지 않는다 — 이 파일은 `$ErrorActionPreference = "Stop"` 아래 돌고,
+#   Windows PowerShell 5.1 은 그 설정에서 네이티브 명령(cargo)의 stderr 줄을 종료 오류로 만든다.
 
 $ErrorActionPreference = "Stop"
+
+$release = if ($env:PYTMUX_RELEASE) { $env:PYTMUX_RELEASE.Trim().ToLower() } else { "all" }
+if (@("all", "gui", "server") -notcontains $release) {
+    Write-Error "build_release: PYTMUX_RELEASE 는 all · gui · server 중 하나다 (받은 값: $release)"
+}
+$bakeGui = ($release -ne "server")
+$bakeServer = ($release -ne "gui")
 
 $client = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $repo   = (Resolve-Path (Join-Path $client "..")).Path
@@ -25,7 +39,11 @@ $cargoRoot = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USER
 $env:RUSTFLAGS = "--remap-path-prefix=$repo=/pytmux --remap-path-prefix=$cargoRoot=/cargo"
 
 $out = "pytmux-gui-windows-x64.exe"
-Write-Host "build_release: $out"
+$outServer = "pytmux-server-windows-x64.exe"
+$names = @()
+if ($bakeGui) { $names += $out }
+if ($bakeServer) { $names += $outServer }
+Write-Host "build_release: $($names -join ' · ')"
 Write-Host "  워크스페이스 $repo -> /pytmux"
 Write-Host "  cargo 홈     $cargoRoot -> /cargo"
 
@@ -67,27 +85,40 @@ if (-not $py) {
 # 내장 서버 런타임(pytmux-739) — 파이썬 + pytmuxlib + 서버 의존을 한 덩어리로 구워 이진에 싣는다.
 # 이것이 있어야 pytmux·파이썬이 없는 상자에서도 GUI 가 서버를 띄운다(제보 2026-12-05).
 # ⛔ 못 구우면 **멈춘다** — 런타임 없는 이진이 배포로 나가면 그 제보가 그대로 돌아온다.
-$runtime = Join-Path $client "target\runtime\windows-x64.bin"
-& $py (Join-Path $client "scripts\build_runtime.py") --target windows-x64 --out $runtime
-if ($LASTEXITCODE -ne 0) { Write-Error "build_release: 내장 서버 런타임을 못 구웠다 — 굽지 않는다." }
-$env:PYTMUX_GUI_RUNTIME = $runtime
+if ($bakeGui) {
+    $runtime = Join-Path $client "target\runtime\windows-x64.bin"
+    & $py (Join-Path $client "scripts\build_runtime.py") --target windows-x64 --out $runtime
+    if ($LASTEXITCODE -ne 0) { Write-Error "build_release: 내장 서버 런타임을 못 구웠다 — 굽지 않는다." }
+    $env:PYTMUX_GUI_RUNTIME = $runtime
+}
 
 # 남은 인자는 cargo 로 넘긴다 — CI 는 `--locked` 를 붙인다(sh 쪽과 같다).
-cargo build --release -p gui @args
+$packages = @()
+if ($bakeGui) { $packages += @("-p", "gui") }
+if ($bakeServer) { $packages += @("-p", "server") }
+cargo build --release @packages @args
 if ($LASTEXITCODE -ne 0) { Write-Error "build_release: cargo build 실패" }
 
 $bin = Join-Path $client "target\release\pytmux-gui.exe"
-if (-not (Test-Path $bin)) { Write-Error "build_release: $bin 이 안 나왔다" }
+$binServer = Join-Path $client "target\release\pytmux-server.exe"
+$baked = @()
+if ($bakeGui) { $baked += $bin }
+if ($bakeServer) { $baked += $binServer }
+foreach ($b in $baked) {
+    if (-not (Test-Path $b)) { Write-Error "build_release: $b 이 안 나왔다" }
+}
 
-# 굽힌 이진에 런타임이 **실제로** 실렸나 — build.rs 가 env 를 못 봤으면 빈 조각이 실린다.
-# ⚠ 매직 글자만 찾으면 안 된다 — `proto::bundle::MAGIC` 상수로 이진에 늘 들어 있다. 덩어리
-#   머리의 «인터프리터 줄 + 진입점 줄» 은 덩어리에만 있다.
-& $py -c "import re, sys; sys.exit(0 if re.search(rb'PYTMUXRT1\n[0-9a-f]{16}\npython/python\.exe\npytmux/pytmux\.py\n', open(sys.argv[1], 'rb').read()) else 1)" $bin
-$found = ($LASTEXITCODE -eq 0)
-if (-not $found) { Write-Error "build_release: 이진에 내장 서버 런타임이 없다 — build\ 에 넣지 않는다." }
+if ($bakeGui) {
+    # 굽힌 이진에 런타임이 **실제로** 실렸나 — build.rs 가 env 를 못 봤으면 빈 조각이 실린다.
+    # ⚠ 매직 글자만 찾으면 안 된다 — `proto::bundle::MAGIC` 상수로 이진에 늘 들어 있다. 덩어리
+    #   머리의 «인터프리터 줄 + 진입점 줄» 은 덩어리에만 있다.
+    & $py -c "import re, sys; sys.exit(0 if re.search(rb'PYTMUXRT1\n[0-9a-f]{16}\npython/python\.exe\npytmux/pytmux\.py\n', open(sys.argv[1], 'rb').read()) else 1)" $bin
+    $found = ($LASTEXITCODE -eq 0)
+    if (-not $found) { Write-Error "build_release: 이진에 내장 서버 런타임이 없다 — build\ 에 넣지 않는다." }
+}
 
 # 굽자마자 미러 문턱과 **같은 자**로 잰다.
-& $py (Join-Path $repo "scripts\check_mirror.py") --scan $bin
+& $py (Join-Path $repo "scripts\check_mirror.py") --scan @baked
 if ($LASTEXITCODE -ne 0) {
     Write-Error "build_release: 갓 구운 이진에 이 상자의 경로가 남았다 — build\ 에 넣지 않는다. remap 이 안 먹었다(CARGO_HOME 확인)."
 }
@@ -100,13 +131,36 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "build_release: 이 이진의 서드파티 고지가 모자라다 — build\ 에 넣지 않는다."
 }
 
-Copy-Item $bin (Join-Path $client "build\$out") -Force
-$size = (Get-Item (Join-Path $client "build\$out")).Length
+# 서버의 번들 ConPTY(pytmux-1044) — 서버 이진보다 **먼저** 놓는다. 이것 없이 서버만 나가면
+# 서버가 시스템 conhost 로 조용히 떨어져(느리고 `?1049h` 를 삼킨다) 받은 사람이 까닭을 못 찾는다.
+# 바이트는 해시로 고정돼 있다(`bundle_conpty.py` 머리말) — 못 맞추면 굽지 않는다.
+if ($bakeServer) {
+    & $py (Join-Path $client "scripts\bundle_conpty.py")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "build_release: 번들 ConPTY 를 못 놓았다 — 서버 이진을 build\ 에 넣지 않는다."
+    }
+}
+
+$shipped = @()
+if ($bakeGui) {
+    Copy-Item $bin (Join-Path $client "build\$out") -Force
+    $shipped += $out
+}
+if ($bakeServer) {
+    Copy-Item $binServer (Join-Path $client "build\$outServer") -Force
+    $shipped += $outServer
+}
 
 # 고지를 이진 옆에 둔다(sh 쪽과 같다 — 정본은 client\THIRD-PARTY-NOTICES.md 한 벌).
 # ⚠ 줄바꿈 이음(백틱)을 안 쓴다 — 뒤에 공백 하나만 붙어도 그 줄이 조용히 끊긴다.
 $notices = Join-Path $client "THIRD-PARTY-NOTICES.md"
 Copy-Item $notices (Join-Path $client "build\THIRD-PARTY-NOTICES.md") -Force
 
-Write-Host "build_release: build\$out ($size bytes) — p4 edit/add 후 제출할 것"
+foreach ($name in $shipped) {
+    $size = (Get-Item (Join-Path $client "build\$name")).Length
+    Write-Host "build_release: build\$name ($size bytes) — p4 edit/add 후 제출할 것"
+}
+if ($bakeServer) {
+    Write-Host "build_release: build\conpty\conpty.dll · OpenConsole.exe 도 함께 제출할 것(서버가 이진 옆에서 찾는다)"
+}
 Write-Host "build_release: build\THIRD-PARTY-NOTICES.md 도 함께 갱신했다 — 같이 제출할 것"

@@ -236,55 +236,198 @@ fn the_helper_in_the_shell_reads_and_writes_the_prompt() {
     s.stop();
 }
 
-/// 이름을 맞출 폴더에서 도는 Claude 에 서버가 `/rename` 을 치나.
+/// 사용량 API 를 껐으면(`PYTMUX_CLAUDE_USAGE_API=0` — 하니스가 세운다) 쓸 자격이 있고 손으로 다시
+/// 부르라고 해도 밖으로 안 나간다.
 #[test]
-fn a_marked_title_keeps_the_rename_out_of_the_prompt() {
-    use base64::Engine;
-    let s = Server::prepared("cn", false, |_| vec![("PYTMUX_SHELL_INTEGRATION", "0".into())]);
+fn a_switched_off_usage_api_makes_no_call_even_when_asked() {
+    let s = Server::prepared("cu", false, |home| {
+        std::fs::create_dir_all(home.join("claude")).unwrap();
+        std::fs::write(home.join("claude/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"fake"}}"#).unwrap();
+        // 그래도 나간다면 닿는 곳은 이 상자의 닫힌 포트다. 그 실패는 로그에 남는다.
+        vec![("HTTPS_PROXY", "http://127.0.0.1:1".into()), ("NO_PROXY", OsString::new())]
+    });
+    let mut c = s.attach();
+    c.cmd("refresh_usage", json!({}));
+    c.until(|m| m["t"] == "status");
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        assert!(below(s.pid(), "curl.exe").or(below(s.pid(), "curl")).is_none(), "curl 이 떴다");
+        assert!(!s.log().contains("usage_api"), "{}", s.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    s.stop();
+}
+
+/// 꺼진 채 뜬 서버에서 켜도 그때부터 적는다(정본은 적는 루프가 늘 돌고 설정만 본다).
+#[test]
+fn the_ledger_starts_when_restore_is_turned_on_later() {
+    let s = Server::prepared("co", false, |home| {
+        std::fs::create_dir_all(home.join("claude/sessions")).unwrap();
+        script(&home.join("bin"), "@echo never\r\n", "echo never");
+        for base in ["default", "default.sock"] {
+            std::fs::write(home.join(format!("state/{base}.opts.json")), r#"{"claude_restore":false}"#).unwrap();
+        }
+        vec![("PATH", only(&home.join("bin")))]
+    });
+    let mut c = s.attach();
+    let pid = if cfg!(windows) {
+        c.type_line("echo up-1-");
+        c.until(|m| m["rows"].to_string().contains("up-1-"));
+        below(s.pid(), "cmd.exe").unwrap()
+    } else {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/bin/sleep", s.state("claude")).unwrap();
+        c.type_line(&format!("PATH={}:$PATH claude 300", s.state("").display()));
+        wait("가짜 claude 가 안 떴다", &s, || below(s.pid(), "claude").is_some());
+        below(s.pid(), "claude").unwrap()
+    };
+    let born = pty::proc::process_identity(pid).unwrap().started.to_string();
+    let mark = json!({"pid": pid, "sessionId": "late-1", "cwd": "/w", "startedAt": 1, "procStart": born});
+    let sessions = s.state("").parent().unwrap().join("claude/sessions");
+    std::fs::write(sessions.join(format!("{pid}.json")), mark.to_string()).unwrap();
+    c.cmd("set_claude_restore", json!({"value": true}));
+    wait("켰는데 안 적는다", &s, || ledger(&s).to_string().contains("late-1"));
+    assert!(!s.log().contains("Panic:"), "{}", s.log());
+    s.stop();
+}
+
+/// 이름을 고정한 탭을 되살리면, 리줌된 Claude 가 떠도 그 이름이 그대로다.
+///
+/// pytmux-1047 은 이것을 이름 동기화의 가드(`mark_restored`)로 지켰다. 그 기능이 pytmux-1056 에서
+/// 은퇴해 가드도 걷혔고, 이제는 **가드 없이** 참이어야 한다: 모든 머신·OS 에 맞는 규칙이 그 폴더에
+/// 저장돼 있어도 아무 탭 이름도 안 바뀐다 — 같은 폴더의 새 탭에서 뜬 Claude 도(은퇴 전에는 그 탭이
+/// 규칙의 이름 `app` 이 됐다). 저장된 규칙은 설정을 다시 써도 `opts.json` 에 읽은 그대로 남는다.
+#[test]
+fn a_restored_tab_with_a_fixed_name_keeps_it_when_claude_comes_back() {
+    let screen = "\x1b[H\x1b[J⏺ ready\r\n\r\n────────────\r\n❯ \r\n────────────\r\n  ? for shortcuts\x1b[4;3H";
+    let s = Server::prepared("ck", false, |home| {
+        let (bin, shown) = (home.join("bin"), home.join("shown"));
+        std::fs::write(&shown, screen).unwrap();
+        // 화면을 그리고 입력을 기다리는 가짜 Claude.
+        script(
+            &bin,
+            &format!("@echo off\r\nchcp 65001 >nul\r\ntype {}\r\nset /p A=\r\n", shown.display()),
+            &format!("cat {}; read A", shown.display()),
+        );
+        let logs = home.join("claude/projects/any");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::create_dir_all(home.join("claude/sessions")).unwrap();
+        let line = json!({"type": "user", "cwd": home, "message": {"content": "hi"}}).to_string();
+        std::fs::write(logs.join("s1.jsonl"), &line).unwrap();
+        let pane = json!({"type": "pane", "title": "mine", "cwd": home, "key": "s1", "claude": {"id": "s1", "cwd": home, "args": []}});
+        let tab = json!({"name": "kept", "auto_rename": false, "pinned": false, "root": pane});
+        let data = json!({"version": 1, "sessions": [{"name": "work", "active_index": 0, "tabs": [tab]}]});
+        let opts = json!({"namesync_auto": true, "plugin_opts": {"namesync_rules": rules(home)}});
+        for base in ["default", "default.sock"] {
+            std::fs::write(home.join(format!("state/{base}.claude-sessions.json")), data.to_string()).unwrap();
+            std::fs::write(home.join(format!("state/{base}.opts.json")), opts.to_string()).unwrap();
+        }
+        vec![("PATH", only(&bin)), ("PYTMUX_SHELL_INTEGRATION", "0".into())]
+    });
+    let home = s.state("").parent().unwrap().to_owned();
+    let mut c = s.attach();
+    let names = |m: &Value| -> Vec<String> {
+        m["windows"].as_array().into_iter().flatten().filter_map(|w| Some(w["name"].as_str()?.to_owned())).collect()
+    };
+    let idle = |m: &Value| m["t"] == "status" && m["panes_claude"].to_string().contains("\"idle\"");
+    // 되살린 탭에 리줌된 Claude 가 떴다.
+    if !c.seen.iter().any(idle) {
+        c.until(idle);
+    }
+    // 같은 폴더의 새 탭에서 Claude 가 뜬다 — 은퇴 전에는 이 탭의 이름이 규칙의 `app` 으로 바뀌었다.
+    let last = c.seen.iter().rev().find(|m| m["t"] == "layout").unwrap()["active"].as_i64().unwrap();
+    c.cmd("new_window", json!({"cwd": home}));
+    c.until(|m| m["t"] == "layout" && m["active"].as_i64().is_some_and(|p| p > last));
+    c.type_line("claude");
+    c.until(|m| idle(m) && names(m).len() == 2);
+    // 화면을 읽은 다음 바퀴가 여러 번 돌 틈. 그동안 아무 이름도 안 바뀐다.
+    std::thread::sleep(Duration::from_secs(2));
+    // 설정을 다시 쓰게 한다(평범한 옵션 하나) — 그 상태가 마지막 판이다.
+    c.cmd("set_exit_bang", json!({"value": false}));
+    let st = c.until(|m| m["t"] == "status" && m["exit_bang"] == false);
+    assert_eq!(names(&st)[0], "kept", "{st}");
+    let renamed = |m: &Value| names(m).iter().any(|n| n == "app") || m["pane_title"] == "app";
+    assert!(!c.seen.iter().any(renamed), "규칙의 이름이 어딘가에 붙었다");
+    assert!(st["namesync_auto"].is_null(), "은퇴한 칸이 상태에 실린다: {st}");
+    let saved: Value = serde_json::from_slice(&std::fs::read(opts_file(&s)).unwrap()).unwrap();
+    assert_eq!(saved["exit_bang"], false, "대조군 — 설정을 다시 썼다: {saved}");
+    assert_eq!(saved["plugin_opts"]["namesync_rules"], rules(&home), "저장해 둔 규칙을 잃었다: {saved}");
+    assert!(saved.get("namesync_auto").is_none(), "{saved}");
+    assert!(!s.log().contains("Panic:"), "{}", s.log());
+    s.stop();
+}
+
+/// 사용자가 편집기로 저장해 둔 규칙 — 정제하면 모양이 바뀌는 줄(양끝 공백 · 모르는 칸)을 섞었다.
+fn rules(home: &Path) -> Value {
+    json!([{"host": "", "os": "", "path": home, "keyword": "app"}, {"path": " ~/x ", "keyword": " y ", "note": 1}])
+}
+
+fn opts_file(s: &Server) -> PathBuf {
+    ["default", "default.sock"]
+        .iter()
+        .map(|b| s.state(&format!("{b}.opts.json")))
+        .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+        .unwrap()
+}
+
+/// 은퇴한 이름 동기화(pytmux-1056)의 옛 클라 action 은 안내로 답하고, 규칙이 맞는 폴더에서 Claude 가
+/// 떠도 `/rename` 이 프롬프트에 들어가지 않는다(은퇴 전에는 `got-[/rename app]` 이 찍혔다).
+#[test]
+fn the_retired_name_sync_answers_with_a_notice_and_types_no_rename() {
+    let s = Server::prepared("cn", false, |home| {
+        let opts = json!({"plugin_opts": {"namesync_rules": [{"host": "", "os": "", "path": home, "keyword": "app"}]}});
+        for base in ["default", "default.sock"] {
+            std::fs::write(home.join(format!("state/{base}.opts.json")), opts.to_string()).unwrap();
+        }
+        vec![("PYTMUX_SHELL_INTEGRATION", "0".into())]
+    });
     let mut c = s.attach();
     let home = s.state("").parent().unwrap().to_owned();
-    c.cmd("namesync_set", json!({"rules": [{"path": home, "keyword": "app"}]}));
-    c.until(|m| m["t"] == "namesync_saved" && m["count"] == 1);
+    let notice = json!({
+        "t": "notice", "sev": "info", "key": "ccmsg.retired_namesync", "kw": {},
+        "text": "디렉토리별 이름 동기화(namesync)는 은퇴했습니다. 탭·패널·Claude 세션 이름을 자동으로 바꾸지 않습니다(저장해 둔 규칙은 지우지 않았습니다).",
+    });
+    let before = std::fs::read(opts_file(&s)).unwrap();
+    for (action, args) in [
+        ("namesync_set", json!({"rules": [{"path": "/other", "keyword": "other"}], "_req_token": 7})),
+        ("namesync_get", json!({"_req_token": 5})),
+        ("set_namesync_auto", json!({"value": false})),
+        ("plugin_open", json!({"name": "namesync"})),
+        ("plugin_cmd", json!({"name": "NSync", "args": ["x"]})),
+    ] {
+        let mark = c.seen.len();
+        c.cmd(action, args);
+        let got = c.until(|m| m["t"] == "notice");
+        assert_eq!(got, notice, "{action}");
+        let old = |m: &Value| m["t"] == "namesync_saved" || m["t"] == "namesync_config";
+        assert!(!c.seen[mark..].iter().any(old), "{action}: 옛 회신이 나갔다");
+    }
+    assert_eq!(std::fs::read(opts_file(&s)).unwrap(), before, "옛 클라의 요청이 opts.json 을 다시 썼다");
+
     let go = home.join(if cfg!(windows) { "go.cmd" } else { "go.sh" });
-    let (mark, shown) = (home.join("mark"), home.join("shown"));
+    let shown = home.join("shown");
     let q = |p: &Path| p.display().to_string();
     let text = if cfg!(windows) {
-        format!("@echo off\r\nchcp 65001 >nul\r\ntype {}\r\ntype {}\r\nset /p A=\r\necho got-[%A%]\r\n", q(&mark), q(&shown))
+        format!("@echo off\r\nchcp 65001 >nul\r\ntype {}\r\nset /p A=\r\necho got-[%A%]\r\n", q(&shown))
     } else {
-        format!("cat {} {}; read A; echo \"got-[$A]\"\n", q(&mark), q(&shown))
+        format!("cat {}; read A; echo \"got-[$A]\"\n", q(&shown))
     };
     std::fs::write(&go, text).unwrap();
     let screen = "\x1b[H\x1b[J⏺ ready\r\n\r\n────────────\r\n❯ \r\n────────────\r\n  ? for shortcuts\x1b[4;3H";
     std::fs::write(&shown, screen).unwrap();
-    let mut last = c.seen.iter().find(|m| m["t"] == "layout").unwrap()["active"].as_i64().unwrap();
-    for (own, want) in [(false, "got-[/rename app]"), (true, "got-[mine]")] {
-        c.cmd("new_window", json!({"cwd": home}));
-        let tab = c.until(|m| m["t"] == "layout" && m["active"].as_i64().is_some_and(|p| p > last));
-        let pane = tab["active"].as_i64().unwrap();
-        last = pane;
-        c.type_line(&sh("echo ref=%PYTMUX_PANE_REF%=", "echo ref=$PYTMUX_PANE_REF="));
-        let find = |m: &Value| {
-            let text = m["rows"].to_string();
-            let hex = |s: &&str| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit());
-            text.split("ref=").filter_map(|t| Some(t.split_once('=')?.0)).find(hex).map(str::to_owned)
-        };
-        let key = find(&c.until(|m| m["pane"] == pane && find(m).is_some())).unwrap();
-        let title = base64::engine::general_purpose::STANDARD.encode("제목");
-        // 다른 패널의 키로 온 표지는 안 믿는다.
-        let key = if own { key } else { "0123456789abcdef".into() };
-        std::fs::write(&mark, format!("\x1b]777;pytmux;cc-title;{key};{title}\x07")).unwrap();
-        c.type_line(&sh(&format!("cd /d {} & {}", q(&home), q(&go)), &format!("cd {}; sh go.sh", q(&home))));
-        c.until(|m| {
-            let idle = m["panes_claude"].to_string().contains("\"idle\"");
-            m["t"] == "status" && idle && m.to_string().contains("\"app\"")
-        });
-        if own {
-            std::thread::sleep(Duration::from_secs(2));
-            c.type_line("mine");
-        }
-        c.until_text(pane, want);
-        c.cmd("kill_window", json!({}));
-    }
+    let last = c.seen.iter().find(|m| m["t"] == "layout").unwrap()["active"].as_i64().unwrap();
+    c.cmd("new_window", json!({"cwd": home}));
+    let tab = c.until(|m| m["t"] == "layout" && m["active"].as_i64().is_some_and(|p| p > last));
+    let pane = tab["active"].as_i64().unwrap();
+    c.type_line(&sh(&format!("cd /d {} & {}", q(&home), q(&go)), &format!("cd {}; sh go.sh", q(&home))));
+    c.until(|m| m["t"] == "status" && m["panes_claude"].to_string().contains("\"idle\""));
+    // 은퇴 전에는 이 틈에 서버가 `/rename app` 을 쳤다.
+    std::thread::sleep(Duration::from_secs(2));
+    c.type_line("mine");
+    c.until_text(pane, "got-[mine]");
+    let renamed = |m: &Value| m["windows"].to_string().contains("\"app\"") || m["pane_title"] == "app";
+    assert!(!c.seen.iter().any(renamed), "규칙의 이름이 어딘가에 붙었다");
+    assert!(!s.log().contains("Panic:"), "{}", s.log());
     s.stop();
 }
 

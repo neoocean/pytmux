@@ -38,6 +38,33 @@ import harness  # noqa: F401 (경로 설정)
 #: `on_key` 를 실제로 눌러 «선택 중 제 것 아닌 키» 의 반응을 뽑는 **행동 탐침**이다(사용자 승인 2026-12-10).
 CEILING = 48
 
+#: Rust **서버** 이식(pytmux-1026~1044)의 **정본 오라클** 생성기 — 위 래칫과 따로 센다(pytmux-1050).
+#:
+#: 이 래칫이 재는 것은 «GUI 픽스처 생성기가 정본에 기대는 수» 다(pytmux-779): GUI 가 읽는 **표**가
+#: 언어 중립 명세로 올라가면 줄어든다. 서버 이식의 생성기는 그 축이 아니다 — 정본 서버의 **행동**
+#: (바이트 열을 먹인 뒤의 격자 · 명령의 회신 · 판독 결과)을 그대로 떠서 Rust 서버가 같은 값을 내는지
+#: 대조하는 오라클이고(pytmux-1027 「R02 정본 오라클 픽스처」), 옮길 «표» 가 없다. 정본에서 떼는
+#: 순간 대조할 것이 사라진다. 2026-12-23 에 이 스물다섯이 한꺼번에 들어오면서 48 → 73 으로 울었다.
+#:
+#: ⛔ 이름을 적는 것만으로는 빠지지 못한다 — `test_server_oracle_set_is_exact` 가 **구조 판정**
+#: (그 생성기가 `crates/{vt,pty,server}` 의 픽스처 자리를 가리키는가)과 이 목록이 정확히 같은지를
+#: 잰다. GUI 쪽(`crates/proto`·`crates/claude`) 픽스처만 쓰는 생성기는 여기 넣어도 운다.
+SERVER_ORACLE = (
+    "gen_feat_api_fixture", "gen_feat_blocks_fixture", "gen_feat_ime_fixture",
+    "gen_feat_ncd_fixture", "gen_feat_overlays_fixture",
+    "gen_feat_p4changes_fixture", "gen_ipc_fixture", "gen_layout_fixture",
+    "gen_pty_fixture", "gen_ptyhost_fixture",
+    "gen_srv_claude_fixture", "gen_srv_claude_promptedit_fixture",
+    "gen_srv_claude_restore_fixture", "gen_srv_claude_scan_fixture",
+    "gen_srv_cmd_fixture", "gen_srv_diag_fixture", "gen_srv_persist_fixture",
+    "gen_srv_remote_fixture",
+    "gen_vt_fixture", "gen_vt_gfx_fixture", "gen_vt_paneimg_fixture",
+    "gen_vt_search_fixture", "gen_vt_tokens_fixture", "gen_vt_width_tables",
+)
+
+#: 서버 쪽 크레이트 — 이 셋의 `tests/fixtures`(와 vt 의 생성 표)는 Rust **서버**만 읽는다.
+_SERVER_CRATES = ("vt", "pty", "server")
+
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GEN = os.path.join(_ROOT, "client", "scripts")
 
@@ -137,6 +164,39 @@ def _own_dependency(src):
             continue
         reason = f"문자열 {val[:60]!r}"
     return reason, siblings
+
+
+def _names_server_crate(src):
+    """이 생성기가 서버 쪽 크레이트(`crates/{vt,pty,server}`)의 자리를 가리키는가.
+
+    독스트링·주석은 안 본다(`_strings`). 두 모양을 본다:
+      ⓐ 경로 문자열(f-string 조각 포함)에 `crates/<서버 크레이트>` 가 들어 있다,
+      ⓑ 문자열 `"crates"` 바로 다음 문자열이 서버 크레이트 이름이다
+         (`os.path.join(root, "crates", "server", "tests", …)`).
+    공백이 든 문자열은 글이라 세지 않는다(`_own_dependency` 와 같은 규칙).
+    """
+    toks = [(k, v) for k, v in _strings(src) if k in ("s", "f")]
+    for i, (_kind, val) in enumerate(toks):
+        if any(c.isspace() for c in val):
+            continue
+        norm = val.replace("\\", "/")
+        for crate in _SERVER_CRATES:
+            at = norm.find("crates/" + crate)
+            if at >= 0 and norm[at + len("crates/" + crate):][:1] in ("", "/"):
+                return True
+        if val == "crates" and i + 1 < len(toks) and toks[i + 1][1] in _SERVER_CRATES:
+            return True
+    return False
+
+
+def server_side(gen_dir=_GEN):
+    """구조 판정으로 고른 서버 오라클 생성기 이름들(정렬)."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(gen_dir, "gen_*.py"))):
+        with open(path, encoding="utf-8") as fp:
+            if _names_server_crate(fp.read()):
+                out.append(os.path.splitext(os.path.basename(path))[0])
+    return out
 
 
 def classify(gen_dir=_GEN):
@@ -259,7 +319,8 @@ def test_table_rule_bites():
 def test_generator_canon_dependency_does_not_grow():
     res = classify()
     assert len(res) >= 50, f"생성기를 못 찾았다({len(res)}) — 경로가 옮겨졌나?"
-    dep = sorted(n for n, r in res.items() if r)
+    # 서버 이식의 정본 오라클은 따로 센다(`SERVER_ORACLE` · `test_server_oracle_set_is_exact`).
+    dep = sorted(n for n, r in res.items() if r and n not in SERVER_ORACLE)
     free = sorted(n for n, r in res.items() if not r)
     assert len(dep) <= CEILING, (
         f"정본에 기대는 생성기가 {len(dep)}개로 래칫 {CEILING} 위다.\n"
@@ -267,6 +328,47 @@ def test_generator_canon_dependency_does_not_grow():
     assert len(dep) == CEILING, (
         f"정본에 기대는 생성기가 {len(dep)}개로 줄었다 — CEILING 을 {len(dep)} 로 내리고 "
         f"SPEC_ONLY 에 더할 것. 스펙만 읽는 것: {free}")
+
+
+def test_server_oracle_set_is_exact():
+    """서버 오라클 목록 = 구조 판정(서버 쪽 크레이트 픽스처를 가리키는 생성기) — 양쪽으로 정확히.
+
+    · 목록에만 있다 → GUI 쪽 생성기를 래칫 밖으로 빼돌린 것이다.
+    · 구조에만 있다 → 새 서버 오라클을 목록에 안 적었다(그러면 GUI 래칫이 대신 운다 — 여기서
+      먼저 까닭을 말한다).
+    그리고 목록의 생성기는 실제로 정본에 기댄다(스펙만 읽게 됐으면 목록에서 빼고 `SPEC_ONLY` 로).
+    """
+    res = classify()
+    listed, found = set(SERVER_ORACLE), set(server_side())
+    assert len(SERVER_ORACLE) == len(listed), "SERVER_ORACLE 에 같은 이름이 두 번 있다"
+    assert listed == found, (
+        f"서버 오라클 목록과 구조 판정이 갈린다.\n"
+        f"  목록에만(서버 쪽 크레이트를 안 가리킨다): {sorted(listed - found)}\n"
+        f"  구조에만(SERVER_ORACLE 에 안 적었다): {sorted(found - listed)}")
+    idle = sorted(n for n in listed if not res.get(n))
+    assert not idle, f"서버 오라클인데 정본에 안 기댄다 — 목록에서 뺄 것: {idle}"
+    mixed = listed & (set(SPEC_ONLY) | set(TABLES_FROM_SPEC) | set(MIXED_WITHOUT_TABLES))
+    assert not mixed, f"서버 오라클이 GUI 쪽 분류에도 있다: {sorted(mixed)}"
+
+
+def test_server_side_rule_bites():
+    """오라클 자가검사 — 합성 생성기로 `_names_server_crate` 가 무는지 잰다."""
+    cases = {
+        "join": 'import os\np = os.path.join("r", "crates", "server", "tests", "fixtures")\n',
+        "slash": 'p = "crates/vt/tests/fixtures/x.json"\n',
+        "fstr": 'r = "x"\np = f"{r}/crates/pty/tests/fixtures/x.json"\n',
+        "backslash": 'p = "crates\\\\server\\\\tests"\n',
+        "gui_join": 'import os\np = os.path.join("r", "crates", "proto", "tests", "fixtures")\n',
+        "gui_slash": 'p = "crates/claude/tests/fixtures/x.json"\n',
+        "prefix_only": 'p = "crates/vtx/tests"\n',
+        "doc_only": '"""crates/server/tests 를 문서에서 말해도 된다."""\nx = 1\n',
+        "prose": 'c = {"_comment": "출처 = crates/server/tests 의 픽스처"}\n',
+        "not_adjacent": 'a = ["crates", "proto"]\nb = "server"\n',
+    }
+    got = {n: _names_server_crate(src) for n, src in cases.items()}
+    assert got == {"join": True, "slash": True, "fstr": True, "backslash": True,
+                   "gui_join": False, "gui_slash": False, "prefix_only": False,
+                   "doc_only": False, "prose": False, "not_adjacent": False}, got
 
 
 def test_spec_only_generators_stay_spec_only():

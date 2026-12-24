@@ -420,6 +420,7 @@ async def _with_gfx_app(body, force):
         async with app.run_test(size=(100, 30)) as pilot:
             assert await wait_until(pilot, lambda: (app.layout or {}).get("panes"), timeout=8.0), \
                 "첫 레이아웃이 안 왔다"
+            _hush_shell(srv, app)
             app.console._color_system = ColorSystem.TRUECOLOR    # 헤드리스 기본은 256 이다
             writes = []
             drv = app._driver
@@ -441,6 +442,41 @@ def _server_pane(srv, app):
             if p.id == pid:
                 return p
     raise AssertionError("활성 패널을 서버에서 못 찾았다")
+
+
+def _hush_shell(srv, app):
+    """활성 패널에 붙은 **진짜 셸의 입을 막는다** — 본문이 그림을 심기 전에(pytmux-1048 과 같은 부류).
+
+    이 모듈의 끝까지 편은 전부 «심어서 재는» 시험이다: `pane.feed(...)` 로 kitty 그림을 **직접**
+    먹이고 「서버 → TUI → 호스트로 나갈 바이트」만 잰다. 그런데 그 패널에는 진짜 PTY(= `$SHELL`)가
+    붙어 있고, 그림을 낸 «앱» 이 없으므로 **서버의 kitty 답(`ESC _ G i=5;OK ESC \\`)을 셸이 받는다**
+    (`a=T` 는 조용히 하라는 `q=` 가 없으면 답한다 — 프로토콜대로다. 진짜 단말에서도 답을 안 읽고
+    끝난 앱의 답은 프롬프트에 떨어진다). zsh 는 그것을 **키 입력**으로 읽는다: `ESC _` 는 emacs
+    키맵의 `insert-last-word` 라 **히스토리 마지막 낱말**을 줄에 꽂고, 나머지(`Gi=5;OK`)를 그 뒤에
+    친다. 패널이 받은 바이트(macOS · zsh · 2026-12-24 실측 · 프롬프트 29칸 · 패널 100칸):
+        0.001  feed  ESC7 ESC[2;3H ESC_Ga=T,f=100,i=5,c=7,r=3,C=1;<PNG> ESC\\ ESC8   ← 시험이 심었다
+        0.002  pty ← ESC_Gi=5;OK ESC\\                                             ← 서버의 답
+        0.004  zsh → /private/tmp/…/tests/fixtures/claude/banner_mascot.ansi ESC[K \\r iGi=5;OK BEL
+    히스토리의 그 낱말(70자)은 **앞서 돈 다른 모듈**이 진짜 셸에 친 명령이다(`test_client_color_depth`
+    의 `cat <픽스처>` — 하니스가 `ZDOTDIR` 를 프로세스당 임시 디렉터리 하나로 돌려 두므로 그 안의
+    `.zsh_history` 를 한 런의 모든 셸이 함께 쓴다). 낱말이 길어 줄이 다음 행으로 넘치면 **그림의
+    첫 행에 글자와 커서가 앉는다** — 커서가 앉은 그림 칸은 스타일이 바뀌어 공백이 되고(`finish_frame`
+    — 옳은 동작이다) 「그림이 안 섰다」·「플레이스홀더 20개」로 떨어졌다. 어느 칸에 앉는지는 프롬프트
+    길이(= 작업 폴더 이름)가 정한다.
+    ⇒ 부하 탓이 아니었다. 히스토리가 빈 격리 실행에서는 `ESC _` 가 벨만 울리고 에코가 0행에서
+    끝나 늘 초록이었고, 전체 스위트에서는 앞 모듈이 히스토리를 채운 뒤라 붉었다. 두 모듈만 이어
+    돌려도 난다(`tests/run.py test_client_color_depth test_client_host_gfx` — 6회 중 3회. 단언이
+    에코보다 먼저 끝나면 통과하는 경합이라 매번은 아니다. 심은 뒤 1.5초를 기다리게 한 판은 3회 중
+    3회 떨어지고, 리더를 막으면 같은 판이 3회 중 3회 통과한다).
+
+    리더를 끊으면 셸이 답을 받아 무엇을 에코하든 화면에 못 닿는다(`harness.hush_pane` 머리말).
+    패널은 클라가 붙을 때 생기므로 「생긴 직후」에 막을 수는 없다 — 첫 레이아웃 뒤, 본문이 심기
+    전에 막는다. 그 전에 닿을 수 있는 것은 셸의 첫 프롬프트(0행)뿐이고 이 모듈은 0행을 안 잰다.
+    ⛔ `q=2` 를 실어 답을 없애는 식으로 고치지 않는다 — 그러면 시험이 재는 입력(앱이 답을
+    받는 평범한 `a=T`)이 바뀐다. ⛔ 셸을 죽이지도 않는다 — 답은 여전히 pty 로 나간다(서버가
+    답한다는 사실은 그대로이고, 그 답이 «화면으로 되돌아오는 길» 만 끊는다).
+    """
+    hush_pane(_server_pane(srv, app))
 
 
 def _terminal_bytes(app):
@@ -498,8 +534,7 @@ async def test_e2e_panel_placeholders_become_one_full_box_placement():
     호스트에 **그 상자 그대로** 배치 하나(c=7,r=3 · 자르기 없음)를 바이트 한 벌로 세우고, 칸은 상자 기준
     (줄, 열) 부호를 단다(맥 kitty 실측: 띠마다 그림 전체가 한 줄 높이로 쪼그라들던 결함 · 코멘트 251161)."""
     async def body(app, pilot, srv, writes):
-        pane = _server_pane(srv, app)
-        hush_pane(pane)     # 늦게 온 셸 시작 문구가 그림 칸을 덮어쓰지 않게
+        pane = _server_pane(srv, app)   # 셸의 입은 `_with_gfx_app` 이 이미 막았다(`_hush_shell`)
         ph = "".join("\x1b[%d;3H" % (2 + r) + "".join(cell_text(r, c) for c in range(7))
                      for r in range(3))
         pane.feed(_G(b"a=T,f=100,i=5,U=1,c=7,r=3,q=2", _png())

@@ -1,43 +1,24 @@
 {
   "kinds": [
     "confirm",
-    "form",
     "list",
-    "panel",
-    "prompt",
-    "table",
     "text"
   ],
   "sites": {
     "confirm": [
-      "pytmuxlib/mdir/__init__.py"
-    ],
-    "form": [
-      "pytmuxlib/claude/namesync/screenspec.py"
+      "pytmuxlib/closeask.py"
     ],
     "list": [
       "pytmuxlib/claude/prompthistory/__init__.py",
       "pytmuxlib/claude/resume/__init__.py",
       "pytmuxlib/claude/screenspec.py",
       "pytmuxlib/claude/turnspanel.py",
-      "pytmuxlib/mdir/__init__.py",
       "pytmuxlib/ncd/__init__.py",
       "pytmuxlib/p4changes/__init__.py"
-    ],
-    "panel": [
-      "pytmuxlib/mdir/__init__.py"
-    ],
-    "prompt": [
-      "pytmuxlib/claude/namesync/screenspec.py",
-      "pytmuxlib/mdir/__init__.py"
-    ],
-    "table": [
-      "pytmuxlib/claude/namesync/screenspec.py"
     ],
     "text": [
       "pytmuxlib/claude/screenspec.py",
       "pytmuxlib/claude/turnspanel.py",
-      "pytmuxlib/mdir/__init__.py",
       "pytmuxlib/p4changes/__init__.py"
     ]
   },

@@ -7,7 +7,6 @@
     "blocks",
     "claude",
     "ime",
-    "claude.namesync",
     "claude.prompthistory"
    ],
    "sites": [
@@ -21,7 +20,6 @@
     "blocks",
     "claude",
     "ime",
-    "claude.namesync",
     "claude.prompthistory"
    ],
    "sites": [
@@ -66,7 +64,6 @@
    "features": [
     "claude",
     "claude.exitbang",
-    "claude.namesync",
     "claude.prompthistory"
    ],
    "sites": [
@@ -78,7 +75,6 @@
    "hook": "pane_serialize",
    "features": [
     "claude",
-    "claude.namesync",
     "claude.prompthistory"
    ],
    "sites": [
@@ -90,7 +86,6 @@
    "hook": "pane_restore",
    "features": [
     "claude",
-    "claude.namesync",
     "claude.prompthistory"
    ],
    "sites": [
@@ -122,8 +117,7 @@
    "module": "life",
    "hook": "pane_osc",
    "features": [
-    "blocks",
-    "claude"
+    "blocks"
    ],
    "sites": [
     "serverpersist:_build_resume_node",
@@ -182,8 +176,7 @@
    "hook": "server_scan",
    "features": [
     "claude",
-    "claude.exitbang",
-    "claude.namesync"
+    "claude.exitbang"
    ],
    "sites": [
     "serverio:_flush_ticks"
@@ -381,6 +374,26 @@
   },
   {
    "module": "io",
+   "hook": "retired_screen",
+   "features": [
+    "claude.cmdmap"
+   ],
+   "sites": [
+    "servercmd:_cmd_plugin_action"
+   ]
+  },
+  {
+   "module": "io",
+   "hook": "retired_request",
+   "features": [
+    "claude.cmdmap"
+   ],
+   "sites": [
+    "servercmd:_retired_request"
+   ]
+  },
+  {
+   "module": "io",
    "hook": "blocks_command",
    "features": [
     "blocks"
@@ -432,35 +445,11 @@
   },
   {
    "module": "io",
-   "hook": "namesync_request",
-   "features": [
-    "claude.namesync"
-   ],
-   "sites": [
-    "servercmd:<module>",
-    "servercmd:<module>"
-   ]
-  },
-  {
-   "module": "io",
    "hook": "resume_request",
    "features": [
     "claude.resume"
    ],
    "sites": [
-    "servercmd:<module>",
-    "servercmd:<module>"
-   ]
-  },
-  {
-   "module": "io",
-   "hook": "mdir_request",
-   "features": [
-    "mdir"
-   ],
-   "sites": [
-    "servercmd:<module>",
-    "servercmd:<module>",
     "servercmd:<module>",
     "servercmd:<module>"
    ]
@@ -532,25 +521,13 @@
    "hook": "plugin_screen",
    "features": [
     "claude",
-    "claude.namesync",
     "claude.prompthistory",
     "claude.resume",
-    "mdir",
     "ncd",
     "p4changes"
    ],
    "sites": [
     "servercmd:_plugin_screen_reply"
-   ]
-  },
-  {
-   "module": "screens",
-   "hook": "plugin_screen_closed",
-   "features": [
-    "mdir"
-   ],
-   "sites": [
-    "servercmd:_send_plugin_screen_response"
    ]
   },
   {
@@ -692,11 +669,6 @@
     "cat": "Claude"
    },
    {
-    "name": "namesync",
-    "desc": "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux 탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)",
-    "cat": "Claude"
-   },
-   {
     "name": "prompt-history",
     "desc": "Claude 프롬프트 히스토리 팝업(`:`서 작성 중엔 직전 프롬프트 미리보기; 별칭 prompts·ph)",
     "cat": "Claude"
@@ -742,11 +714,6 @@
     "cat": "설정/기타"
    },
    {
-    "name": "mdir",
-    "desc": "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·정렬/필터·뷰어·압축 보기·F10 트리·F4 패널 cd(별칭 m)",
-    "cat": "탐색"
-   },
-   {
     "name": "ncd",
     "desc": "디렉토리 트리(Norton Change Directory 풍) — 루트→cwd 펼침·↑↓ 탐색·타이핑 찾기·Enter cd·⇧Enter/^O 새 패널(별칭 nc)",
     "cat": "탐색"
@@ -776,12 +743,8 @@
    "ime-autoswitch",
    "ime-autoswitch-mode",
    "ime-indicator",
-   "m",
-   "mdir",
-   "namesync",
    "nc",
    "ncd",
-   "nsync",
    "open-cal",
    "open-calendar",
    "open-clock",

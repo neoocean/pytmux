@@ -22,8 +22,10 @@ fn the_fixture_actually_measured_something() {
     // ★ 이 오라클이 먼저다. 픽스처가 비면 아래 단언들이 "빈 것 == 빈 것"이 되어
     //   **무엇을 해도 통과한다**(이 저장소가 여러 번 밟은 공허함).
     let fx = fixture();
-    assert!(fx.tags.len() >= 10, "뽑힌 태그가 너무 적다: {}", fx.tags.len());
-    assert_eq!(fx.tags.get("dir").map(String::as_str), Some("#ff5555"));
+    // (문턱은 파일 관리자 mdir 의 이름이 있을 때 «10 이상» 이었다 — pytmux-1057 에서 그 이름들이
+    //  걷혀 지금은 ncd 의 `cwd` 가 있는지를 본다.)
+    assert!(!fx.tags.is_empty(), "뽑힌 태그가 없다");
+    assert_eq!(fx.tags.get("cwd").map(String::as_str), Some("#ffff55"));
 }
 
 #[test]

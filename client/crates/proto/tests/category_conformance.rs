@@ -769,10 +769,10 @@ struct CmdKinds {
     #[serde(default)]
     server_runnable: Vec<String>,
     stateful: Vec<String>,
-    /// 은퇴한 명령(pytmux-880 · 정본 `cmdmap.RETIRED_REC_COMMANDS`) — 광고 밖이지만 친 사람에게 안내로 답한다.
+    /// 은퇴한 명령(pytmux-880 · 1056 · 정본 `cmdmap.RETIRED_COMMANDS`) — 광고 밖이지만 친 사람에게 안내로 답한다.
     #[serde(default)]
     retired: Vec<String>,
-    /// 은퇴한 이름 → 정본이 답하는 안내의 i18n 열쇠(`cmdmap.RETIRED_REC_COMMANDS` 그대로 · pytmux-934).
+    /// 은퇴한 이름 → 정본이 답하는 안내의 i18n 열쇠(`cmdmap.RETIRED_COMMANDS` 그대로 · pytmux-934).
     #[serde(default)]
     retired_notice: std::collections::BTreeMap<String, String>,
 }
@@ -789,7 +789,7 @@ fn cmd_kinds() -> CmdKinds {
 ///
 /// 어떻게 줄이나(셋 중 하나):
 /// - 플러그인이 **화면 스펙**을 내면(Tier C) `plugin_open` 경로가 그대로 산다 —
-///   `model`·`namesync` 처럼 정본에서 팝업인 것들이 그렇게 나갔다.
+///   `model`·`namesync` 처럼 정본에서 팝업인 것들이 그렇게 나갔다(둘 다 그 뒤 은퇴했다).
 /// - 상태를 바꾸는 것은 플러그인이 **`cmdmap`** 을 내면 서버가 받는다(pytmux-35) —
 ///   `capture-output`·`auto-launch`·`prompt-history-lines`·`ime-indicator` 가 그 길이다.
 /// - 그래도 서버가 못 하는 것만 **네이티브 어댑터**로 든다(위 `NATIVE_PLUGIN_COMMANDS`) —
@@ -845,7 +845,8 @@ fn the_command_kinds_fixture_actually_measured_something() {
     //   **무엇을 해도 통과한다**(이 저장소가 여러 번 밟은 공허함).
     let kinds = cmd_kinds();
     // pytmux-884(토큰 은퇴 B5): 토큰 팝업 이름 다섯·한도 판·모델이 은퇴해 29 — 바닥을 그만큼 내린다.
-    assert!(kinds.advertised.len() >= 25, "광고 목록이 너무 적다 — 생성기가 헛돌았다");
+    // 그 뒤 은퇴(REC · 파일 관리자 · pytmux-1056 의 이름 동기화)로 24.
+    assert!(kinds.advertised.len() >= 24, "광고 목록이 너무 적다 — 생성기가 헛돌았다");
     assert!(!kinds.with_screen.is_empty(), "화면 스펙이 하나도 없다 — 생성기가 헛돌았다");
     assert_eq!(
         kinds.advertised.len(),
@@ -854,13 +855,23 @@ fn the_command_kinds_fixture_actually_measured_something() {
     );
 }
 
-/// REC 명령의 이름과 로컬 안내를 정본 픽스처에 대조한다.
+/// 은퇴한 명령(REC · 파일 관리자 mdir · 이름 동기화)의 이름과 로컬 안내를 정본 픽스처에 대조한다.
 #[test]
 fn retired_commands_match_the_canon_and_are_answered_by_the_client() {
     let kinds = cmd_kinds();
     assert!(!kinds.retired.is_empty(), "은퇴 표가 비었다 — 생성기가 헛돌았거나 칸을 잃었다");
-    let ours: Vec<String> = base::cmdline::RETIRED_REC_COMMANDS.iter().map(|s| (*s).to_owned()).collect();
-    assert_eq!(ours, kinds.retired, "정본 cmdmap.RETIRED_REC_COMMANDS 와 base::cmdline::RETIRED_REC_COMMANDS 가 갈렸다");
+    let ours: Vec<String> = base::cmdline::retired_commands().iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(ours, kinds.retired, "정본 cmdmap.RETIRED_COMMANDS 와 base::cmdline::retired_commands() 가 갈렸다");
+    // 기능마다 제 안내다 — 열쇠가 섞이면(이름 동기화를 REC 글로 답하면) 운다.
+    for (names, key) in [
+        (base::cmdline::RETIRED_REC_COMMANDS, "ccmsg.retired_rec"),
+        (base::cmdline::RETIRED_MDIR_COMMANDS, "ccmsg.retired_mdir"),
+        (base::cmdline::RETIRED_NAMESYNC_COMMANDS, "ccmsg.retired_namesync"),
+    ] {
+        for name in names {
+            assert_eq!(kinds.retired_notice.get(*name).map(String::as_str), Some(key), "{name}");
+        }
+    }
     let keyed: Vec<&String> = kinds.retired_notice.keys().collect();
     assert_eq!(keyed, kinds.retired.iter().collect::<Vec<_>>(), "retired_notice 칸이 retired 와 갈렸다");
     let phrases: serde_json::Value =

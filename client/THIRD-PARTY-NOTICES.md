@@ -1,7 +1,7 @@
 # 서드파티 저작권 고지 (THIRD-PARTY NOTICES)
 
-`client/build/` 의 `pytmux-gui` 이진에 링크된 서드파티 크레이트와, 이진에 박힌 서드파티
-자산의 저작권 고지다. MIT·BSD·ISC·Zlib·Apache-2.0 은 **이진 재배포에도** 저작권 고지와
+`client/build/` 의 `pytmux-gui`·`pytmux-server` 이진에 링크된 서드파티 크레이트와, 이진에
+박히거나 이진 옆에 낱 파일로 함께 나가는 서드파티 자산의 저작권 고지다. MIT·BSD·ISC·Zlib·Apache-2.0 은 **이진 재배포에도** 저작권 고지와
 라이선스 전문의 재현을 요구한다 — 그래서 이 파일이 이진 옆에 함께 간다
 (`client/scripts/build_release.{sh,ps1}` 가 `build/` 로 복사한다).
 
@@ -14,12 +14,12 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 
 ## 무엇을 담나
 
-- **대상 이진**: `pytmux-gui` — `cargo tree -p gui -e no-dev`. 개발 의존은 이진에 안
-  들어가므로 뺐다.
+- **대상 이진**: `pytmux-gui` 와 `pytmux-server` — `cargo tree -p gui -p server -e no-dev` 의
+  합집합. 개발 의존은 이진에 안 들어가므로 뺐다.
 - **트리플 5개의 합집합**: `aarch64-apple-darwin` · `x86_64-apple-darwin` · `x86_64-unknown-linux-gnu` · `aarch64-unknown-linux-gnu` · `x86_64-pc-windows-msvc`.
   이진은 OS 마다 따로 굽지만 이 파일은 한 벌이라, 어느 상자에서 지어도 같은 바이트가
   나오도록 배포 대상 전부를 합쳤다.
-- **우리 크레이트 13개는 뺐다** — 전부 MIT 이고 `client/LICENSE-MIT` 가 덮는다.
+- **우리 크레이트 16개는 뺐다** — 전부 MIT 이고 `client/LICENSE-MIT` 가 덮는다.
   상류에서 가져온 것과 자체 구현의 경계는 `client/PROVENANCE.md`.
 - **소스 입수처**: 표의 «출처» 칸이 말한다. `crates.io` 인 것은
   `https://crates.io/crates/<이름>/<버전>` 에서 그 버전의 소스를 그대로 받을 수 있고,
@@ -38,16 +38,16 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 
 | 항목 | 수 |
 |---|---:|
-| 서드파티 크레이트 | 448 |
-| 라이선스 전문(중복 제거) | 225 |
-| 이진에 박힌 서드파티 자산 | 16 |
+| 서드파티 크레이트 | 455 |
+| 라이선스 전문(중복 제거) | 233 |
+| 이진에 박히거나 옆에 싣는 서드파티 자산 | 17 |
 | 전문을 안 싣는 크레이트 | 28 |
 
 **우리가 고른 라이선스**(듀얼은 하나를 고른다):
 
 | 라이선스 | 크레이트 | 의무 |
 |---|---:|---|
-| `MIT` | 393 | 고지 재현 |
+| `MIT` | 400 | 고지 재현 |
 | `Unicode-3.0` | 19 | 고지 재현 |
 | `Apache-2.0` | 15 | 고지 + NOTICE 재현 + 변경 고지 |
 | `BSD-3-Clause` | 10 | 고지 재현 + 이름 사용 금지 |
@@ -63,8 +63,8 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 
 | SPDX | 크레이트 |
 |---|---:|
-| `MIT OR Apache-2.0` | 190 |
-| `MIT` | 91 |
+| `MIT OR Apache-2.0` | 196 |
+| `MIT` | 92 |
 | `Apache-2.0 OR MIT` | 39 |
 | `MIT/Apache-2.0` | 33 |
 | `Unicode-3.0` | 19 |
@@ -94,28 +94,29 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 
 ## 1. 크레이트가 아닌 자산
 
-`include_bytes!` 로 이진 안에 들어간 것들이다.
+`include_bytes!` 로 이진 안에 들어갔거나, 이진 옆에 낱 파일로 함께 나가는 것들이다.
 
 | 자산 | 라이선스 | 왜 이진에 있나 | 전문 |
 |---|---|---|---|
-| Roboto (Regular) | `OFL-1.1` | 이미지 캐시의 SVG 렌더가 쓰는 기본 산세리프 — `warpui_core/src/image_cache.rs` | [L210](#l210) |
-| Google Books Ngram v3 English 1-grams (derived word list) | `CC-BY-3.0` | 한/영 자동 전환 판정의 영어 낱말 목록·바이그램 표 — `base::ime_autoswitch` 가 `pytmuxlib/ime/data/en_words.txt`·`en_bigrams.txt` 를 `include_str!` 로 싣는다(내장 서버 런타임 덩어리에도 같은 파일이 간다) | [L211](#l211) |
-| CPython 3.12 (Windows embeddable) | `PSF-2.0` | Windows 배포 이진의 **내장 서버 런타임**(pytmux-739) — pytmux 가 없는 상자에서 GUI 가 서버를 띄운다. `client/scripts/build_runtime.py` 가 굽고 `gui/build.rs` 가 `OUT_DIR/runtime.bin` 으로 싣는다 | [L212](#l212) |
-| wcwidth 0.9.6 | `MIT` | 내장 서버 런타임의 서버 의존(글자 폭) — 위와 같다 | [L213](#l213) |
-| pywinpty 3.0.3 | `MIT` | 내장 서버 런타임의 서버 의존(Windows ConPTY) — 위와 같다 | [L214](#l214) |
-| winpty (winpty.dll · winpty-agent.exe — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 이전 백엔드 — 위와 같다 | [L215](#l215) |
-| Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 호스트 — 위와 같다 | [L216](#l216) |
-| CPython 3.12 (macOS · python-build-standalone) | `PSF-2.0` | macOS 배포 이진의 **내장 서버 런타임**(pytmux-741) — Windows 판과 같은 장치. `build_runtime.py --target macos-arm64` 가 굽는다 | [L217](#l217) |
-| bzip2 1.0.x (macOS 내장 런타임의 libpython 에 정적 링크) | `bzip2-1.0.6` | macOS 내장 서버 런타임의 표준 모듈 `_bz2` — 위와 같다 | [L218](#l218) |
-| Expat (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `pyexpat` — 위와 같다 | [L219](#l219) |
-| libffi (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `_ctypes` — 위와 같다 | [L220](#l220) |
-| liblzma (XZ Utils) (macOS 내장 런타임의 libpython 에 정적 링크) | `0BSD` | macOS 내장 서버 런타임의 표준 모듈 `_lzma` — 위와 같다 | [L221](#l221) |
-| libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-3-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_uuid` — 위와 같다 | [L222](#l222) |
-| mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-2-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_decimal` — 위와 같다 | [L223](#l223) |
-| OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크) | `Apache-2.0` | macOS 내장 서버 런타임의 표준 모듈 `_ssl` · `_hashlib` — 위와 같다 | [L224](#l224) |
-| SQLite (macOS 내장 런타임의 libpython 에 정적 링크) | `blessing` | macOS 내장 서버 런타임의 표준 모듈 `_sqlite3` — 위와 같다 | [L225](#l225) |
+| Roboto (Regular) | `OFL-1.1` | 이미지 캐시의 SVG 렌더가 쓰는 기본 산세리프 — `warpui_core/src/image_cache.rs` | [L218](#l218) |
+| Google Books Ngram v3 English 1-grams (derived word list) | `CC-BY-3.0` | 한/영 자동 전환 판정의 영어 낱말 목록·바이그램 표 — `base::ime_autoswitch` 가 `pytmuxlib/ime/data/en_words.txt`·`en_bigrams.txt` 를 `include_str!` 로 싣는다(내장 서버 런타임 덩어리에도 같은 파일이 간다) | [L219](#l219) |
+| CPython 3.12 (Windows embeddable) | `PSF-2.0` | Windows 배포 이진의 **내장 서버 런타임**(pytmux-739) — pytmux 가 없는 상자에서 GUI 가 서버를 띄운다. `client/scripts/build_runtime.py` 가 굽고 `gui/build.rs` 가 `OUT_DIR/runtime.bin` 으로 싣는다 | [L220](#l220) |
+| wcwidth 0.9.6 | `MIT` | 내장 서버 런타임의 서버 의존(글자 폭) — 위와 같다 | [L221](#l221) |
+| pywinpty 3.0.3 | `MIT` | 내장 서버 런타임의 서버 의존(Windows ConPTY) — 위와 같다 | [L222](#l222) |
+| winpty (winpty.dll · winpty-agent.exe — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 이전 백엔드 — 위와 같다 | [L223](#l223) |
+| Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 호스트 — 위와 같다 | [L224](#l224) |
+| CPython 3.12 (macOS · python-build-standalone) | `PSF-2.0` | macOS 배포 이진의 **내장 서버 런타임**(pytmux-741) — Windows 판과 같은 장치. `build_runtime.py --target macos-arm64` 가 굽는다 | [L225](#l225) |
+| bzip2 1.0.x (macOS 내장 런타임의 libpython 에 정적 링크) | `bzip2-1.0.6` | macOS 내장 서버 런타임의 표준 모듈 `_bz2` — 위와 같다 | [L226](#l226) |
+| Expat (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `pyexpat` — 위와 같다 | [L227](#l227) |
+| libffi (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `_ctypes` — 위와 같다 | [L228](#l228) |
+| liblzma (XZ Utils) (macOS 내장 런타임의 libpython 에 정적 링크) | `0BSD` | macOS 내장 서버 런타임의 표준 모듈 `_lzma` — 위와 같다 | [L229](#l229) |
+| libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-3-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_uuid` — 위와 같다 | [L230](#l230) |
+| mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-2-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_decimal` — 위와 같다 | [L231](#l231) |
+| OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크) | `Apache-2.0` | macOS 내장 서버 런타임의 표준 모듈 `_ssl` · `_hashlib` — 위와 같다 | [L232](#l232) |
+| SQLite (macOS 내장 런타임의 libpython 에 정적 링크) | `blessing` | macOS 내장 서버 런타임의 표준 모듈 `_sqlite3` — 위와 같다 | [L233](#l233) |
+| Microsoft Terminal (OpenConsole.exe · conpty.dll — `client/build/conpty/` 에 낱 파일로 동봉) | `MIT` | Windows `pytmux-server` 의 ConPTY 호스트(pytmux-1044) — 이진 옆에 놓인다. `client/scripts/bundle_conpty.py` 가 pywinpty 휠의 것을 해시로 확인해 모은다 | [L224](#l224) |
 
-## 2. 서드파티 크레이트 (448)
+## 2. 서드파티 크레이트 (455)
 
 | 크레이트 | 버전 | 출처 | 선언 SPDX | 고른 것 | 전문 |
 |---|---|---|---|---|---|
@@ -152,189 +153,194 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | `bitflags` | 1.3.2 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L020](#l020) |
 | `bitflags` | 2.13.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
 | `block` | 0.1.6 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
+| `block-buffer` | 0.10.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L021](#l021) |
 | `block2` | 0.6.2 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `blocking` | 1.6.2 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
-| `bounded-vec-deque` | 0.1.1 | `crates.io` | `GPL-3.0+ OR BSD-3-Clause` | `BSD-3-Clause` | [L021](#l021) [L022](#l022) |
-| `bytemuck` | 1.24.0 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | [L023](#l023) |
-| `bytemuck_derive` | 1.10.2 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | [L023](#l023) |
+| `bounded-vec-deque` | 0.1.1 | `crates.io` | `GPL-3.0+ OR BSD-3-Clause` | `BSD-3-Clause` | [L022](#l022) [L023](#l023) |
+| `bytemuck` | 1.24.0 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | [L024](#l024) |
+| `bytemuck_derive` | 1.10.2 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | [L024](#l024) |
 | `byteorder` | 1.5.0 | `crates.io` | `Unlicense OR MIT` | `MIT` | [L005](#l005) [L006](#l006) |
 | `byteorder-lite` | 0.1.0 | `crates.io` | `Unlicense OR MIT` | `MIT` | [L006](#l006) |
-| `bytes` | 1.11.1 | `crates.io` | `MIT` | `MIT` | [L024](#l024) |
-| `calloop` | 0.13.0 | `crates.io` | `MIT` | `MIT` | [L025](#l025) |
-| `calloop-wayland-source` | 0.3.0 | `crates.io` | `MIT` | `MIT` | [L026](#l026) |
-| `cc` | 1.2.56 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L027](#l027) |
-| `cexpr` | 0.6.0 | `crates.io` | `Apache-2.0/MIT` | `MIT` | [L028](#l028) |
-| `cfb` | 0.7.3 | `crates.io` | `MIT` | `MIT` | [L029](#l029) |
-| `cfg-if` | 1.0.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L027](#l027) |
-| `cfg_aliases` | 0.2.1 | `crates.io` | `MIT` | `MIT` | [L030](#l030) [L031](#l031) |
-| `chrono` | 0.4.40 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L032](#l032) |
-| `clang-sys` | 1.8.1 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L033](#l033) |
+| `bytes` | 1.11.1 | `crates.io` | `MIT` | `MIT` | [L025](#l025) |
+| `calloop` | 0.13.0 | `crates.io` | `MIT` | `MIT` | [L026](#l026) |
+| `calloop-wayland-source` | 0.3.0 | `crates.io` | `MIT` | `MIT` | [L027](#l027) |
+| `cc` | 1.2.56 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L028](#l028) |
+| `cexpr` | 0.6.0 | `crates.io` | `Apache-2.0/MIT` | `MIT` | [L029](#l029) |
+| `cfb` | 0.7.3 | `crates.io` | `MIT` | `MIT` | [L030](#l030) |
+| `cfg-if` | 1.0.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L028](#l028) |
+| `cfg_aliases` | 0.2.1 | `crates.io` | `MIT` | `MIT` | [L031](#l031) [L032](#l032) |
+| `chrono` | 0.4.40 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L033](#l033) |
+| `clang-sys` | 1.8.1 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L034](#l034) |
 | `clipboard-win` | 5.4.1 | `crates.io` | `BSL-1.0` | `BSL-1.0` | — (배포에 전문을 안 실었다) |
-| `cocoa` | 0.26.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L034](#l034) [L035](#l035) |
-| `cocoa-foundation` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) |
-| `codespan-reporting` | 0.13.1 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L033](#l033) |
-| `color_quant` | 1.1.0 | `crates.io` | `MIT` | `MIT` | [L036](#l036) |
+| `cocoa` | 0.26.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) [L036](#l036) |
+| `cocoa-foundation` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L036](#l036) |
+| `codespan-reporting` | 0.13.1 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L034](#l034) |
+| `color_quant` | 1.1.0 | `crates.io` | `MIT` | `MIT` | [L037](#l037) |
 | `concurrent-queue` | 2.5.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
 | `convert_case` | 0.4.0 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
-| `core-foundation` | 0.10.1 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) |
-| `core-foundation-sys` | 0.8.7 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) |
-| `core-graphics` | 0.24.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L034](#l034) [L035](#l035) |
-| `core-graphics` | 0.25.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L034](#l034) [L035](#l035) |
-| `core-graphics-types` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) |
-| `core-graphics-types` | 0.2.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) |
-| `core-text` | 21.1.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L034](#l034) [L035](#l035) |
+| `core-foundation` | 0.10.1 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L036](#l036) |
+| `core-foundation-sys` | 0.8.7 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L036](#l036) |
+| `core-graphics` | 0.24.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) [L036](#l036) |
+| `core-graphics` | 0.25.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) [L036](#l036) |
+| `core-graphics-types` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L036](#l036) |
+| `core-graphics-types` | 0.2.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L036](#l036) |
+| `core-text` | 21.1.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) [L036](#l036) |
 | `core_maths` | 0.1.0 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
-| `cosmic-text` | 0.12.0 | `client/crates/cosmic-text ← https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068` | `MIT OR Apache-2.0` | `MIT` | [L037](#l037) |
-| `crc32fast` | 1.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L038](#l038) |
-| `crossbeam-channel` | 0.5.8 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) [L040](#l040) |
-| `crossbeam-deque` | 0.8.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) |
-| `crossbeam-epoch` | 0.9.15 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) |
-| `crossbeam-utils` | 0.8.21 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) |
-| `cstr` | 0.2.11 | `crates.io` | `MIT` | `MIT` | [L041](#l041) |
+| `cosmic-text` | 0.12.0 | `client/crates/cosmic-text ← https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068` | `MIT OR Apache-2.0` | `MIT` | [L038](#l038) |
+| `cpufeatures` | 0.2.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) |
+| `crc32fast` | 1.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L040](#l040) |
+| `crossbeam-channel` | 0.5.8 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L041](#l041) [L042](#l042) |
+| `crossbeam-deque` | 0.8.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L041](#l041) |
+| `crossbeam-epoch` | 0.9.15 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L041](#l041) |
+| `crossbeam-utils` | 0.8.21 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L041](#l041) |
+| `crypto-common` | 0.1.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L043](#l043) |
+| `cstr` | 0.2.11 | `crates.io` | `MIT` | `MIT` | [L044](#l044) |
 | `ctrlc` | 3.4.7 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L003](#l003) |
-| `cursor-icon` | 1.1.0 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L042](#l042) |
-| `dashmap` | 6.1.0 | `crates.io` | `MIT` | `MIT` | [L043](#l043) |
-| `data-url` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L044](#l044) |
-| `derivative` | 2.2.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L045](#l045) |
-| `derive_more` | 0.99.17 | `crates.io` | `MIT` | `MIT` | [L046](#l046) |
-| `dirs` | 6.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
-| `dirs-next` | 2.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
-| `dirs-sys` | 0.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
-| `dirs-sys-next` | 0.1.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
+| `cursor-icon` | 1.1.0 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L045](#l045) |
+| `dashmap` | 6.1.0 | `crates.io` | `MIT` | `MIT` | [L046](#l046) |
+| `data-url` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
+| `derivative` | 2.2.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L048](#l048) |
+| `derive_more` | 0.99.17 | `crates.io` | `MIT` | `MIT` | [L049](#l049) |
+| `digest` | 0.10.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L050](#l050) |
+| `dirs` | 6.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L051](#l051) |
+| `dirs-next` | 2.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L051](#l051) |
+| `dirs-sys` | 0.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L051](#l051) |
+| `dirs-sys-next` | 0.1.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L051](#l051) |
 | `dispatch` | 0.2.0 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `dispatch2` | 0.3.0 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `displaydoc` | 0.2.5 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `dlib` | 0.5.2 | `crates.io` | `MIT` | `MIT` | [L048](#l048) |
-| `document-features` | 0.2.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L049](#l049) |
-| `downcast-rs` | 1.2.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L050](#l050) |
-| `dpi` | 0.1.1 | `https://github.com/warpdotdev/winit.git?rev=a4e0ecb5f9626ccac9445a73dc28354b52423abc#a4e0ecb5` | `Apache-2.0` | `Apache-2.0` | [L051](#l051) |
+| `dlib` | 0.5.2 | `crates.io` | `MIT` | `MIT` | [L052](#l052) |
+| `document-features` | 0.2.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L053](#l053) |
+| `downcast-rs` | 1.2.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L054](#l054) |
+| `dpi` | 0.1.1 | `https://github.com/warpdotdev/winit.git?rev=a4e0ecb5f9626ccac9445a73dc28354b52423abc#a4e0ecb5` | `Apache-2.0` | `Apache-2.0` | [L055](#l055) |
 | `dwrote` | 0.11.5 | `https://github.com/warpdotdev/dwrote-rs?rev=a71ce6c0136f7d0954a9a8b181b5b2d8ace5eb9c#a71ce6c0` | `MPL-2.0` | `MPL-2.0` | — (배포에 전문을 안 실었다) |
-| `either` | 1.9.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L052](#l052) |
+| `either` | 1.9.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L056](#l056) |
 | `endi` | 1.1.0 | `crates.io` | `MIT` | `MIT` | [L003](#l003) |
 | `enum-iterator` | 1.4.1 | `crates.io` | `0BSD` | `0BSD` | — (배포에 전문을 안 실었다) |
 | `enum-iterator-derive` | 1.2.1 | `crates.io` | `0BSD` | `0BSD` | — (배포에 전문을 안 실었다) |
-| `enumflags2` | 0.7.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L053](#l053) |
-| `enumflags2_derive` | 0.7.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L054](#l054) |
-| `env_logger` | 0.10.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L055](#l055) |
-| `equivalent` | 1.0.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L056](#l056) |
-| `errno` | 0.3.10 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L057](#l057) |
-| `error-code` | 3.3.2 | `crates.io` | `BSL-1.0` | `BSL-1.0` | [L058](#l058) |
+| `enumflags2` | 0.7.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L057](#l057) |
+| `enumflags2_derive` | 0.7.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L058](#l058) |
+| `env_logger` | 0.10.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L059](#l059) |
+| `equivalent` | 1.0.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L060](#l060) |
+| `errno` | 0.3.10 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L061](#l061) |
+| `error-code` | 3.3.2 | `crates.io` | `BSL-1.0` | `BSL-1.0` | [L062](#l062) |
 | `event-listener` | 5.4.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
 | `event-listener-strategy` | 0.5.2 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
 | `fastrand` | 1.9.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
 | `fastrand` | 2.3.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
-| `fdeflate` | 0.3.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L059](#l059) |
-| `find-msvc-tools` | 0.1.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L027](#l027) |
-| `fixedbitset` | 0.5.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L060](#l060) |
-| `flate2` | 1.1.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L061](#l061) |
-| `float-cmp` | 0.9.0 | `crates.io` | `MIT` | `MIT` | [L062](#l062) |
-| `float-ord` | 0.3.2 | `crates.io` | `MIT / Apache-2.0` | `MIT` | [L063](#l063) |
-| `fnv` | 1.0.7 | `crates.io` | `Apache-2.0 / MIT` | `MIT` | [L064](#l064) |
-| `foldhash` | 0.1.5 | `crates.io` | `Zlib` | `Zlib` | [L065](#l065) |
-| `foldhash` | 0.2.0 | `crates.io` | `Zlib` | `Zlib` | [L065](#l065) |
+| `fdeflate` | 0.3.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L063](#l063) |
+| `find-msvc-tools` | 0.1.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L028](#l028) |
+| `fixedbitset` | 0.5.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L064](#l064) |
+| `flate2` | 1.1.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L065](#l065) |
+| `float-cmp` | 0.9.0 | `crates.io` | `MIT` | `MIT` | [L066](#l066) |
+| `float-ord` | 0.3.2 | `crates.io` | `MIT / Apache-2.0` | `MIT` | [L067](#l067) |
+| `fnv` | 1.0.7 | `crates.io` | `Apache-2.0 / MIT` | `MIT` | [L068](#l068) |
+| `foldhash` | 0.1.5 | `crates.io` | `Zlib` | `Zlib` | [L069](#l069) |
+| `foldhash` | 0.2.0 | `crates.io` | `Zlib` | `Zlib` | [L069](#l069) |
 | `font-kit` | 0.12.0 | `https://github.com/warpdotdev/font-kit?rev=a04b225ecb639bb850f21d05212cfdc7465000f3#a04b225e` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `font-types` | 0.7.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L066](#l066) |
-| `fontconfig` | 0.8.0 | `crates.io` | `MIT` | `MIT` | [L067](#l067) |
-| `fontconfig-parser` | 0.5.3 | `crates.io` | `MIT` | `MIT` | [L068](#l068) |
-| `fontdb` | 0.23.0 | `crates.io` | `MIT` | `MIT` | [L069](#l069) |
-| `foreign-types` | 0.5.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L070](#l070) |
-| `foreign-types-macros` | 0.2.3 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L070](#l070) |
-| `foreign-types-shared` | 0.3.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L070](#l070) |
-| `form_urlencoded` | 1.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L071](#l071) |
-| `freetype` | 0.7.2 | `crates.io` | `Apache-2.0 / MIT` | `MIT` | [L034](#l034) [L035](#l035) |
-| `freetype-sys` | 0.20.1 | `crates.io` | `MIT` | `MIT` | [L072](#l072) |
-| `futures` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-channel` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-core` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-executor` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-io` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
+| `font-types` | 0.7.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L070](#l070) |
+| `fontconfig` | 0.8.0 | `crates.io` | `MIT` | `MIT` | [L071](#l071) |
+| `fontconfig-parser` | 0.5.3 | `crates.io` | `MIT` | `MIT` | [L072](#l072) |
+| `fontdb` | 0.23.0 | `crates.io` | `MIT` | `MIT` | [L073](#l073) |
+| `foreign-types` | 0.5.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L074](#l074) |
+| `foreign-types-macros` | 0.2.3 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L074](#l074) |
+| `foreign-types-shared` | 0.3.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L074](#l074) |
+| `form_urlencoded` | 1.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L075](#l075) |
+| `freetype` | 0.7.2 | `crates.io` | `Apache-2.0 / MIT` | `MIT` | [L035](#l035) [L036](#l036) |
+| `freetype-sys` | 0.20.1 | `crates.io` | `MIT` | `MIT` | [L076](#l076) |
+| `futures` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-channel` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-core` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-executor` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-io` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
 | `futures-lite` | 1.13.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) [L014](#l014) |
 | `futures-lite` | 2.6.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) [L014](#l014) |
-| `futures-macro` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-sink` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-task` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `futures-util` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L073](#l073) |
-| `gethostname` | 1.1.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L074](#l074) |
-| `getrandom` | 0.2.16 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L075](#l075) |
-| `getrandom` | 0.3.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L076](#l076) |
-| `gif` | 0.14.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-macro` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-sink` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-task` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `futures-util` | 0.3.31 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L077](#l077) |
+| `generic-array` | 0.14.7 | `crates.io` | `MIT` | `MIT` | [L078](#l078) |
+| `gethostname` | 1.1.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L079](#l079) |
+| `getrandom` | 0.2.16 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L080](#l080) |
+| `getrandom` | 0.3.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L081](#l081) |
+| `gif` | 0.14.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L082](#l082) |
 | `gl_generator` | 0.14.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | — (배포에 전문을 안 실었다) |
 | `glob` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
-| `global-hotkey` | 0.7.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L078](#l078) [L079](#l079) |
+| `global-hotkey` | 0.7.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L083](#l083) [L084](#l084) |
 | `glow` | 0.17.0 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L003](#l003) |
-| `glutin_wgl_sys` | 0.6.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L080](#l080) |
-| `gpu-allocator` | 0.28.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L081](#l081) |
-| `half` | 2.6.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L082](#l082) |
-| `hash32` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L083](#l083) |
-| `hashbrown` | 0.14.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L084](#l084) |
-| `hashbrown` | 0.15.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L084](#l084) |
-| `hashbrown` | 0.16.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L084](#l084) |
-| `hashbrown` | 0.17.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L084](#l084) |
-| `heapless` | 0.8.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L085](#l085) |
-| `heck` | 0.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L086](#l086) |
-| `hex` | 0.4.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L087](#l087) |
+| `glutin_wgl_sys` | 0.6.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L085](#l085) |
+| `gpu-allocator` | 0.28.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L086](#l086) |
+| `half` | 2.6.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L087](#l087) |
+| `hash32` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L088](#l088) |
+| `hashbrown` | 0.14.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L089](#l089) |
+| `hashbrown` | 0.15.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L089](#l089) |
+| `hashbrown` | 0.16.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L089](#l089) |
+| `hashbrown` | 0.17.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L089](#l089) |
+| `heapless` | 0.8.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L090](#l090) |
+| `heck` | 0.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L091](#l091) |
+| `hex` | 0.4.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L092](#l092) |
 | `home` | 0.5.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `humantime` | 2.1.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L088](#l088) |
-| `iana-time-zone` | 0.1.64 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L089](#l089) |
-| `icu_collections` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_locid` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_locid_transform` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_locid_transform_data` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_normalizer` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_normalizer_data` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_properties` | 1.5.1 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_properties_data` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_provider` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `icu_provider_macros` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `idna` | 1.0.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L044](#l044) |
-| `idna_adapter` | 1.2.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L091](#l091) |
-| `image` | 0.25.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L059](#l059) |
-| `image-webp` | 0.2.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L059](#l059) |
-| `imagesize` | 0.14.0 | `crates.io` | `MIT` | `MIT` | [L092](#l092) |
-| `indexmap` | 2.12.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L093](#l093) |
-| `infer` | 0.19.0 | `crates.io` | `MIT` | `MIT` | [L094](#l094) |
-| `instant` | 0.1.12 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L095](#l095) |
-| `is-docker` | 0.2.0 | `crates.io` | `MIT` | `MIT` | [L096](#l096) |
-| `is-terminal` | 0.4.17 | `crates.io` | `MIT` | `MIT` | [L003](#l003) [L097](#l097) |
-| `is-wsl` | 0.4.0 | `crates.io` | `MIT` | `MIT` | [L096](#l096) |
-| `itertools` | 0.11.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L052](#l052) |
-| `itertools` | 0.13.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L052](#l052) |
-| `itertools` | 0.14.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L052](#l052) |
+| `humantime` | 2.1.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L093](#l093) |
+| `iana-time-zone` | 0.1.64 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L094](#l094) |
+| `icu_collections` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_locid` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_locid_transform` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_locid_transform_data` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_normalizer` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_normalizer_data` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_properties` | 1.5.1 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_properties_data` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_provider` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `icu_provider_macros` | 1.5.0 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `idna` | 1.0.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
+| `idna_adapter` | 1.2.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L096](#l096) |
+| `image` | 0.25.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L063](#l063) |
+| `image-webp` | 0.2.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L063](#l063) |
+| `imagesize` | 0.14.0 | `crates.io` | `MIT` | `MIT` | [L097](#l097) |
+| `indexmap` | 2.12.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L098](#l098) |
+| `infer` | 0.19.0 | `crates.io` | `MIT` | `MIT` | [L099](#l099) |
+| `instant` | 0.1.12 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L100](#l100) |
+| `is-docker` | 0.2.0 | `crates.io` | `MIT` | `MIT` | [L101](#l101) |
+| `is-terminal` | 0.4.17 | `crates.io` | `MIT` | `MIT` | [L003](#l003) [L102](#l102) |
+| `is-wsl` | 0.4.0 | `crates.io` | `MIT` | `MIT` | [L101](#l101) |
+| `itertools` | 0.11.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L056](#l056) |
+| `itertools` | 0.13.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L056](#l056) |
+| `itertools` | 0.14.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L056](#l056) |
 | `itoa` | 1.0.18 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `jobserver` | 0.1.32 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L027](#l027) |
-| `keyboard-types` | 0.7.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L098](#l098) |
+| `jobserver` | 0.1.32 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L028](#l028) |
+| `keyboard-types` | 0.7.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L103](#l103) |
 | `khronos-egl` | 6.0.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L003](#l003) |
 | `khronos_api` | 3.1.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | — (배포에 전문을 안 실었다) |
-| `kurbo` | 0.13.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L099](#l099) |
-| `lazy_static` | 1.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L100](#l100) |
-| `libc` | 0.2.186 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L101](#l101) |
-| `libloading` | 0.8.9 | `crates.io` | `ISC` | `ISC` | [L102](#l102) |
-| `libm` | 0.2.15 | `crates.io` | `MIT` | `MIT` | [L103](#l103) |
-| `linux-raw-sys` | 0.11.0 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L104](#l104) [L003](#l003) |
-| `linux-raw-sys` | 0.4.15 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L104](#l104) [L003](#l003) |
-| `litemap` | 0.7.4 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `litrs` | 1.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L105](#l105) |
-| `lock_api` | 0.4.14 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L106](#l106) |
+| `kurbo` | 0.13.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L104](#l104) |
+| `lazy_static` | 1.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L105](#l105) |
+| `libc` | 0.2.186 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L106](#l106) |
+| `libloading` | 0.8.9 | `crates.io` | `ISC` | `ISC` | [L107](#l107) |
+| `libm` | 0.2.15 | `crates.io` | `MIT` | `MIT` | [L108](#l108) |
+| `linux-raw-sys` | 0.11.0 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L109](#l109) [L003](#l003) |
+| `linux-raw-sys` | 0.4.15 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L109](#l109) [L003](#l003) |
+| `litemap` | 0.7.4 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `litrs` | 1.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L110](#l110) |
+| `lock_api` | 0.4.14 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L111](#l111) |
 | `log` | 0.4.29 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
 | `malloc_buf` | 0.0.6 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `memchr` | 2.7.6 | `crates.io` | `Unlicense OR MIT` | `MIT` | [L005](#l005) [L006](#l006) |
-| `memmap2` | 0.9.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L107](#l107) |
-| `memoffset` | 0.9.0 | `crates.io` | `MIT` | `MIT` | [L108](#l108) |
-| `minimal-lexical` | 0.2.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L003](#l003) [L109](#l109) |
-| `miniz_oxide` | 0.8.8 | `crates.io` | `MIT OR Zlib OR Apache-2.0` | `MIT` | [L110](#l110) [L111](#l111) |
-| `moxcms` | 0.7.11 | `crates.io` | `BSD-3-Clause OR Apache-2.0` | `BSD-3-Clause` | [L112](#l112) |
-| `naga` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `naga-types` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `native-dialog` | 0.7.0 | `crates.io` | `MIT` | `MIT` | [L114](#l114) |
-| `nix` | 0.26.4 | `crates.io` | `MIT` | `MIT` | [L115](#l115) |
-| `nix` | 0.30.1 | `crates.io` | `MIT` | `MIT` | [L115](#l115) |
-| `nom` | 7.1.3 | `crates.io` | `MIT` | `MIT` | [L116](#l116) |
-| `nom` | 8.0.0 | `crates.io` | `MIT` | `MIT` | [L116](#l116) |
-| `notify-rust` | 4.11.7 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L117](#l117) |
+| `memmap2` | 0.9.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L112](#l112) |
+| `memoffset` | 0.9.0 | `crates.io` | `MIT` | `MIT` | [L113](#l113) |
+| `minimal-lexical` | 0.2.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L003](#l003) [L114](#l114) |
+| `miniz_oxide` | 0.8.8 | `crates.io` | `MIT OR Zlib OR Apache-2.0` | `MIT` | [L115](#l115) [L116](#l116) |
+| `moxcms` | 0.7.11 | `crates.io` | `BSD-3-Clause OR Apache-2.0` | `BSD-3-Clause` | [L117](#l117) |
+| `naga` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `naga-types` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `native-dialog` | 0.7.0 | `crates.io` | `MIT` | `MIT` | [L119](#l119) |
+| `nix` | 0.26.4 | `crates.io` | `MIT` | `MIT` | [L120](#l120) |
+| `nix` | 0.30.1 | `crates.io` | `MIT` | `MIT` | [L120](#l120) |
+| `nom` | 7.1.3 | `crates.io` | `MIT` | `MIT` | [L121](#l121) |
+| `nom` | 8.0.0 | `crates.io` | `MIT` | `MIT` | [L121](#l121) |
+| `notify-rust` | 4.11.7 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L122](#l122) |
 | `num-derive` | 0.4.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
 | `num-traits` | 0.2.19 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
-| `num_cpus` | 1.16.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
-| `objc` | 0.2.7 | `https://github.com/warpdotdev/rust-objc.git?rev=5b656827fa9f863ef0eb22e444a3fedac009e78a#5b656827` | `MIT` | `MIT` | [L119](#l119) |
+| `num_cpus` | 1.16.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L123](#l123) |
+| `objc` | 0.2.7 | `https://github.com/warpdotdev/rust-objc.git?rev=5b656827fa9f863ef0eb22e444a3fedac009e78a#5b656827` | `MIT` | `MIT` | [L124](#l124) |
 | `objc2` | 0.6.3 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `objc2-app-kit` | 0.3.2 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `objc2-av-foundation` | 0.3.2 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | — (배포에 전문을 안 실었다) |
@@ -344,69 +350,69 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | `objc2-metal` | 0.3.2 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `objc2-quartz-core` | 0.3.2 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | — (배포에 전문을 안 실었다) |
 | `once_cell` | 1.21.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `open` | 5.3.3 | `crates.io` | `MIT` | `MIT` | [L120](#l120) |
-| `option-ext` | 0.2.0 | `crates.io` | `MPL-2.0` | `MPL-2.0` | [L121](#l121) |
-| `ordered-float` | 3.9.2 | `crates.io` | `MIT` | `MIT` | [L122](#l122) |
-| `ordered-float` | 5.3.0 | `crates.io` | `MIT` | `MIT` | [L122](#l122) |
+| `open` | 5.3.3 | `crates.io` | `MIT` | `MIT` | [L125](#l125) |
+| `option-ext` | 0.2.0 | `crates.io` | `MPL-2.0` | `MPL-2.0` | [L126](#l126) |
+| `ordered-float` | 3.9.2 | `crates.io` | `MIT` | `MIT` | [L127](#l127) |
+| `ordered-float` | 5.3.0 | `crates.io` | `MIT` | `MIT` | [L127](#l127) |
 | `ordered-stream` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `os_pipe` | 1.2.3 | `crates.io` | `MIT` | `MIT` | [L123](#l123) |
+| `os_pipe` | 1.2.3 | `crates.io` | `MIT` | `MIT` | [L128](#l128) |
 | `owned_ttf_parser` | 0.25.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L001](#l001) |
-| `parking` | 2.2.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) [L124](#l124) |
-| `parking_lot` | 0.12.5 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L106](#l106) |
-| `parking_lot_core` | 0.9.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L106](#l106) |
+| `parking` | 2.2.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) [L129](#l129) |
+| `parking_lot` | 0.12.5 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L111](#l111) |
+| `parking_lot_core` | 0.9.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L111](#l111) |
 | `pathdiff` | 0.2.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L003](#l003) |
 | `pathfinder_color` | 0.5.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | — (배포에 전문을 안 실었다) |
 | `pathfinder_geometry` | 0.5.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | — (배포에 전문을 안 실었다) |
-| `pathfinder_simd` | 0.5.4 | `https://github.com/warpdotdev/pathfinder.git?rev=34128a129ca6aee168fbc5060a4f21b4f7e486a9#34128a12` | `MIT OR Apache-2.0` | `MIT` | [L100](#l100) |
-| `percent-encoding` | 2.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L044](#l044) |
-| `petgraph` | 0.8.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L052](#l052) |
-| `pico-args` | 0.5.0 | `crates.io` | `MIT` | `MIT` | [L125](#l125) |
+| `pathfinder_simd` | 0.5.4 | `https://github.com/warpdotdev/pathfinder.git?rev=34128a129ca6aee168fbc5060a4f21b4f7e486a9#34128a12` | `MIT OR Apache-2.0` | `MIT` | [L105](#l105) |
+| `percent-encoding` | 2.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
+| `petgraph` | 0.8.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L056](#l056) |
+| `pico-args` | 0.5.0 | `crates.io` | `MIT` | `MIT` | [L130](#l130) |
 | `pin-project-lite` | 0.2.16 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
-| `pin-utils` | 0.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L126](#l126) |
+| `pin-utils` | 0.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L131](#l131) |
 | `piper` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `pkg-config` | 0.3.32 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L027](#l027) |
-| `png` | 0.18.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L127](#l127) |
+| `pkg-config` | 0.3.32 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L028](#l028) |
+| `png` | 0.18.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L132](#l132) |
 | `polling` | 3.11.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
-| `ppv-lite86` | 0.2.17 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L128](#l128) |
-| `presser` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L129](#l129) |
+| `ppv-lite86` | 0.2.17 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L133](#l133) |
+| `presser` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L134](#l134) |
 | `prettyplease` | 0.2.37 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `proc-macro-crate` | 3.3.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `proc-macro2` | 1.0.106 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `profiling` | 1.0.11 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L130](#l130) |
-| `pxfm` | 0.1.28 | `crates.io` | `BSD-3-Clause OR Apache-2.0` | `BSD-3-Clause` | [L112](#l112) |
-| `quick-error` | 2.0.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L131](#l131) |
-| `quick-xml` | 0.37.4 | `crates.io` | `MIT` | `MIT` | [L132](#l132) |
+| `profiling` | 1.0.11 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L135](#l135) |
+| `pxfm` | 0.1.28 | `crates.io` | `BSD-3-Clause OR Apache-2.0` | `BSD-3-Clause` | [L117](#l117) |
+| `quick-error` | 2.0.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L136](#l136) |
+| `quick-xml` | 0.37.4 | `crates.io` | `MIT` | `MIT` | [L137](#l137) |
 | `quote` | 1.0.45 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `rand` | 0.8.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L133](#l133) [L134](#l134) |
-| `rand_chacha` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L133](#l133) [L134](#l134) |
-| `rand_core` | 0.6.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L133](#l133) [L134](#l134) |
-| `range-alloc` | 0.1.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L135](#l135) |
-| `rangemap` | 1.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L136](#l136) |
-| `raw-window-handle` | 0.5.2 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L137](#l137) |
-| `raw-window-handle` | 0.6.2 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L137](#l137) |
-| `rayon` | 1.10.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L100](#l100) |
-| `rayon-core` | 1.12.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L100](#l100) |
-| `read-fonts` | 0.22.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L138](#l138) |
+| `rand` | 0.8.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L138](#l138) [L139](#l139) |
+| `rand_chacha` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L138](#l138) [L139](#l139) |
+| `rand_core` | 0.6.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L138](#l138) [L139](#l139) |
+| `range-alloc` | 0.1.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L140](#l140) |
+| `rangemap` | 1.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L141](#l141) |
+| `raw-window-handle` | 0.5.2 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L142](#l142) |
+| `raw-window-handle` | 0.6.2 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L142](#l142) |
+| `rayon` | 1.10.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L105](#l105) |
+| `rayon-core` | 1.12.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L105](#l105) |
+| `read-fonts` | 0.22.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L143](#l143) |
 | `regex` | 1.11.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
 | `regex-automata` | 0.4.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
 | `regex-syntax` | 0.8.5 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L020](#l020) |
-| `renderdoc-sys` | 1.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L139](#l139) |
-| `resvg` | 0.47.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L140](#l140) |
-| `rgb` | 0.8.50 | `crates.io` | `MIT` | `MIT` | [L141](#l141) |
-| `roxmltree` | 0.18.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L142](#l142) |
-| `roxmltree` | 0.21.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L142](#l142) |
+| `renderdoc-sys` | 1.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L144](#l144) |
+| `resvg` | 0.47.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L145](#l145) |
+| `rgb` | 0.8.50 | `crates.io` | `MIT` | `MIT` | [L146](#l146) |
+| `roxmltree` | 0.18.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L147](#l147) |
+| `roxmltree` | 0.21.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L147](#l147) |
 | `rstar` | 0.12.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | — (배포에 전문을 안 실었다) |
 | `rustc-hash` | 1.1.0 | `crates.io` | `Apache-2.0/MIT` | `MIT` | [L003](#l003) |
 | `rustc-hash` | 2.1.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
-| `rustc_version` | 0.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L106](#l106) |
-| `rustix` | 0.38.44 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L143](#l143) [L003](#l003) |
-| `rustix` | 1.1.2 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L143](#l143) [L003](#l003) |
+| `rustc_version` | 0.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L111](#l111) |
+| `rustix` | 0.38.44 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L148](#l148) [L003](#l003) |
+| `rustix` | 1.1.2 | `crates.io` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` | [L148](#l148) [L003](#l003) |
 | `rustversion` | 1.0.14 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `rustybuzz` | 0.20.1 | `crates.io` | `MIT` | `MIT` | [L144](#l144) |
-| `same-file` | 1.0.6 | `crates.io` | `Unlicense/MIT` | `MIT` | [L005](#l005) [L145](#l145) |
-| `scoped-tls` | 1.0.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L027](#l027) |
-| `scopeguard` | 1.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L146](#l146) |
-| `sctk-adwaita` | 0.10.1 | `crates.io` | `MIT` | `MIT` | [L147](#l147) |
+| `rustybuzz` | 0.20.1 | `crates.io` | `MIT` | `MIT` | [L149](#l149) |
+| `same-file` | 1.0.6 | `crates.io` | `Unlicense/MIT` | `MIT` | [L005](#l005) [L150](#l150) |
+| `scoped-tls` | 1.0.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L028](#l028) |
+| `scopeguard` | 1.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L151](#l151) |
+| `sctk-adwaita` | 0.10.1 | `crates.io` | `MIT` | `MIT` | [L152](#l152) |
 | `self_cell` | 1.2.1 | `crates.io` | `Apache-2.0 OR GPL-2.0-only` | `Apache-2.0` | — (배포에 전문을 안 실었다) |
 | `semver` | 1.0.20 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `serde` | 1.0.228 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
@@ -414,161 +420,163 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | `serde_derive` | 1.0.228 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `serde_json` | 1.0.150 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `serde_repr` | 0.1.20 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `shlex` | 1.3.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L148](#l148) |
-| `signal-hook-registry` | 1.4.1 | `crates.io` | `Apache-2.0/MIT` | `MIT` | [L149](#l149) |
-| `simd-adler32` | 0.3.7 | `crates.io` | `MIT` | `MIT` | [L150](#l150) |
-| `similar` | 2.7.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L074](#l074) |
-| `simplecss` | 0.2.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L151](#l151) |
-| `siphasher` | 1.0.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L152](#l152) |
-| `skrifa` | 0.22.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L066](#l066) |
-| `slab` | 0.4.9 | `crates.io` | `MIT` | `MIT` | [L153](#l153) |
-| `slotmap` | 1.0.6 | `crates.io` | `Zlib` | `Zlib` | [L154](#l154) |
-| `smallvec` | 1.15.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L155](#l155) |
-| `smithay-client-toolkit` | 0.19.2 | `crates.io` | `MIT` | `MIT` | [L025](#l025) |
+| `sha2` | 0.10.9 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L153](#l153) |
+| `shlex` | 1.3.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L154](#l154) |
+| `signal-hook-registry` | 1.4.1 | `crates.io` | `Apache-2.0/MIT` | `MIT` | [L155](#l155) |
+| `simd-adler32` | 0.3.7 | `crates.io` | `MIT` | `MIT` | [L156](#l156) |
+| `similar` | 2.7.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L079](#l079) |
+| `simplecss` | 0.2.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L157](#l157) |
+| `siphasher` | 1.0.1 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L158](#l158) |
+| `skrifa` | 0.22.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L070](#l070) |
+| `slab` | 0.4.9 | `crates.io` | `MIT` | `MIT` | [L159](#l159) |
+| `slotmap` | 1.0.6 | `crates.io` | `Zlib` | `Zlib` | [L160](#l160) |
+| `smallvec` | 1.15.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L161](#l161) |
+| `smithay-client-toolkit` | 0.19.2 | `crates.io` | `MIT` | `MIT` | [L026](#l026) |
 | `smol_str` | 0.2.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `spirv` | 0.4.0+sdk-1.4.341.0 | `crates.io` | `Apache-2.0` | `Apache-2.0` | — (배포에 전문을 안 실었다) |
-| `stable_deref_trait` | 1.2.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L156](#l156) |
-| `static_assertions` | 1.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L157](#l157) |
-| `strict-num` | 0.1.1 | `crates.io` | `MIT` | `MIT` | [L158](#l158) |
-| `strum` | 0.27.1 | `crates.io` | `MIT` | `MIT` | [L159](#l159) |
-| `strum_macros` | 0.27.1 | `crates.io` | `MIT` | `MIT` | [L159](#l159) |
-| `svgtypes` | 0.16.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L160](#l160) |
-| `swash` | 0.1.19 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L161](#l161) |
+| `stable_deref_trait` | 1.2.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L162](#l162) |
+| `static_assertions` | 1.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L163](#l163) |
+| `strict-num` | 0.1.1 | `crates.io` | `MIT` | `MIT` | [L164](#l164) |
+| `strum` | 0.27.1 | `crates.io` | `MIT` | `MIT` | [L165](#l165) |
+| `strum_macros` | 0.27.1 | `crates.io` | `MIT` | `MIT` | [L165](#l165) |
+| `svgtypes` | 0.16.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L166](#l166) |
+| `swash` | 0.1.19 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L167](#l167) |
 | `syn` | 1.0.109 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `syn` | 2.0.117 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
-| `synstructure` | 0.13.1 | `crates.io` | `MIT` | `MIT` | [L162](#l162) |
-| `sys-locale` | 0.3.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L163](#l163) |
-| `takecell` | 0.1.1 | `crates.io` | `MIT` | `MIT` | [L164](#l164) |
-| `tauri-winrt-notification` | 0.7.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L165](#l165) [L166](#l166) |
-| `tempfile` | 3.23.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L167](#l167) |
+| `synstructure` | 0.13.1 | `crates.io` | `MIT` | `MIT` | [L168](#l168) |
+| `sys-locale` | 0.3.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L169](#l169) |
+| `takecell` | 0.1.1 | `crates.io` | `MIT` | `MIT` | [L170](#l170) |
+| `tauri-winrt-notification` | 0.7.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L171](#l171) [L172](#l172) |
+| `tempfile` | 3.23.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L173](#l173) |
 | `termcolor` | 1.4.1 | `crates.io` | `Unlicense OR MIT` | `MIT` | [L005](#l005) [L006](#l006) |
 | `thiserror` | 1.0.63 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `thiserror` | 2.0.17 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `thiserror-impl` | 1.0.63 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `thiserror-impl` | 2.0.17 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L003](#l003) |
 | `tini` | 1.3.0 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | — (배포에 전문을 안 실었다) |
-| `tiny-skia` | 0.11.4 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L168](#l168) |
-| `tiny-skia` | 0.12.0 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L168](#l168) |
-| `tiny-skia-path` | 0.11.4 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L168](#l168) |
-| `tiny-skia-path` | 0.12.0 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L168](#l168) |
-| `tinystr` | 0.7.6 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `tinyvec` | 1.6.0 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | [L169](#l169) |
-| `tinyvec_macros` | 0.1.1 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L170](#l170) |
-| `titlecase` | 1.1.0 | `crates.io` | `MIT` | `MIT` | [L171](#l171) |
-| `tokio` | 1.50.0 | `crates.io` | `MIT` | `MIT` | [L172](#l172) |
-| `toml_datetime` | 0.6.11 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L055](#l055) |
-| `toml_edit` | 0.22.27 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L055](#l055) |
-| `tracing` | 0.1.44 | `crates.io` | `MIT` | `MIT` | [L173](#l173) |
-| `tracing-attributes` | 0.1.31 | `crates.io` | `MIT` | `MIT` | [L173](#l173) |
-| `tracing-core` | 0.1.36 | `crates.io` | `MIT` | `MIT` | [L173](#l173) |
-| `trait-set` | 0.3.0 | `crates.io` | `MIT` | `MIT` | [L174](#l174) |
-| `tree_magic_mini` | 3.2.2 | `crates.io` | `MIT` | `MIT` | [L175](#l175) |
-| `ttf-parser` | 0.25.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L160](#l160) |
-| `unicode-bidi` | 0.3.15 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L176](#l176) [L086](#l086) |
-| `unicode-bidi-mirroring` | 0.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L069](#l069) |
-| `unicode-ccc` | 0.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L069](#l069) |
-| `unicode-ident` | 1.0.12 | `crates.io` | `(MIT OR Apache-2.0) AND Unicode-DFS-2016` | `MIT AND Unicode-DFS-2016` | [L003](#l003) [L177](#l177) |
-| `unicode-linebreak` | 0.1.5 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L033](#l033) |
-| `unicode-properties` | 0.1.3 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L178](#l178) [L086](#l086) |
-| `unicode-script` | 0.5.5 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L179](#l179) |
-| `unicode-segmentation` | 1.11.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L178](#l178) [L086](#l086) |
-| `unicode-vo` | 0.1.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L151](#l151) |
-| `unicode-width` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L178](#l178) [L086](#l086) |
-| `url` | 2.5.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L044](#l044) |
-| `urlencoding` | 2.1.3 | `crates.io` | `MIT` | `MIT` | [L180](#l180) |
-| `usvg` | 0.47.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L140](#l140) |
-| `utf16_iter` | 1.0.5 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L181](#l181) [L182](#l182) |
-| `utf8_iter` | 1.0.4 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L183](#l183) [L182](#l182) |
-| `uuid` | 1.19.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L184](#l184) |
-| `vec1` | 1.10.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L185](#l185) |
-| `version-compare` | 0.1.1 | `crates.io` | `MIT` | `MIT` | [L186](#l186) |
-| `version_check` | 0.9.5 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L187](#l187) |
-| `versions` | 5.0.1 | `crates.io` | `MIT` | `MIT` | [L188](#l188) |
+| `tiny-skia` | 0.11.4 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L174](#l174) |
+| `tiny-skia` | 0.12.0 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L174](#l174) |
+| `tiny-skia-path` | 0.11.4 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L174](#l174) |
+| `tiny-skia-path` | 0.12.0 | `crates.io` | `BSD-3-Clause` | `BSD-3-Clause` | [L174](#l174) |
+| `tinystr` | 0.7.6 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `tinyvec` | 1.6.0 | `crates.io` | `Zlib OR Apache-2.0 OR MIT` | `MIT` | [L175](#l175) |
+| `tinyvec_macros` | 0.1.1 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L176](#l176) |
+| `titlecase` | 1.1.0 | `crates.io` | `MIT` | `MIT` | [L177](#l177) |
+| `tokio` | 1.50.0 | `crates.io` | `MIT` | `MIT` | [L178](#l178) |
+| `toml_datetime` | 0.6.11 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L059](#l059) |
+| `toml_edit` | 0.22.27 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L059](#l059) |
+| `tracing` | 0.1.44 | `crates.io` | `MIT` | `MIT` | [L179](#l179) |
+| `tracing-attributes` | 0.1.31 | `crates.io` | `MIT` | `MIT` | [L179](#l179) |
+| `tracing-core` | 0.1.36 | `crates.io` | `MIT` | `MIT` | [L179](#l179) |
+| `trait-set` | 0.3.0 | `crates.io` | `MIT` | `MIT` | [L180](#l180) |
+| `tree_magic_mini` | 3.2.2 | `crates.io` | `MIT` | `MIT` | [L181](#l181) |
+| `ttf-parser` | 0.25.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L166](#l166) |
+| `typenum` | 1.20.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L182](#l182) [L183](#l183) |
+| `unicode-bidi` | 0.3.15 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L184](#l184) [L091](#l091) |
+| `unicode-bidi-mirroring` | 0.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L073](#l073) |
+| `unicode-ccc` | 0.4.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L073](#l073) |
+| `unicode-ident` | 1.0.12 | `crates.io` | `(MIT OR Apache-2.0) AND Unicode-DFS-2016` | `MIT AND Unicode-DFS-2016` | [L003](#l003) [L185](#l185) |
+| `unicode-linebreak` | 0.1.5 | `crates.io` | `Apache-2.0` | `Apache-2.0` | [L034](#l034) |
+| `unicode-properties` | 0.1.3 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L186](#l186) [L091](#l091) |
+| `unicode-script` | 0.5.5 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L187](#l187) |
+| `unicode-segmentation` | 1.11.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L186](#l186) [L091](#l091) |
+| `unicode-vo` | 0.1.0 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L157](#l157) |
+| `unicode-width` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L186](#l186) [L091](#l091) |
+| `url` | 2.5.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L047](#l047) |
+| `urlencoding` | 2.1.3 | `crates.io` | `MIT` | `MIT` | [L188](#l188) |
+| `usvg` | 0.47.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L145](#l145) |
+| `utf16_iter` | 1.0.5 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L189](#l189) [L190](#l190) |
+| `utf8_iter` | 1.0.4 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L191](#l191) [L190](#l190) |
+| `uuid` | 1.19.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L192](#l192) |
+| `vec1` | 1.10.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L193](#l193) |
+| `version-compare` | 0.1.1 | `crates.io` | `MIT` | `MIT` | [L194](#l194) |
+| `version_check` | 0.9.5 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L195](#l195) |
+| `versions` | 5.0.1 | `crates.io` | `MIT` | `MIT` | [L196](#l196) |
 | `waker-fn` | 1.1.1 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L003](#l003) |
 | `walkdir` | 2.4.0 | `crates.io` | `Unlicense/MIT` | `MIT` | [L005](#l005) [L006](#l006) |
-| `wayland-backend` | 0.3.11 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-client` | 0.31.11 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-csd-frame` | 0.3.0 | `crates.io` | `MIT` | `MIT` | [L042](#l042) |
-| `wayland-cursor` | 0.31.8 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-protocols` | 0.32.9 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-protocols-plasma` | 0.3.9 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-protocols-wlr` | 0.3.9 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-scanner` | 0.31.7 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `wayland-sys` | 0.31.7 | `crates.io` | `MIT` | `MIT` | [L189](#l189) |
-| `weezl` | 0.1.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L190](#l190) |
-| `wfd` | 0.1.8 | `crates.io` | `MIT` | `MIT` | [L191](#l191) |
-| `wgpu` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `wgpu-core` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `wgpu-core-deps-windows-linux-android` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `wgpu-hal` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `wgpu-naga-bridge` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `wgpu-types` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L113](#l113) |
-| `which` | 4.4.2 | `crates.io` | `MIT` | `MIT` | [L192](#l192) |
-| `winapi` | 0.3.9 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L193](#l193) |
-| `winapi-util` | 0.1.11 | `crates.io` | `Unlicense OR MIT` | `MIT` | [L005](#l005) [L145](#l145) |
-| `windows` | 0.61.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows` | 0.62.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-collections` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-collections` | 0.3.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-core` | 0.61.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-core` | 0.62.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-future` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-future` | 0.3.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-implement` | 0.60.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-interface` | 0.59.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-link` | 0.1.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-link` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-numerics` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-numerics` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-result` | 0.3.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-result` | 0.4.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-strings` | 0.4.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-strings` | 0.5.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-sys` | 0.52.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-sys` | 0.59.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-sys` | 0.61.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-targets` | 0.52.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-threading` | 0.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-threading` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows-version` | 0.1.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `windows_x86_64_msvc` | 0.52.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L194](#l194) |
-| `winit` | 0.30.13 | `https://github.com/warpdotdev/winit.git?rev=a4e0ecb5f9626ccac9445a73dc28354b52423abc#a4e0ecb5` | `Apache-2.0` | `Apache-2.0` | [L051](#l051) |
-| `winnow` | 0.7.12 | `crates.io` | `MIT` | `MIT` | [L195](#l195) |
-| `winreg` | 0.55.0 | `crates.io` | `MIT` | `MIT` | [L196](#l196) |
-| `wio` | 0.2.2 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L197](#l197) |
-| `wl-clipboard-rs` | 0.9.3 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L198](#l198) |
-| `write16` | 1.0.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L199](#l199) [L182](#l182) |
-| `writeable` | 0.5.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
+| `wayland-backend` | 0.3.11 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-client` | 0.31.11 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-csd-frame` | 0.3.0 | `crates.io` | `MIT` | `MIT` | [L045](#l045) |
+| `wayland-cursor` | 0.31.8 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-protocols` | 0.32.9 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-protocols-plasma` | 0.3.9 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-protocols-wlr` | 0.3.9 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-scanner` | 0.31.7 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `wayland-sys` | 0.31.7 | `crates.io` | `MIT` | `MIT` | [L197](#l197) |
+| `weezl` | 0.1.12 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L198](#l198) |
+| `wfd` | 0.1.8 | `crates.io` | `MIT` | `MIT` | [L199](#l199) |
+| `wgpu` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `wgpu-core` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `wgpu-core-deps-windows-linux-android` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `wgpu-hal` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `wgpu-naga-bridge` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `wgpu-types` | 30.0.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L118](#l118) |
+| `which` | 4.4.2 | `crates.io` | `MIT` | `MIT` | [L200](#l200) |
+| `winapi` | 0.3.9 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L201](#l201) |
+| `winapi-util` | 0.1.11 | `crates.io` | `Unlicense OR MIT` | `MIT` | [L005](#l005) [L150](#l150) |
+| `windows` | 0.61.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows` | 0.62.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-collections` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-collections` | 0.3.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-core` | 0.61.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-core` | 0.62.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-future` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-future` | 0.3.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-implement` | 0.60.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-interface` | 0.59.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-link` | 0.1.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-link` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-numerics` | 0.2.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-numerics` | 0.3.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-result` | 0.3.4 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-result` | 0.4.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-strings` | 0.4.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-strings` | 0.5.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-sys` | 0.52.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-sys` | 0.59.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-sys` | 0.61.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-targets` | 0.52.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-threading` | 0.1.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-threading` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows-version` | 0.1.7 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `windows_x86_64_msvc` | 0.52.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L202](#l202) |
+| `winit` | 0.30.13 | `https://github.com/warpdotdev/winit.git?rev=a4e0ecb5f9626ccac9445a73dc28354b52423abc#a4e0ecb5` | `Apache-2.0` | `Apache-2.0` | [L055](#l055) |
+| `winnow` | 0.7.12 | `crates.io` | `MIT` | `MIT` | [L203](#l203) |
+| `winreg` | 0.55.0 | `crates.io` | `MIT` | `MIT` | [L204](#l204) |
+| `wio` | 0.2.2 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L205](#l205) |
+| `wl-clipboard-rs` | 0.9.3 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L206](#l206) |
+| `write16` | 1.0.0 | `crates.io` | `Apache-2.0 OR MIT` | `MIT` | [L207](#l207) [L190](#l190) |
+| `writeable` | 0.5.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
 | `x11-dl` | 2.21.0 | `crates.io` | `MIT` | `MIT` | [L003](#l003) |
-| `x11rb` | 0.13.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L200](#l200) |
-| `x11rb-protocol` | 0.13.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L200](#l200) |
-| `xcursor` | 0.3.4 | `crates.io` | `MIT` | `MIT` | [L201](#l201) |
-| `xkbcommon-dl` | 0.4.2 | `crates.io` | `MIT` | `MIT` | [L202](#l202) |
-| `xkeysym` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L203](#l203) |
-| `xml-rs` | 0.8.19 | `crates.io` | `MIT` | `MIT` | [L204](#l204) |
-| `xmlparser` | 0.13.6 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L151](#l151) |
-| `xmlwriter` | 0.1.0 | `crates.io` | `MIT` | `MIT` | [L205](#l205) |
-| `yazi` | 0.1.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L206](#l206) |
-| `yeslogic-fontconfig-sys` | 5.0.0 | `crates.io` | `MIT` | `MIT` | [L067](#l067) |
-| `yoke` | 0.7.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `yoke-derive` | 0.7.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `zbus` | 5.9.0 | `crates.io` | `MIT` | `MIT` | [L207](#l207) |
-| `zbus_macros` | 5.9.0 | `crates.io` | `MIT` | `MIT` | [L207](#l207) |
-| `zbus_names` | 4.2.0 | `crates.io` | `MIT` | `MIT` | [L207](#l207) |
-| `zeno` | 0.2.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L161](#l161) |
-| `zerocopy` | 0.7.32 | `crates.io` | `BSD-2-Clause OR Apache-2.0 OR MIT` | `MIT` | [L208](#l208) |
-| `zerofrom` | 0.1.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `zerofrom-derive` | 0.1.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `zerovec` | 0.10.4 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
-| `zerovec-derive` | 0.10.3 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L090](#l090) |
+| `x11rb` | 0.13.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L208](#l208) |
+| `x11rb-protocol` | 0.13.2 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L208](#l208) |
+| `xcursor` | 0.3.4 | `crates.io` | `MIT` | `MIT` | [L209](#l209) |
+| `xkbcommon-dl` | 0.4.2 | `crates.io` | `MIT` | `MIT` | [L210](#l210) |
+| `xkeysym` | 0.2.1 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L211](#l211) |
+| `xml-rs` | 0.8.19 | `crates.io` | `MIT` | `MIT` | [L212](#l212) |
+| `xmlparser` | 0.13.6 | `crates.io` | `MIT/Apache-2.0` | `MIT` | [L157](#l157) |
+| `xmlwriter` | 0.1.0 | `crates.io` | `MIT` | `MIT` | [L213](#l213) |
+| `yazi` | 0.1.6 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L214](#l214) |
+| `yeslogic-fontconfig-sys` | 5.0.0 | `crates.io` | `MIT` | `MIT` | [L071](#l071) |
+| `yoke` | 0.7.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `yoke-derive` | 0.7.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `zbus` | 5.9.0 | `crates.io` | `MIT` | `MIT` | [L215](#l215) |
+| `zbus_macros` | 5.9.0 | `crates.io` | `MIT` | `MIT` | [L215](#l215) |
+| `zbus_names` | 4.2.0 | `crates.io` | `MIT` | `MIT` | [L215](#l215) |
+| `zeno` | 0.2.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L167](#l167) |
+| `zerocopy` | 0.7.32 | `crates.io` | `BSD-2-Clause OR Apache-2.0 OR MIT` | `MIT` | [L216](#l216) |
+| `zerofrom` | 0.1.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `zerofrom-derive` | 0.1.5 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `zerovec` | 0.10.4 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
+| `zerovec-derive` | 0.10.3 | `crates.io` | `Unicode-3.0` | `Unicode-3.0` | [L095](#l095) |
 | `zmij` | 1.0.21 | `crates.io` | `MIT` | `MIT` | [L003](#l003) |
-| `zune-core` | 0.5.1 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L209](#l209) |
-| `zune-jpeg` | 0.5.12 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L209](#l209) |
-| `zvariant` | 5.6.0 | `crates.io` | `MIT` | `MIT` | [L207](#l207) |
-| `zvariant_derive` | 5.6.0 | `crates.io` | `MIT` | `MIT` | [L207](#l207) |
+| `zune-core` | 0.5.1 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L217](#l217) |
+| `zune-jpeg` | 0.5.12 | `crates.io` | `MIT OR Apache-2.0 OR Zlib` | `MIT` | [L217](#l217) |
+| `zvariant` | 5.6.0 | `crates.io` | `MIT` | `MIT` | [L215](#l215) |
+| `zvariant_derive` | 5.6.0 | `crates.io` | `MIT` | `MIT` | [L215](#l215) |
 | `zvariant_utils` | 3.2.0 | `crates.io` | `MIT` | `MIT` | [L003](#l003) |
 
-## 3. 라이선스 전문 (225)
+## 3. 라이선스 전문 (233)
 
 ### L001
 
@@ -1542,6 +1550,40 @@ DEALINGS IN THE SOFTWARE.
 
 ### L021
 
+*파일*: LICENSE-MIT
+
+*적용*: `block-buffer v0.10.4`
+
+````text
+Copyright (c) 2018-2019 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### L022
+
 *파일*: LICENSE
 
 *적용*: `bounded-vec-deque v0.1.1`
@@ -1557,7 +1599,7 @@ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE. See either of its licenses for more details.
 ````
 
-### L022
+### L023
 
 *파일*: LICENSE-BSD
 
@@ -1575,7 +1617,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### L023
+### L024
 
 *파일*: LICENSE-MIT
 
@@ -1593,7 +1635,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L024
+### L025
 
 *파일*: LICENSE
 
@@ -1627,7 +1669,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L025
+### L026
 
 *파일*: LICENSE.txt
 
@@ -1655,7 +1697,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L026
+### L027
 
 *파일*: LICENSE.txt
 
@@ -1683,7 +1725,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L027
+### L028
 
 *파일*: LICENSE-MIT
 
@@ -1717,7 +1759,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L028
+### L029
 
 *파일*: LICENSE-MIT
 
@@ -1751,7 +1793,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L029
+### L030
 
 *파일*: LICENSE
 
@@ -1781,7 +1823,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L030
+### L031
 
 *파일*: LICENSE
 
@@ -1799,7 +1841,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L031
+### L032
 
 *파일*: NOTICES.md
 
@@ -1834,7 +1876,7 @@ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::tar
 ---
 ````
 
-### L032
+### L033
 
 *파일*: LICENSE.txt
 
@@ -2082,7 +2124,7 @@ limitations under the License.
 ~~~~
 ````
 
-### L033
+### L034
 
 *파일*: LICENSE · LICENSE.txt
 
@@ -2292,7 +2334,7 @@ limitations under the License.
    limitations under the License.
 ````
 
-### L034
+### L035
 
 *파일*: COPYRIGHT
 
@@ -2306,7 +2348,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ````
 
-### L035
+### L036
 
 *파일*: LICENSE-MIT
 
@@ -2340,7 +2382,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L036
+### L037
 
 *파일*: LICENSE
 
@@ -2370,7 +2412,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L037
+### L038
 
 *파일*: LICENSE-MIT
 
@@ -2400,7 +2442,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L038
+### L039
+
+*파일*: LICENSE-MIT
+
+*적용*: `cpufeatures v0.2.9`
+
+````text
+Copyright (c) 2020 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### L040
 
 *파일*: LICENSE-MIT
 
@@ -2430,7 +2506,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L039
+### L041
 
 *파일*: LICENSE-MIT
 
@@ -2466,7 +2542,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L040
+### L042
 
 *파일*: LICENSE-THIRD-PARTY
 
@@ -3068,7 +3144,41 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### L041
+### L043
+
+*파일*: LICENSE-MIT
+
+*적용*: `crypto-common v0.1.6`
+
+````text
+Copyright (c) 2021 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### L044
 
 *파일*: LICENSE
 
@@ -3102,7 +3212,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L042
+### L045
 
 *파일*: LICENSE · LICENSE-MIT
 
@@ -3130,7 +3240,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L043
+### L046
 
 *파일*: LICENSE
 
@@ -3160,7 +3270,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L044
+### L047
 
 *파일*: LICENSE-MIT
 
@@ -3194,7 +3304,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L045
+### L048
 
 *파일*: LICENSE-MIT
 
@@ -3222,7 +3332,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L046
+### L049
 
 *파일*: LICENSE
 
@@ -3252,7 +3362,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L047
+### L050
+
+*파일*: LICENSE-MIT
+
+*적용*: `digest v0.10.7`
+
+````text
+Copyright (c) 2017 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### L051
 
 *파일*: LICENSE-MIT
 
@@ -3280,7 +3424,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L048
+### L052
 
 *파일*: LICENSE.txt
 
@@ -3308,7 +3452,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L049
+### L053
 
 *파일*: LICENSE-MIT
 
@@ -3336,7 +3480,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L050
+### L054
 
 *파일*: LICENSE-MIT
 
@@ -3370,7 +3514,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L051
+### L055
 
 *파일*: LICENSE
 
@@ -3580,7 +3724,7 @@ Apache License
    limitations under the License.
 ````
 
-### L052
+### L056
 
 *파일*: LICENSE-MIT
 
@@ -3614,7 +3758,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L053
+### L057
 
 *파일*: LICENSE-MIT
 
@@ -3648,7 +3792,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L054
+### L058
 
 *파일*: LICENSE-MIT
 
@@ -3682,7 +3826,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L055
+### L059
 
 *파일*: LICENSE-MIT
 
@@ -3710,7 +3854,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L056
+### L060
 
 *파일*: LICENSE-MIT
 
@@ -3744,7 +3888,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L057
+### L061
 
 *파일*: LICENSE-MIT
 
@@ -3778,7 +3922,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L058
+### L062
 
 *파일*: LICENSE
 
@@ -3810,7 +3954,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L059
+### L063
 
 *파일*: LICENSE-MIT
 
@@ -3844,7 +3988,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L060
+### L064
 
 *파일*: LICENSE-MIT
 
@@ -3878,7 +4022,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L061
+### L065
 
 *파일*: LICENSE-MIT
 
@@ -3912,7 +4056,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L062
+### L066
 
 *파일*: LICENSE
 
@@ -3940,7 +4084,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ````
 
-### L063
+### L067
 
 *파일*: LICENSE-MIT
 
@@ -3968,7 +4112,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L064
+### L068
 
 *파일*: LICENSE-MIT
 
@@ -4002,7 +4146,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L065
+### L069
 
 *파일*: LICENSE
 
@@ -4030,7 +4174,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### L066
+### L070
 
 *파일*: LICENSE-MIT
 
@@ -4064,7 +4208,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L067
+### L071
 
 *파일*: LICENSE
 
@@ -4097,7 +4241,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L068
+### L072
 
 *파일*: LICENSE
 
@@ -4127,7 +4271,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L069
+### L073
 
 *파일*: LICENSE · LICENSE-MIT
 
@@ -4157,7 +4301,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L070
+### L074
 
 *파일*: LICENSE-MIT
 
@@ -4185,7 +4329,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L071
+### L075
 
 *파일*: LICENSE-MIT
 
@@ -4219,7 +4363,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L072
+### L076
 
 *파일*: LICENSE
 
@@ -4249,7 +4393,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L073
+### L077
 
 *파일*: LICENSE-MIT
 
@@ -4284,7 +4428,37 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L074
+### L078
+
+*파일*: LICENSE
+
+*적용*: `generic-array v0.14.7`
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2015 Bartłomiej Kamiński
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+### L079
 
 *파일*: LICENSE
 
@@ -4494,7 +4668,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### L075
+### L080
 
 *파일*: LICENSE-MIT
 
@@ -4529,7 +4703,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L076
+### L081
 
 *파일*: LICENSE-MIT
 
@@ -4564,7 +4738,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L077
+### L082
 
 *파일*: LICENSE-MIT
 
@@ -4594,7 +4768,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L078
+### L083
 
 *파일*: LICENSE-MIT
 
@@ -4624,7 +4798,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L079
+### L084
 
 *파일*: LICENSE.spdx
 
@@ -4652,7 +4826,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/global-hotkey.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### L080
+### L085
 
 *파일*: LICENSE
 
@@ -4862,7 +5036,7 @@ Apache License
    limitations under the License.
 ````
 
-### L081
+### L086
 
 *파일*: LICENSE-MIT
 
@@ -4878,7 +5052,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L082
+### L087
 
 *파일*: LICENSE-MIT
 
@@ -4906,7 +5080,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L083
+### L088
 
 *파일*: LICENSE-MIT
 
@@ -4940,7 +5114,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L084
+### L089
 
 *파일*: LICENSE-MIT
 
@@ -4974,7 +5148,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L085
+### L090
 
 *파일*: LICENSE-MIT
 
@@ -5008,7 +5182,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L086
+### L091
 
 *파일*: LICENSE-MIT
 
@@ -5042,7 +5216,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L087
+### L092
 
 *파일*: LICENSE-MIT
 
@@ -5071,7 +5245,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L088
+### L093
 
 *파일*: LICENSE-MIT
 
@@ -5106,7 +5280,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L089
+### L094
 
 *파일*: LICENSE-MIT
 
@@ -5140,7 +5314,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L090
+### L095
 
 *파일*: LICENSE
 
@@ -5195,7 +5369,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-### L091
+### L096
 
 *파일*: LICENSE-MIT
 
@@ -5229,7 +5403,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L092
+### L097
 
 *파일*: LICENSE
 
@@ -5259,7 +5433,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L093
+### L098
 
 *파일*: LICENSE-MIT
 
@@ -5293,7 +5467,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L094
+### L099
 
 *파일*: LICENSE
 
@@ -5323,7 +5497,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L095
+### L100
 
 *파일*: LICENSE
 
@@ -5359,7 +5533,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### L096
+### L101
 
 *파일*: LICENSE
 
@@ -5389,7 +5563,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L097
+### L102
 
 *파일*: LICENSE-MIT-atty
 
@@ -5421,7 +5595,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L098
+### L103
 
 *파일*: LICENSE-MIT
 
@@ -5449,7 +5623,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L099
+### L104
 
 *파일*: LICENSE-MIT
 
@@ -5483,7 +5657,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L100
+### L105
 
 *파일*: LICENSE-MIT
 
@@ -5517,7 +5691,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L101
+### L106
 
 *파일*: LICENSE-MIT
 
@@ -5551,7 +5725,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L102
+### L107
 
 *파일*: LICENSE
 
@@ -5572,7 +5746,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ````
 
-### L103
+### L108
 
 *파일*: LICENSE.txt
 
@@ -5839,7 +6013,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ````
 
-### L104
+### L109
 
 *파일*: COPYRIGHT
 
@@ -5877,7 +6051,7 @@ is licensed under:
 at your option.
 ````
 
-### L105
+### L110
 
 *파일*: LICENSE-MIT
 
@@ -5911,7 +6085,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L106
+### L111
 
 *파일*: LICENSE-MIT
 
@@ -5945,7 +6119,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L107
+### L112
 
 *파일*: LICENSE-MIT
 
@@ -5980,7 +6154,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L108
+### L113
 
 *파일*: LICENSE
 
@@ -6008,7 +6182,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L109
+### L114
 
 *파일*: LICENSE.md
 
@@ -6054,7 +6228,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### L110
+### L115
 
 *파일*: LICENSE
 
@@ -6088,7 +6262,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L111
+### L116
 
 *파일*: LICENSE-MIT.md
 
@@ -6121,7 +6295,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L112
+### L117
 
 *파일*: LICENSE.md
 
@@ -6156,7 +6330,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### L113
+### L118
 
 *파일*: LICENSE.MIT
 
@@ -6186,7 +6360,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L114
+### L119
 
 *파일*: LICENSE
 
@@ -6216,7 +6390,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L115
+### L120
 
 *파일*: LICENSE
 
@@ -6246,7 +6420,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L116
+### L121
 
 *파일*: LICENSE
 
@@ -6275,7 +6449,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L117
+### L122
 
 *파일*: LICENSE-MIT
 
@@ -6305,7 +6479,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L118
+### L123
 
 *파일*: LICENSE-MIT
 
@@ -6333,7 +6507,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L119
+### L124
 
 *파일*: LICENSE.txt
 
@@ -6363,7 +6537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L120
+### L125
 
 *파일*: LICENSE.md
 
@@ -6397,7 +6571,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L121
+### L126
 
 *파일*: LICENSE.txt
 
@@ -6779,7 +6953,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-### L122
+### L127
 
 *파일*: LICENSE-MIT
 
@@ -6813,7 +6987,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L123
+### L128
 
 *파일*: LICENSE
 
@@ -6841,7 +7015,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L124
+### L129
 
 *파일*: LICENSE-THIRD-PARTY
 
@@ -6859,7 +7033,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ````
 
-### L125
+### L130
 
 *파일*: LICENSE
 
@@ -6887,7 +7061,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L126
+### L131
 
 *파일*: LICENSE-MIT
 
@@ -6921,7 +7095,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L127
+### L132
 
 *파일*: LICENSE-MIT
 
@@ -6955,7 +7129,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L128
+### L133
 
 *파일*: LICENSE-MIT
 
@@ -6989,7 +7163,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L129
+### L134
 
 *파일*: LICENSE-MIT
 
@@ -7023,7 +7197,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L130
+### L135
 
 *파일*: LICENSE-MIT
 
@@ -7053,7 +7227,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L131
+### L136
 
 *파일*: LICENSE-MIT
 
@@ -7081,7 +7255,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L132
+### L137
 
 *파일*: LICENSE-MIT.md
 
@@ -7113,7 +7287,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L133
+### L138
 
 *파일*: COPYRIGHT
 
@@ -7134,7 +7308,7 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ````
 
-### L134
+### L139
 
 *파일*: LICENSE-MIT
 
@@ -7169,7 +7343,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L135
+### L140
 
 *파일*: LICENSE.MIT
 
@@ -7199,7 +7373,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L136
+### L141
 
 *파일*: LICENSE-MIT
 
@@ -7215,7 +7389,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L137
+### L142
 
 *파일*: LICENSE-MIT.md
 
@@ -7245,7 +7419,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L138
+### L143
 
 *파일*: LICENSE-MIT
 
@@ -7259,7 +7433,7 @@ SOFTWARE.
   MIT 는 저작권 줄이 본문의 일부라, 지어 붙이면 저작권자를 발명하는 것이 된다.
 ````
 
-### L139
+### L144
 
 *파일*: LICENSE-MIT
 
@@ -7293,7 +7467,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L140
+### L145
 
 *파일*: LICENSE-MIT
 
@@ -7327,7 +7501,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L141
+### L146
 
 *파일*: LICENSE
 
@@ -7357,7 +7531,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L142
+### L147
 
 *파일*: LICENSE-MIT
 
@@ -7387,7 +7561,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L143
+### L148
 
 *파일*: COPYRIGHT
 
@@ -7425,7 +7599,7 @@ is licensed under:
 at your option.
 ````
 
-### L144
+### L149
 
 *파일*: LICENSE
 
@@ -7456,7 +7630,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L145
+### L150
 
 *파일*: LICENSE-MIT
 
@@ -7486,7 +7660,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L146
+### L151
 
 *파일*: LICENSE-MIT
 
@@ -7520,7 +7694,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L147
+### L152
 
 *파일*: LICENSE
 
@@ -7550,7 +7724,43 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L148
+### L153
+
+*파일*: LICENSE-MIT
+
+*적용*: `sha2 v0.10.9`
+
+````text
+Copyright (c) 2006-2009 Graydon Hoare
+Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2016 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### L154
 
 *파일*: LICENSE-MIT
 
@@ -7580,7 +7790,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L149
+### L155
 
 *파일*: LICENSE-MIT
 
@@ -7614,7 +7824,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L150
+### L156
 
 *파일*: LICENSE.md
 
@@ -7644,7 +7854,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L151
+### L157
 
 *파일*: LICENSE-MIT
 
@@ -7674,7 +7884,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L152
+### L158
 
 *파일*: COPYING
 
@@ -7690,7 +7900,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ````
 
-### L153
+### L159
 
 *파일*: LICENSE
 
@@ -7724,7 +7934,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L154
+### L160
 
 *파일*: LICENSE
 
@@ -7752,7 +7962,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ````
 
-### L155
+### L161
 
 *파일*: LICENSE-MIT
 
@@ -7786,7 +7996,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L156
+### L162
 
 *파일*: LICENSE-MIT
 
@@ -7820,7 +8030,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L157
+### L163
 
 *파일*: LICENSE-MIT
 
@@ -7850,7 +8060,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L158
+### L164
 
 *파일*: LICENSE
 
@@ -7878,7 +8088,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L159
+### L165
 
 *파일*: LICENSE
 
@@ -7908,7 +8118,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L160
+### L166
 
 *파일*: LICENSE-MIT
 
@@ -7936,7 +8146,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L161
+### L167
 
 *파일*: LICENSE-MIT
 
@@ -7970,7 +8180,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L162
+### L168
 
 *파일*: LICENSE
 
@@ -7986,7 +8196,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L163
+### L169
 
 *파일*: LICENSE-MIT
 
@@ -8016,7 +8226,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L164
+### L170
 
 *파일*: LICENSE
 
@@ -8046,7 +8256,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L165
+### L171
 
 *파일*: LICENSE.spdx
 
@@ -8074,7 +8284,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/winrt-notification.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### L166
+### L172
 
 *파일*: LICENSE_MIT
 
@@ -8104,7 +8314,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L167
+### L173
 
 *파일*: LICENSE-MIT
 
@@ -8138,7 +8348,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L168
+### L174
 
 *파일*: LICENSE
 
@@ -8177,7 +8387,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### L169
+### L175
 
 *파일*: LICENSE-MIT.md
 
@@ -8191,7 +8401,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L170
+### L176
 
 *파일*: LICENSE-MIT.md
 
@@ -8221,7 +8431,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L171
+### L177
 
 *파일*: LICENSE
 
@@ -8259,7 +8469,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L172
+### L178
 
 *파일*: LICENSE
 
@@ -8289,7 +8499,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L173
+### L179
 
 *파일*: LICENSE
 
@@ -8323,7 +8533,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L174
+### L180
 
 *파일*: LICENSE
 
@@ -8357,7 +8567,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L175
+### L181
 
 *파일*: LICENSE
 
@@ -8387,7 +8597,47 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L176
+### L182
+
+*파일*: LICENSE
+
+*적용*: `typenum v1.20.0`
+
+````text
+MIT OR Apache-2.0
+````
+
+### L183
+
+*파일*: LICENSE-MIT
+
+*적용*: `typenum v1.20.0`
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2014 Paho Lurie-Gregg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+### L184
 
 *파일*: COPYRIGHT
 
@@ -8404,7 +8654,7 @@ carrying such notice may not be copied, modified, or distributed except
 according to those terms.
 ````
 
-### L177
+### L185
 
 *파일*: LICENSE-UNICODE
 
@@ -8459,7 +8709,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 ````
 
-### L178
+### L186
 
 *파일*: COPYRIGHT
 
@@ -8475,7 +8725,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 ````
 
-### L179
+### L187
 
 *파일*: LICENSE-MIT
 
@@ -8511,7 +8761,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L180
+### L188
 
 *파일*: LICENSE
 
@@ -8540,7 +8790,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L181
+### L189
 
 *파일*: COPYRIGHT
 
@@ -8591,7 +8841,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### L182
+### L190
 
 *파일*: LICENSE-MIT
 
@@ -8625,7 +8875,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L183
+### L191
 
 *파일*: COPYRIGHT
 
@@ -8676,7 +8926,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### L184
+### L192
 
 *파일*: LICENSE-MIT
 
@@ -8711,7 +8961,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L185
+### L193
 
 *파일*: LICENSE-MIT
 
@@ -8727,7 +8977,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L186
+### L194
 
 *파일*: LICENSE
 
@@ -8755,7 +9005,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L187
+### L195
 
 *파일*: LICENSE-MIT
 
@@ -8783,7 +9033,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L188
+### L196
 
 *파일*: LICENSE
 
@@ -8813,7 +9063,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L189
+### L197
 
 *파일*: LICENSE.txt
 
@@ -8841,7 +9091,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L190
+### L198
 
 *파일*: LICENSE-MIT
 
@@ -8871,7 +9121,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L191
+### L199
 
 *파일*: LICENSE
 
@@ -8898,7 +9148,7 @@ CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFT
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L192
+### L200
 
 *파일*: LICENSE.txt
 
@@ -8926,7 +9176,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L193
+### L201
 
 *파일*: LICENSE-MIT
 
@@ -8954,7 +9204,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L194
+### L202
 
 *파일*: license-mit
 
@@ -8984,7 +9234,7 @@ SOFTWARE.
     SOFTWARE
 ````
 
-### L195
+### L203
 
 *파일*: LICENSE-MIT
 
@@ -9011,7 +9261,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L196
+### L204
 
 *파일*: LICENSE
 
@@ -9039,7 +9289,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L197
+### L205
 
 *파일*: LICENSE-MIT
 
@@ -9067,7 +9317,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L198
+### L206
 
 *파일*: LICENSE-MIT
 
@@ -9101,7 +9351,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L199
+### L207
 
 *파일*: COPYRIGHT
 
@@ -9130,7 +9380,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ````
 
-### L200
+### L208
 
 *파일*: LICENSE-MIT
 
@@ -9164,7 +9414,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L201
+### L209
 
 *파일*: LICENSE
 
@@ -9194,7 +9444,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L202
+### L210
 
 *파일*: LICENSE
 
@@ -9224,7 +9474,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L203
+### L211
 
 *파일*: LICENSE-MIT
 
@@ -9252,7 +9502,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L204
+### L212
 
 *파일*: LICENSE
 
@@ -9282,7 +9532,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L205
+### L213
 
 *파일*: LICENSE
 
@@ -9312,7 +9562,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L206
+### L214
 
 *파일*: LICENSE-MIT
 
@@ -9340,7 +9590,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### L207
+### L215
 
 *파일*: LICENSE
 
@@ -9374,7 +9624,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L208
+### L216
 
 *파일*: LICENSE-MIT
 
@@ -9408,7 +9658,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### L209
+### L217
 
 *파일*: LICENSE-MIT
 
@@ -9438,7 +9688,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L210
+### L218
 
 *파일*: LICENSE.txt
 
@@ -9540,7 +9790,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### L211
+### L219
 
 *파일*: NOTICE.txt
 
@@ -9570,7 +9820,7 @@ as a filter at extraction time; no words from it are included
 (https://github.com/en-wl/wordlist, commit 92f7c7b7943e0f51d29a267cb5f402d5ed78f28b, data/scowl-pre.txt, sha256 a5fe3f11682a6ab9d31f2ea2a185833b1a01be7af83409c671bd0756a870f6c7).
 ````
 
-### L212
+### L220
 
 *파일*: python-LICENSE.txt
 
@@ -10280,7 +10530,7 @@ the HTML Library software distribution is included in the file
 docs/license.html_lib.
 ````
 
-### L213
+### L221
 
 *파일*: wcwidth-LICENSE.txt
 
@@ -10316,7 +10566,7 @@ for any purpose and without fee is hereby granted. The author
 disclaims all warranties with regard to this software.
 ````
 
-### L214
+### L222
 
 *파일*: pywinpty-LICENSE.txt
 
@@ -10346,7 +10596,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L215
+### L223
 
 *파일*: winpty-LICENSE.txt
 
@@ -10376,11 +10626,11 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ````
 
-### L216
+### L224
 
 *파일*: microsoft-terminal-LICENSE.txt
 
-*적용*: `Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함)`
+*적용*: `Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함)`, `Microsoft Terminal (OpenConsole.exe · conpty.dll — `client/build/conpty/` 에 낱 파일로 동봉)`
 
 ````text
 Copyright (c) Microsoft Corporation. All rights reserved.
@@ -10406,7 +10656,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L217
+### L225
 
 *파일*: python-macos-LICENSE.txt
 
@@ -10694,7 +10944,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### L218
+### L226
 
 *파일*: pbs-bzip2-LICENSE.txt
 
@@ -10740,7 +10990,7 @@ Julian Seward, jseward@bzip.org
 bzip2/libbzip2 version 1.0.6 of 6 September 2010
 ````
 
-### L219
+### L227
 
 *파일*: pbs-expat-LICENSE.txt
 
@@ -10770,7 +11020,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L220
+### L228
 
 *파일*: pbs-libffi-LICENSE.txt
 
@@ -10800,7 +11050,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L221
+### L229
 
 *파일*: pbs-liblzma-LICENSE.txt
 
@@ -10822,7 +11072,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### L222
+### L230
 
 *파일*: pbs-libuuid-LICENSE.txt
 
@@ -10858,7 +11108,7 @@ USE OF THIS SOFTWARE, EVEN IF NOT ADVISED OF THE POSSIBILITY OF SUCH
 DAMAGE.
 ````
 
-### L223
+### L231
 
 *파일*: pbs-mpdecimal-LICENSE.txt
 
@@ -10891,7 +11141,7 @@ OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ````
 
-### L224
+### L232
 
 *파일*: pbs-openssl-3-LICENSE.txt
 
@@ -11076,7 +11326,7 @@ SUCH DAMAGE.
    END OF TERMS AND CONDITIONS
 ````
 
-### L225
+### L233
 
 *파일*: pbs-sqlite-LICENSE.txt
 

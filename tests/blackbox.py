@@ -74,6 +74,92 @@ class BlackboxError(RuntimeError):
     pass
 
 
+# ── 서버 구현 스위치 (pytmux-1043) ─────────────────────────────────────────────
+#: 서버 기동 스위치. 정본 `proc.server_argv` 가 이 값을 보면 그 이진을 서버로 띄운다(pytmux-1026).
+#: 하니스는 CLI(`pytmux.py start-server`)로 서버를 띄우므로 이 변수 하나로 두 구현이 같은 시험을 받는다.
+SERVER_BIN_ENV = "PYTMUX_SERVER_BIN"
+#: Rust 서버가 번들 ConPTY(`conpty.dll`·`OpenConsole.exe`)를 찾는 폴더(Windows).
+CONPTY_DIR_ENV = "PYTMUX_CONPTY_DIR"
+
+
+def bundled_conpty_dir():
+    """번들 ConPTY 폴더. 못 찾으면 None. 정본이 번들을 찾는 그 자리(pywinpty 패키지 폴더 ·
+    `conpty._load_bundled_conpty_dll`)를 `winpty` 를 import 하지 않고 묻는다."""
+    import importlib.util
+    try:
+        spec = importlib.util.find_spec("winpty")
+    except (ImportError, ValueError):
+        return None
+    if not spec or not spec.origin:
+        return None
+    pkg = os.path.dirname(spec.origin)
+    if all(os.path.isfile(os.path.join(pkg, n)) for n in ("conpty.dll", "OpenConsole.exe")):
+        return pkg
+    return None
+
+
+def describe_server(env=None) -> dict:
+    """그 환경에서 뜰 서버 — `{"impl": "python"|"rust", "bin", "bin_size", "bin_mtime", "bin_sha256"}`.
+
+    성능 리포트의 `env` 에 싣는 값이다(pytmux-1043): 수치만 남고 «어느 이진을 쟀나» 가 없으면
+    다음 사람이 그 수치를 다시 댈 수 없다. 해시는 앞 16자만 싣는다(식별용 — 무결성 검증이 아니다).
+    파이썬 서버면 `bin` 은 이 저장소의 `pytmux.py` 다(해시는 안 낸다 — 서버는 그 파일 하나가 아니다)."""
+    env = os.environ if env is None else env
+    raw = (env.get(SERVER_BIN_ENV) or "").strip()
+    if not raw:
+        return {"impl": "python", "bin": PYTMUX_PY}
+    out = {"impl": "rust", "bin": os.path.abspath(raw)}
+    try:
+        import hashlib
+        st = os.stat(out["bin"])
+        h = hashlib.sha256()
+        with open(out["bin"], "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        out.update(bin_size=st.st_size,
+                   bin_mtime=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(st.st_mtime)) + "Z",
+                   bin_sha256=h.hexdigest()[:16])
+    except OSError as e:
+        out["bin_error"] = str(e)
+    if os.name == "nt":
+        out["conpty_dir"] = (env.get(CONPTY_DIR_ENV) or "").strip() or None
+    return out
+
+
+def impl_of_image(image, server_bin=None) -> str:
+    """실행 파일 경로(또는 명령줄)가 가리키는 구현 — `"rust"` · `"python"` · `"unknown"`.
+
+    스위치로 준 이진(`server_bin`)과 같은 파일이면 rust, 이름이 python 으로 시작하면 python 이다.
+    모르면 unknown 이다 — 「아마 맞다」로 접지 않는다(이 값으로 «무엇을 쟀나» 를 말한다)."""
+    text = (image or "").strip()
+    if not text:
+        return "unknown"
+    want = os.path.basename(server_bin.replace("\\", "/")).lower() if server_bin else None
+    # 후보 둘: 명령줄의 첫 낱말, 그리고 통째로 경로인 경우(Windows 이미지 경로 — 빈칸이 들 수 있다).
+    first = text[1:].split('"')[0] if text.startswith('"') else text.split()[0]
+    for cand in (first, text):
+        base = os.path.basename(cand.replace("\\", "/")).lower()
+        if (want and base == want) or base.startswith("pytmux-server"):
+            return "rust"
+        if base.startswith("python"):
+            return "python"
+    return "unknown"
+
+
+async def probe_server_identity() -> dict:
+    """서버를 한 번 띄워 **어느 구현이 답하는지** 보고 내린다 — `BlackboxServer.server_identity()` 의 값.
+
+    `scripts/blackbox_servers.py` 가 시험을 돌기 전에 부른다: 스위치가 안 먹으면 같은 시험이 파이썬
+    서버를 상대로 통과하고, 그 초록은 다른 구현에 대해 아무 말도 안 한 것이다."""
+    from blackbox_cmd import cmd_server       # 지연 import — blackbox_cmd 가 이 모듈을 import 한다
+    async with cmd_server() as bb:
+        c = await bb.connect()
+        got = await c.wait_for(lambda m: m.get("t") == "layout", 30)
+        ident = bb.server_identity()
+        ident["attached"] = got is not None
+        return ident
+
+
 def _inside(path: str, root: str) -> bool:
     path, root = os.path.realpath(path), os.path.realpath(root)
     try:
@@ -162,6 +248,10 @@ class BlackboxServer:
         #: 이 홈에 들어선 시각 — Windows 신원 확인(`_still_ours`)이 «그 뒤에 만든 프로세스»만 우리 것으로 본다.
         if not hasattr(self, "entered_at"):
             self.entered_at = time.time()
+        #: 서버 구현 스위치(pytmux-1043). `PYTMUX_SERVER_BIN` 이 서 있으면 그 이진의 **절대경로**,
+        #: 아니면 None(= 파이썬 정본). ⛔ 스크래치를 만들기 **전에** 본다 — 없는 파일이면 여기서
+        #: 시끄럽게 떨어진다(런처의 「서버 기동 실패」 한 줄로는 까닭이 안 보인다).
+        self.server_bin = self._resolve_server_bin(os.environ)
         # AF_UNIX 경로 한계(104B) 때문에 짧은 /tmp 아래에 만든다(macOS TMPDIR 은 길다).
         base = "/tmp" if os.name != "nt" else None
         self.home = tempfile.mkdtemp(prefix="pbb-", dir=base)
@@ -175,11 +265,66 @@ class BlackboxServer:
         self.clients: list[Client] = []
 
     # ── 환경 ─────────────────────────────────────────────────────────────
+    @staticmethod
+    def _resolve_server_bin(env):
+        raw = (env.get(SERVER_BIN_ENV) or "").strip()
+        if not raw:
+            return None
+        path = os.path.abspath(raw)
+        if not os.path.isfile(path):
+            raise BlackboxError(f"{SERVER_BIN_ENV} 가 가리키는 서버 이진이 없다: {path} "
+                                "(서버를 띄우지 않았다)")
+        return path
+
+    def _server_switch_env(self, e: dict) -> None:
+        """서버 구현 스위치를 자식 환경에 **명시로** 싣는다(pytmux-1043).
+
+        - 이진은 절대경로로 넘긴다 — CLI 는 cwd 가 어디든 뜨고, 상대경로면 런처가 못 찾는다.
+        - Windows 의 Rust 서버는 번들 ConPTY 가 있어야 제 동작이 난다(시스템 conhost 는 `?1049h` 를
+          삼키고 출력을 15ms 단위로 내보낸다). 호출자가 `PYTMUX_CONPTY_DIR`/`PYTMUX_CONPTY_DLL` 로
+          정했으면 그대로 두고, 이진 옆에 번들이 있으면(배포 모양) 서버가 스스로 찾으니 그대로 둔다.
+          둘 다 아니면 정본이 쓰는 그 번들(pywinpty)을 가리킨다 — 두 서버가 같은 호스트 위에서 잰다.
+        - 스위치가 없으면 빈 값도 지운다(런처는 빈 값을 «없음» 으로 읽지만 손자에게 흘릴 까닭이 없다)."""
+        if not self.server_bin:
+            e.pop(SERVER_BIN_ENV, None)
+            return
+        e[SERVER_BIN_ENV] = self.server_bin
+        if os.name != "nt" or (e.get(CONPTY_DIR_ENV) or "").strip() \
+                or (e.get("PYTMUX_CONPTY_DLL") or "").strip():
+            return
+        beside = os.path.dirname(self.server_bin)
+        for d in (beside, os.path.join(beside, "conpty")):
+            if all(os.path.isfile(os.path.join(d, n)) for n in ("conpty.dll", "OpenConsole.exe")):
+                return
+        found = bundled_conpty_dir()
+        if found:
+            e[CONPTY_DIR_ENV] = found
+
+    def server_identity(self, endpoint=None) -> dict:
+        """이 홈의 엔드포인트에 **실제로 떠 있는** 서버 — `{"impl", "expected", "pid", "image"}`.
+
+        게시된 pid(`….server.pid`)의 실행 파일을 본다(Windows = 이미지 경로 · POSIX = 명령줄).
+        `expected` 는 스위치가 말한 것이고 `impl` 은 본 것이다 — 둘이 다르면 스위치가 안 먹은 것이다.
+        ⛔ 이 홈의 pid 파일만 읽는다(전역 프로세스 목록은 안 본다) · 신호를 쏘지 않는다."""
+        from pytmuxlib import proc as _proc
+        ep = endpoint or self.endpoint
+        pid = self._with_env(lambda: _wire_ipc.read_server_pid(ep)) if ep else None
+        image = None
+        if pid:
+            if os.name == "nt":
+                ident = _proc.win_process_identity(pid)
+                image = ident[0] if ident else None
+            else:
+                image = _proc.command_line(pid)
+        return {"impl": impl_of_image(image, self.server_bin),
+                "expected": "rust" if self.server_bin else "python", "pid": pid, "image": image}
+
     def _make_env(self) -> dict:
         e = dict(os.environ)
         e.pop("NO_COLOR", None)
         e.pop("PYTMUX", None)
         e.pop("LC_PYTMUX", None)
+        self._server_switch_env(e)
         e.update({
             "PYTMUX_HOME": self.home,
             "PYTMUX_CONFIG": self.config,

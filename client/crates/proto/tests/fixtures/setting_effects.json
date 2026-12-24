@@ -27,7 +27,6 @@
     "mouse": "on",
     "mouse-drag-copy": "on",
     "mouse-drag-threshold": "3",
-    "namesync-auto": null,
     "nest-auto-attach": null,
     "pane-border-status": null,
     "prefix": "C-b",
@@ -325,11 +324,6 @@
     },
     {
       "backend": "server",
-      "key": "namesync-auto",
-      "type": "bool"
-    },
-    {
-      "backend": "server",
       "key": "claude-restore",
       "type": "bool"
     },
@@ -482,16 +476,6 @@
         "action": "set_monitor",
         "value": true,
         "which": "bell"
-      }
-    },
-    "namesync-auto": {
-      "off": {
-        "action": "set_namesync_auto",
-        "value": false
-      },
-      "on": {
-        "action": "set_namesync_auto",
-        "value": true
       }
     },
     "nest-auto-attach": {

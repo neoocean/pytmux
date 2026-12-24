@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -19,7 +19,6 @@ use super::lock;
 use crate::diag::Perf;
 use crate::diag::perf::Phase;
 use crate::features::blocks::{PaneBlocks, Rows};
-use crate::features::claude::namesync::{CC_TITLE, CC_TITLE_MAX};
 use crate::ptyhost::{HostPane, PaneIo as Shellish};
 use crate::remote::{NestEvent, NestScanner};
 
@@ -86,8 +85,6 @@ pub struct Screen {
     pub pane: Pane,
     pub blocks: PaneBlocks,
     pub flood: FloodMeter,
-    /// 마지막 Claude 제목 표지(OSC 777). 패널의 키와 맞는지는 코어가 본다.
-    pub cc_title: Option<String>,
 }
 
 struct At {
@@ -118,11 +115,6 @@ impl Screen {
                     self.blocks.erased(&At { history: main, cursor_y: 0, main }, history);
                 }
                 PaneEvent::ScrollbackDropped { n } => self.blocks.scrollback_dropped(n as i64),
-                PaneEvent::Osc { code, param, .. } if code == "777" => {
-                    if param.starts_with(CC_TITLE) && param.len() <= CC_TITLE_MAX {
-                        self.cc_title = Some(param);
-                    }
-                }
                 PaneEvent::Osc { code, param, history_len, cursor_y, .. } => {
                     self.blocks.osc(&code, &param, &At { history: history_len, cursor_y, main });
                 }
@@ -144,6 +136,17 @@ struct WriteQueue {
     bytes: usize,
     /// 누가 쓰고 있거나 PTY 가 아직 없다.
     busy: bool,
+}
+
+/// 쓸 것을 줄에 넣은 결과.
+#[derive(PartialEq, Eq)]
+enum Pushed {
+    /// 안 넣었다: 빈 글이거나 셸이 없거나 줄이 찼다.
+    Dropped,
+    /// 줄만 섰다. 쓰는 이가 따로 있거나 셸이 아직 안 떴다.
+    Queued,
+    /// 아무도 안 쓰고 있다. 넣은 쪽이 줄을 비운다.
+    Mine,
 }
 
 /// 띄울 셸.
@@ -173,6 +176,13 @@ pub struct PaneIo {
     /// 받은 바이트 누계.
     rx: AtomicU64,
     mouse: AtomicU8,
+    /// 키보드 프로토콜(kitty 플래그 · modifyOtherKeys)이 켜져 있다. 화면 잠금 없이 묻는 값이다.
+    kbd: AtomicBool,
+    /// 마우스 추적·키보드 프로토콜을 켠 앱의 전경 프로세스 그룹(0 = 모름). 그 앱이 끄지 않고
+    /// 죽으면 모드가 켜진 채 남는다 — 이 번호로 «사라졌나» 를 묻는다(정본 `_mouse_owner_pgid`·
+    /// `_kbd_owner_pgid`).
+    mouse_owner: AtomicI32,
+    kbd_owner: AtomicI32,
     fresh: AtomicBool,
     modes_changed: AtomicBool,
     focus_armed: AtomicBool,
@@ -191,7 +201,6 @@ impl PaneIo {
                 pane: Pane::new(cols.into(), rows.into(), opts),
                 blocks: PaneBlocks::default(),
                 flood: FloodMeter::default(),
-                cc_title: None,
             }),
             waiting: AtomicU32::new(0),
             slot: Mutex::new(slot),
@@ -200,6 +209,9 @@ impl PaneIo {
             input_at: AtomicU64::new((-1.0f64).to_bits()),
             rx: AtomicU64::new(0),
             mouse: AtomicU8::new(0),
+            kbd: AtomicBool::new(false),
+            mouse_owner: AtomicI32::new(0),
+            kbd_owner: AtomicI32::new(0),
             fresh: AtomicBool::new(false),
             modes_changed: AtomicBool::new(false),
             focus_armed: AtomicBool::new(false),
@@ -211,6 +223,12 @@ impl PaneIo {
     /// PTY 없는 패널(콘텐츠).
     pub fn inert(id: i64, cols: u16, rows: u16, opts: PaneOptions) -> Arc<Self> {
         Arc::new(Self::build(id, 0, cols, rows, opts, Slot::Closed))
+    }
+
+    /// 셸이 끝내 안 뜨는 패널. 쓴 것은 줄만 선다.
+    #[cfg(test)]
+    pub fn spawning(id: i64, cols: u16, rows: u16, opts: PaneOptions) -> Arc<Self> {
+        Arc::new(Self::build(id, 0, cols, rows, opts, Slot::Pending(cols, rows)))
     }
 
     /// 셸을 띄우고 읽기 시작한다. 곧바로 돌아온다 — 띄우기는 패널 스레드에서 일어난다.
@@ -255,6 +273,7 @@ impl PaneIo {
                 s.pane.expect_host_cursor();
             }
             io.mouse.store(s.pane.mouse_track(), Ordering::Relaxed);
+            io.kbd.store(kbd_on(&s.pane), Ordering::Relaxed);
         }
         let io = Arc::new(io);
         let me = io.clone();
@@ -337,8 +356,9 @@ impl PaneIo {
 
     /// PTY 에서 온 한 조각.
     pub fn ingest(&self, chunk: &[u8], sink: &dyn PaneSink) {
-        let (changes, replies) = {
+        let (changes, replies, kbd_raised) = {
             let mut s = self.lock_reader();
+            let had = kbd_on(&s.pane);
             let t0 = Instant::now();
             let changes = s.pane.ingest(chunk);
             if let Some(p) = sink.perf() {
@@ -347,8 +367,18 @@ impl PaneIo {
             s.flood.note(chunk.len(), sink.now());
             s.settle();
             self.mouse.store(s.pane.mouse_track(), Ordering::Relaxed);
-            (changes, s.pane.take_replies())
+            let has = kbd_on(&s.pane);
+            self.kbd.store(has, Ordering::Relaxed);
+            (changes, s.pane.take_replies(), has && !had)
         };
+        // 모드를 «켠» 조각에서만 그때의 전경 그룹을 주인으로 적는다(정본 `_note_mouse_owner`·
+        // `_kbd_changed`). 키보드는 둘 다 꺼져 있다가 하나가 켜지는 조각이다.
+        if changes.mouse_enabled {
+            self.note_owner(&self.mouse_owner);
+        }
+        if kbd_raised {
+            self.note_owner(&self.kbd_owner);
+        }
         if !replies.is_empty() {
             self.write(&replies);
         }
@@ -395,8 +425,17 @@ impl PaneIo {
 
     /// 차례를 지켜 PTY 에 쓴다. 셸이 뜨는 중이면 줄만 선다.
     pub fn write(&self, data: &[u8]) {
-        if self.push_write(data) {
-            self.drain_writes();
+        self.write_checked(data);
+    }
+
+    /// [`write`](Self::write) 와 같되 못 쓴 것을 안다. 셸이 없거나 줄이 찼거나 PTY 가 거절했으면 `false`.
+    ///
+    /// 셸이 뜨는 중이거나 딴 스레드가 쓰는 중이면 줄만 서고 `true` 다 — 그 끝은 여기서 알 수 없다.
+    pub fn write_checked(&self, data: &[u8]) -> bool {
+        match self.push_write(data) {
+            Pushed::Dropped => false,
+            Pushed::Queued => true,
+            Pushed::Mine => self.drain_writes(),
         }
     }
 
@@ -405,7 +444,7 @@ impl PaneIo {
         if data.len() <= INLINE_WRITE {
             return self.write(data);
         }
-        if self.push_write(data) {
+        if self.push_write(data) == Pushed::Mine {
             let me = self.clone();
             let thread = std::thread::Builder::new().name(format!("pane-{}-write", self.id));
             if thread.spawn(move || me.drain_writes()).is_err() {
@@ -420,35 +459,36 @@ impl PaneIo {
         self.write(data);
     }
 
-    /// 줄에 넣는다. 지금 아무도 안 쓰고 있어 부른 쪽이 써야 하면 true.
-    fn push_write(&self, data: &[u8]) -> bool {
+    /// 줄에 넣는다.
+    fn push_write(&self, data: &[u8]) -> Pushed {
         if data.is_empty() || matches!(*lock(&self.slot), Slot::Closed) {
-            return false;
+            return Pushed::Dropped;
         }
         let mut q = lock(&self.writes);
         if q.bytes + data.len() > WRITE_QUEUE_MAX {
-            return false;
+            return Pushed::Dropped;
         }
         q.bytes += data.len();
         q.chunks.push_back(data.to_vec());
-        !std::mem::replace(&mut q.busy, true)
+        if std::mem::replace(&mut q.busy, true) { Pushed::Queued } else { Pushed::Mine }
     }
 
-    fn drain_writes(&self) {
+    /// 줄을 비운다. 첫 조각을 PTY 가 받았으면 `true` — 줄이 비어 있을 때 넣은 쪽에게는 제 조각이다.
+    fn drain_writes(&self) -> bool {
+        let mut first = None;
         loop {
             let chunk = {
                 let mut q = lock(&self.writes);
                 let Some(c) = q.chunks.pop_front() else {
                     q.busy = false;
-                    return;
+                    return first.unwrap_or(false);
                 };
                 q.bytes -= c.len();
                 c
             };
             // 쓰는 동안 자리 잠금을 안 쥔다 — 자식이 안 읽어도 크기 바꾸기와 닫기가 된다.
-            if let Some(p) = self.shell() {
-                let _ = p.write(&chunk);
-            }
+            let wrote = self.shell().is_some_and(|p| p.write(&chunk).is_ok());
+            first.get_or_insert(wrote);
         }
     }
 
@@ -510,6 +550,107 @@ impl PaneIo {
         let s = self.screen();
         let (c, r, px) = (s.pane.cols() as u16, s.pane.rows() as u16, pixels(&s.pane));
         p.resize_for_switch(r, c, px, i64::try_from(switch).unwrap_or(-1))
+    }
+
+    // ── 죽은 앱이 남긴 모드 ───────────────────────────────────────────────
+    //
+    // 마우스 추적과 키보드 프로토콜은 앱이 켜고 앱이 끈다. 앱이 끄지 못하고 죽으면(SIGKILL · ssh
+    // 끊김) 모드가 켜진 채 남아, 셸 프롬프트에서 마우스 보고가 글자로 박히고 Ctrl+C 가
+    // `CSI 99;5 u` 로 간다. 그래서 켠 앱의 프로세스 그룹을 적어 두고 그 앱이 더는 터미널을 안
+    // 읽으면 모드를 회수한다(정본 `serverio._mouse_tracking_stale`·`serverpty._kbd_stale`).
+    // Windows 와 호스트의 셸은 전경 그룹을 물을 길이 없어 주인을 못 적는다 — 회수도 없다(정본과 같다).
+
+    /// 이 패널 PTY 의 전경 프로세스 그룹. 모르면 없다.
+    fn fg_group(&self) -> Option<i32> {
+        #[cfg(unix)]
+        if let Some(Shell::Local(p)) = self.shell() {
+            return p.foreground_group();
+        }
+        None
+    }
+
+    fn shell_pid(&self) -> Option<i32> {
+        self.pid().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1)
+    }
+
+    /// 지금의 전경 그룹을 주인으로 적는다.
+    fn note_owner(&self, owner: &AtomicI32) {
+        let Some(fg) = self.fg_group() else { return };
+        // 셸이 전경일 때 온 «켜기» 는 죽은 앱의 늦은 출력이기 쉽다(셸은 이 모드를 안 켠다). 그것으로
+        // 이미 적은 주인을 덮으면 회수 판정이 통째로 꺼진다. 셸 없이 앱이 바로 도는 패널은 아직
+        // 주인이 없어 첫 기록은 지나간다.
+        if Some(fg) == self.shell_pid() && owner.load(Ordering::Relaxed) > 1 {
+            return;
+        }
+        owner.store(fg, Ordering::Relaxed);
+    }
+
+    /// 모드를 켠 앱이 더는 터미널을 안 읽나. 모르면 거짓 — 살아 있는 앱의 모드를 빼앗지 않는다.
+    fn owner_gone(&self, owner: i32) -> bool {
+        if owner <= 1 {
+            return false;
+        }
+        let fg = self.fg_group();
+        if fg == Some(owner) {
+            return false;
+        }
+        // 셸이 전경으로 돌아왔다. 죽은 앱은 셸이 거두기 전까지 좀비로 남아 그룹이 아직 «있다» —
+        // 아래 물음만으로는 그 사이가 빈다. 주인이 셸 자신이면(셸 없이 도는 앱) 여기 안 걸린다.
+        if fg.is_some() && fg == self.shell_pid() {
+            return true;
+        }
+        group_gone(owner)
+    }
+
+    /// 켠 앱이 사라졌으면 마우스·포커스 추적을 끈다. 껐으면 참 — 부른 쪽이 배치를 다시 보낸다.
+    pub fn reap_stale_mouse(&self) -> bool {
+        if !self.mouse_on() || !self.owner_gone(self.mouse_owner.load(Ordering::Relaxed)) {
+            return false;
+        }
+        self.screen().pane.reset_mouse_modes();
+        self.mouse.store(0, Ordering::Relaxed);
+        self.mouse_owner.store(0, Ordering::Relaxed);
+        true
+    }
+
+    /// 켠 앱이 사라졌으면 키보드 프로토콜을 끈다(다음 키부터 레거시). 껐으면 참.
+    pub fn reap_stale_kbd(&self) -> bool {
+        if !self.kbd.load(Ordering::Relaxed) || !self.owner_gone(self.kbd_owner.load(Ordering::Relaxed)) {
+            return false;
+        }
+        self.screen().pane.reset_keyboard();
+        self.kbd.store(false, Ordering::Relaxed);
+        self.kbd_owner.store(0, Ordering::Relaxed);
+        true
+    }
+
+    /// 회수할지 살필 모드가 켜져 있나 — 켠 앱을 아는 것만이다. 주인을 모르면(Windows · pty-host · 원격)
+    /// 영영 못 걷으니 그것 때문에 한가한 서버를 깨우지 않는다.
+    pub fn modes_on(&self) -> bool {
+        let known = |owner: &AtomicI32| owner.load(Ordering::Relaxed) > 1;
+        (self.mouse_on() && known(&self.mouse_owner)) || (self.kbd.load(Ordering::Relaxed) && known(&self.kbd_owner))
+    }
+
+    /// 마우스 보고를 앱에 넘긴다. 추적을 안 켰으면 버리고, 켠 앱이 사라졌으면 버리고 회수한다 —
+    /// 안 그러면 셸이 보고를 글자로 받는다(정본 `_drop_mouse_passthrough`). 회수했으면 참.
+    pub fn pass_mouse(&self, data: &[u8]) -> bool {
+        if !self.mouse_on() {
+            return false;
+        }
+        if self.reap_stale_mouse() {
+            return true;
+        }
+        self.write(data);
+        false
+    }
+
+    /// 재시작 파일에 싣는 마우스 추적의 주인. 셸은 재시작을 넘어 살므로 번호도 그대로 쓴다.
+    pub fn mouse_owner(&self) -> i32 {
+        self.mouse_owner.load(Ordering::Relaxed)
+    }
+
+    pub fn set_mouse_owner(&self, group: i32) {
+        self.mouse_owner.store(group.max(0), Ordering::Relaxed);
     }
 
     // ── 끝내기 ───────────────────────────────────────────────────────────
@@ -611,6 +752,58 @@ impl PaneIo {
     }
 }
 
+/// 그 프로세스 그룹이 통째로 사라졌나. 물을 길이 없으면 거짓이다.
+#[cfg(unix)]
+fn group_gone(group: i32) -> bool {
+    pty::signal::group_gone(group)
+}
+
+#[cfg(not(unix))]
+fn group_gone(_group: i32) -> bool {
+    false
+}
+
+/// 키보드 프로토콜이 켜져 있나: kitty 플래그나 modifyOtherKeys.
+fn kbd_on(p: &Pane) -> bool {
+    p.kbd_flags() != 0 || p.mod_other_keys() != 0
+}
+
 fn pixels(p: &Pane) -> Option<Pixels> {
     p.winsize_pixels().map(|(w, h)| (w.min(0xffff) as u16, h.min(0xffff) as u16))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Quiet;
+
+    impl PaneSink for Quiet {
+        fn wake(&self) {}
+        fn ended(&self, _: i64, _: u64, _: Option<String>) {}
+        fn now(&self) -> f64 {
+            0.0
+        }
+        fn log(&self, _: &str, _: &str) {}
+    }
+
+    /// PTY 에 닿지 못한 쓰기는 `false` 다: 셸 없는 패널, 그리고 산 줄 알았는데 PTY 가 닫힌 패널.
+    #[test]
+    fn a_write_that_did_not_reach_the_pty_says_so() {
+        let opts = PaneOptions::default;
+        assert!(!PaneIo::inert(1, 20, 5, opts()).write_checked(b"\x07"), "셸 없는 패널");
+        assert!(PaneIo::spawning(2, 20, 5, opts()).write_checked(b"\x07"), "뜨는 중이면 줄을 선다");
+
+        let argv: &[&str] = if cfg!(windows) { &["cmd.exe", "/d"] } else { &["/bin/sh"] };
+        let argv: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
+        let pty = pty::spawn(&argv, 20, 5, None, None).unwrap();
+        let shell = Shell::Local(pty.clone());
+        let io = PaneIo::adopt(3, 0, (20, 5), opts(), shell, |_| {}, Arc::new(Quiet)).unwrap();
+        assert!(io.write_checked(b"\r"), "산 셸");
+        // 읽기 스레드가 끝을 알리기 전의 틈: 패널은 아직 셸이 있다고 안다.
+        let _closing = pty.begin_close(CloseKind::Terminate);
+        assert!(io.alive(), "패널이 먼저 알았으면 재는 것이 다르다");
+        assert!(!io.write_checked(b"\x07"), "닫힌 PTY");
+        io.retire();
+    }
 }

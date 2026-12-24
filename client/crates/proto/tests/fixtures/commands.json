@@ -217,9 +217,7 @@
       "index"
     ],
     "namesync_get": [],
-    "namesync_set": [
-      "rules"
-    ],
+    "namesync_set": [],
     "new_session": [
       "name"
     ],
@@ -328,16 +326,10 @@
       "_req_token",
       "pane"
     ],
-    "request_mdir_arc": [
-      "path"
-    ],
-    "request_mdir_list": [
-      "path"
-    ],
+    "request_mdir_arc": [],
+    "request_mdir_list": [],
     "request_mdir_op": [],
-    "request_mdir_view": [
-      "path"
-    ],
+    "request_mdir_view": [],
     "request_nc_find": [
       "query",
       "root"
@@ -459,9 +451,7 @@
       "value",
       "which"
     ],
-    "set_namesync_auto": [
-      "value"
-    ],
+    "set_namesync_auto": [],
     "set_nest_auto_attach": [
       "value"
     ],

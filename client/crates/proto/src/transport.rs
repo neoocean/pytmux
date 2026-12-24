@@ -25,6 +25,38 @@ use base::i18n::t;
 /// 핸드셰이크를 즉시 끝내므로 짧게 잡아도 오탐이 없다.
 pub const LOOPBACK_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// [`settle_connect`] 가 다시 물어보는 횟수의 상한. 실측으로는 첫 번에 맞는다 — 남는 것은 붙자마자
+/// 상대가 끊은 연결뿐이고, 그런 연결은 어차피 못 쓴다.
+#[cfg(windows)]
+const SETTLE_TRIES: usize = 10;
+
+/// 시한을 건 connect 가 막 돌려준 소켓을 **복제해도 되는 상태**로 만든다(pytmux-1058).
+///
+/// `connect_timeout` 은 비차단 connect + select 다. Windows 에서는 select 가 «붙었다» 고 한 뒤에도
+/// Winsock 이 이 소켓을 잠깐 «붙는 중» 으로 적어 두고 있다. 그 틈에 `try_clone`(WSADuplicateSocket)
+/// 하면 복제본이 그 기록을 베껴 가 **끝까지 «연결 안 됨»** 이다 — 읽기·쓰기는 되는데 `shutdown` 과
+/// `peer_addr` 만 WSAENOTCONN(10057)으로 실패한다. 그 복제본에 `setsockopt`(읽기 시한)를 걸면 낡은
+/// 기록이 소켓의 공유 기록을 덮어 **그 뒤에 뜬 복제본까지** 같아진다.
+///
+/// 그러면 [`Stream::shutdown`] 이 조용히 실패한다. 상대는 EOF 를 못 보고, 같은 소켓을 읽는 스레드도
+/// 안 깨어난다. 실제로 pty-host 는 끊고 떠난 서버를 30초 동안 주인으로 알았고, 그 사이의 출력을
+/// 모아 두지 않고 죽은 연결로 보냈다(재시작 뒤 화면에서 그만큼이 빈다).
+///
+/// 원본에 `getpeername` 을 부르면 Winsock 이 그 기록을 «연결됨» 으로 맞춘다(실측: 직후 복제본이
+/// 나쁜 비율 1~13% → 3400 번 가운데 0 · `setsockopt`·`getsockname`·양보로는 안 맞는다). 맞았는지는
+/// 복제본을 하나 떠서 확인한다. 끝내 안 맞아도 연결은 돌려준다 — 읽기와 쓰기는 된다.
+#[cfg(windows)]
+fn settle_connect(stream: &TcpStream) {
+    for _ in 0..SETTLE_TRIES {
+        let settled = stream.peer_addr().is_ok()
+            && stream.try_clone().is_ok_and(|probe| probe.peer_addr().is_ok());
+        if settled {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// 서버와의 바이트 통로.
 #[derive(Debug)]
 pub enum Stream {
@@ -44,6 +76,8 @@ impl Stream {
                 Ok(stream) => {
                     // Nagle 을 끄지 않으면 작은 프레임(키 입력 하나)이 묶여 지연된다.
                     let _ = stream.set_nodelay(true);
+                    #[cfg(windows)]
+                    settle_connect(&stream);
                     return Ok(Stream::Tcp(stream));
                 }
                 Err(e) => last = e,
@@ -166,6 +200,65 @@ mod tests {
         reader.read_exact(&mut back).unwrap();
         assert_eq!(&back, b"world");
         assert_eq!(&server.join().unwrap(), b"hello");
+    }
+
+    /// ☠ pytmux-1058: 붙자마자 뜬 복제본으로도 연결을 닫을 수 있어야 한다.
+    ///
+    /// Windows 에서 `connect_tcp` 직후의 복제본은 가끔(이 시험 한 바퀴에 여러 번) «연결 안 됨» 으로
+    /// 굳고, 그 복제본에 읽기 시한을 걸면 그 뒤의 복제본도 같아진다. 그러면 `shutdown` 이 10057 로
+    /// 실패하고 상대는 끊긴 것을 못 본다. 읽기 절반·쓰기 절반을 뜨는 순서는 `client::attach` 와
+    /// pty-host 의 `manager::connect` 그대로다.
+    #[test]
+    fn a_clone_taken_right_after_connect_can_still_close_the_connection() {
+        // 그 틈은 연결마다 1~13% 로 열린다(실측) — 이만큼 돌리면 고침이 빠졌을 때 안 걸릴 수가 없다.
+        const ROUNDS: usize = 1000;
+        const LIMIT: Duration = Duration::from_secs(20);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // 상대: 받은 연결마다 EOF 까지 읽고, 봤는지를 알린다.
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..ROUNDS {
+                let Ok((mut sock, _)) = listener.accept() else {
+                    return;
+                };
+                let _ = sock.set_read_timeout(Some(LIMIT));
+                let mut buf = [0u8; 16];
+                let eof = loop {
+                    match sock.read(&mut buf) {
+                        Ok(0) => break true,
+                        Ok(_) => {}
+                        Err(_) => break false,
+                    }
+                };
+                if seen_tx.send(eof).is_err() {
+                    return;
+                }
+            }
+        });
+        // 복제본이 스스로를 «붙어 있다» 고 아는가. 모르는 복제본의 `shutdown` 이 실패한다.
+        let connected = |half: &Stream| match half {
+            Stream::Tcp(s) => s.peer_addr().is_ok(),
+            #[cfg(unix)]
+            Stream::Unix(_) => true,
+        };
+        for round in 0..ROUNDS {
+            let stream = Stream::connect_tcp("127.0.0.1", port).unwrap();
+            let reader = stream.try_clone().unwrap(); // 붙자마자 — 읽기 절반
+            reader.set_read_timeout(Some(LIMIT)).unwrap();
+            let writer = stream.try_clone().unwrap(); // 그 뒤 — 쓰기 절반
+            assert!(connected(&reader), "{round}번째 연결: 읽기 절반이 «연결 안 됨» 이다");
+            assert!(connected(&writer), "{round}번째 연결: 쓰기 절반이 «연결 안 됨» 이다");
+            let closer = if round % 2 == 0 { &reader } else { &writer };
+            if let Err(e) = closer.shutdown() {
+                panic!("{round}번째 연결: 복제본으로 못 닫았다 — {e}");
+            }
+            assert_eq!(
+                seen_rx.recv_timeout(LIMIT),
+                Ok(true),
+                "{round}번째 연결: 닫았는데 상대가 끊긴 것을 못 봤다"
+            );
+        }
     }
 
     #[test]

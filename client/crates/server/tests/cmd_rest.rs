@@ -426,8 +426,8 @@ fn a_claude_pane_is_followed_and_typed_into() {
         p["claude"] == "idle" && p["perm_mode"] == "auto" && p["prompt"] == "next job" && m["prompt_clear"] == false
     });
 
-    c.cmd("namesync_get", json!({"_req_token": 5}));
-    assert_eq!(c.until("이름 설정", |m| m["t"] == "namesync_config")["_req_token"], 5);
+    // (`namesync_get` — 이름 설정 회신 — 은 pytmux-1056 에서 은퇴했다. 은퇴 안내는 정본과 견준 사례
+    //  (`cmd.json`)와 `claude_live.rs` 의 실 서버 시험이 잰다.)
     c.cmd("ph_scroll_to", json!({"index": 999, "pane": pane}));
     c.until("못 뛴 알림", |m| m["t"] == "notice");
     for a in ["jump_prompt", "refresh_usage", "pc_queue_clear", "claude_exact", "prompt_sel", "prompt_edit_op", "ime-fix"] {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """정본 **타이핑 찾기**의 뛰기 사례를 뽑는다(pytmux-611·612).
 
-정본 mdir·ncd 의 빨리찾기는 `pytmuxlib/typeahead.py:find_jump` 한 벌이고, GUI 클라가 같은
+정본 ncd 의 빨리찾기는 `pytmuxlib/typeahead.py:find_jump` 한 벌이고, GUI 클라가 같은
 규칙을 `base::screens::typeahead_jump` 로 한 벌 더 든다. 이 생성기는 정본 함수를 **직접
 불러** 사례마다 답을 적고, `crates/proto/tests/typeahead_conformance.rs` 가 같은 사례를 우리
 함수에 넣어 맞댄다 — 한쪽만 고치면 그 자가 운다.
@@ -16,7 +16,7 @@ import sys
 
 OUT = os.path.join("crates", "proto", "tests", "fixtures", "typeahead.json")
 
-#: 이름표 — 빈 이름은 건너뛸 줄(mdir 의 `..`·드라이브)이다.
+#: 이름표 — 빈 이름은 건너뛸 줄이다(은퇴한 파일 관리자의 `..`·드라이브 줄이 그랬다).
 _NAMES = ["", "alpha", "Beta", "xalphab", "gamma", "가나다", "README.md", "", "beta2"]
 _QUERIES = ["a", "al", "lph", "b", "BE", "beta2", "가", "나", "md", "zz", "", "x", "e"]
 

@@ -392,30 +392,6 @@
    ]
   },
   {
-   "name": "namesync-auto",
-   "plugin": false,
-   "choice_mode": true,
-   "choices": [
-    [
-     "토글",
-     ""
-    ],
-    [
-     "켜기",
-     "on"
-    ],
-    [
-     "끄기",
-     "off"
-    ]
-   ],
-   "lines": [
-    "namesync-auto",
-    "namesync-auto on",
-    "namesync-auto off"
-   ]
-  },
-  {
    "name": "nest-auto-attach",
    "plugin": false,
    "choice_mode": true,
@@ -833,8 +809,6 @@
   "ime-autoswitch",
   "ime-autoswitch-mode",
   "ime-indicator",
-  "mdir",
-  "namesync",
   "ncd",
   "open-calendar",
   "open-clock",

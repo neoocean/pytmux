@@ -473,3 +473,42 @@ fn cold_helper_requires_readiness_and_detects_early_exit_and_timeout() {
     let _ = std::fs::remove_file(&ready);
     assert!(result.unwrap().is_none());
 }
+
+// ── pytmux-1044: 런처에 «서버 이진이 있을 만한 폴더» 를 알려 준다 ─────────────────────────
+
+#[test]
+fn the_launcher_is_told_where_this_binary_lives() {
+    // 값을 만드는 함수만 재면 그 값을 붙이는 호출을 지워도 통과한다 — 가짜 런처가 **실제로 받은**
+    // 환경 변수를 사유 줄로 되돌려 받는다. 배포 이진의 런처는 내장 런타임이라 제 «옆» 이 캐시
+    // 폴더다. 이 값이 없으면 `set server-impl rust` 가 GUI 옆에 놓인 `pytmux-server` 를 못 찾는다.
+    if std::env::var_os(SERVER_DIR_ENV).is_some_and(|v| !v.is_empty()) {
+        return eprintln!("건너뜀: 이 상자에 {SERVER_DIR_ENV} 가 서 있다(그 값은 그대로 둔다)");
+    }
+    let dir = std::env::temp_dir().join(format!("pytmux-boot-{}-serverdir", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("임시 디렉터리");
+    let (name, body) = if cfg!(windows) {
+        ("fake.cmd", "@echo off\r\n@chcp 65001 >nul\r\necho dir=[%PYTMUX_SERVER_DIR%] 1>&2\r\nexit /b 1\r\n")
+    } else {
+        ("fake.sh", "#!/bin/sh\necho \"dir=[$PYTMUX_SERVER_DIR]\" >&2\nexit 1\n")
+    };
+    let path = dir.join(name);
+    std::fs::write(&path, body).expect("가짜 런처 쓰기");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("실행 권한");
+    }
+    let search = Search {
+        bin: Some(path.display().to_string()),
+        ..Default::default()
+    };
+    let here = std::env::current_exe().expect("시험 이진의 경로");
+    let want = format!("dir=[{}]", here.parent().expect("시험 이진의 폴더").display());
+    match start_fake(&search).expect_err("가짜 런처는 실패한다") {
+        BootError::StartFailed { detail } => {
+            assert!(detail.contains(&want), "런처가 폴더를 못 받았다: {detail} (기대 {want})");
+        }
+        other => panic!("다른 실패로 읽었다: {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

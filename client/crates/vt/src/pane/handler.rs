@@ -194,7 +194,7 @@ impl Handler for PaneCore {
 
     fn cursor_position(&mut self, line: u32, column: Option<u32>) {
         self.on_screen(|s| {
-            s.sync_host_cursor(line);
+            s.sync_host_cursor(line, column.unwrap_or(0));
             s.cursor_position(line, column.unwrap_or(0));
         });
     }

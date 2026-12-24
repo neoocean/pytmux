@@ -96,7 +96,17 @@ fn every_fixed_string_the_server_ships_has_an_english_face() {
 /// (`turns.meta`·`detail_title`·`tools`·`nothing`)과 규칙 저장 알림(`nsmsg.saved`)의 네임스페이스가
 /// 생성기 목록에 없었다. 정본이 이 다섯을 `i18n.phrase` 재료 없이 완성된 글로만 보내서, 서버
 /// 로케일이 ko 면 영어 클라에 한국어로 뜬다. 정본이 재료를 실으면 다시 0 으로 내린다.
-const UNTRANSLATABLE_TODAY: usize = 5;
+///
+/// **5 → 0 (2026-12-24 · pytmux-1046)**: 정본과 Rust 서버가 그 다섯에 재료를 실었다. 실은 자리는
+/// 글마다 다르다 — 줄의 칸(`turns.meta` → 줄의 `i18n.col2`) · 판 제목(`detail_title` → `i18n.title`) ·
+/// 알림(`nsmsg.saved` → `i18n.text`) · **본문의 한 줄**(`turns.tools` → `i18n.line<줄 번호>` ·
+/// 받는 쪽은 `PluginScreen::say_text`). `turns.nothing` 은 자리에 **번역할 낱말**(«프롬프트»·«답»)을
+/// 넣던 글이라 재료로는 못 고친다(그 낱말이 서버 말로 실린다) — 갈래마다 자리 없는 글 둘로 갈랐다.
+///
+/// ⚠ 이 수는 **`phrase("키"` 를 부르는 소스가 있나**만 센다 — 돌려받은 재료를 스펙에 싣는지는 안 본다
+/// (`cresume.opening` 이 그렇게 재료를 버리고도 0 에 들어 있었다). 실린 것을 재는 것은 정본
+/// 시험(`tests/test_claude_turns_panel.py` 등)과 `session_tests.rs` 의 받는 쪽 시험이다.
+const UNTRANSLATABLE_TODAY: usize = 0;
 
 /// 화면 스펙에 **직접 적힌** 한국어의 수(=카탈로그를 안 거쳐 영어 표에 못 들어간 것).
 ///
@@ -173,8 +183,11 @@ fn the_scanner_still_looks_at_the_places_that_build_screens() {
     // ⚠ `ncd` 의 자리 이름은 2026-08-04(pytmux-11 B)에 바뀌었다 — 그 화면이 평면
     //    목록에서 **트리**가 되면서 `_dir_spec` 이 `_tree_spec` 이 됐다. 앵커가
     //    이름이라 그때 이 줄이 울었고, 그것이 이 오라클이 하는 일이다.
-    for want in ["mdir/__init__.py:_spec", "ncd/__init__.py:_tree_spec",
-                 "mdir/__init__.py:_result_note"] {
+    // ⚠ 앵커 둘은 pytmux-1057 에 바뀌었다 — 종전의 `mdir/__init__.py:_spec`·`:_result_note` 는 그
+    //    파일 관리자가 은퇴하며 사라졌다. 같은 겹을 재는 자리로 옮겼다: 스펙을 직접 짓는 함수
+    //    (`_changes_spec`)와, 돌려준 글이 스펙 칸으로 실려 나가는 한 겹 아래(`_head`).
+    for want in ["p4changes/__init__.py:_changes_spec", "ncd/__init__.py:_tree_spec",
+                 "claude/turnspanel.py:_head"] {
         assert!(
             fx.wire_scanned.iter().any(|s| s.ends_with(want)),
             "스펙을 짓는 자리 {want:?} 가 훑은 목록에서 사라졌다 — 스캐너가 한 겹을 \

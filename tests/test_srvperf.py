@@ -7,6 +7,7 @@
   ④ **뮤테이션** — 실제 코드에 느려짐을 넣으면 관문이 붉어지고, 빼면(되돌리면) 초록이다.
   ⑤ CLI — 격리(PYTMUX_HOME 스크래치) · 기준값 없으면 rc 3 과 SKIP 사유 · 기준값 왕복.
 """
+import asyncio
 import importlib
 import json
 import os
@@ -177,6 +178,29 @@ async def test_compare_skip_reasons():
     assert "형식" in srvperf.compare(base, cur)["reason"]
 
 
+async def test_judge_under_load_skips_only_the_load_reasons():
+    """`judge_under_load` 는 부하 사유 둘만 건너뛴다 — 관문 기본값은 그대로 접고, 다른 사유
+    (다른 상자 · 다른 모드)는 이 스위치로도 안 넘어간다(pytmux-1051~1054)."""
+    base = srvperf._fake_report()
+    for mark, key, val in (("바쁘다", "load1", 50.0), ("부하 의심", "calib_ms", 5.0 * 2)):
+        cur = srvperf._fake_report(1.5)
+        cur["env"][key] = val
+        v = srvperf.compare(base, cur)
+        assert v["verdict"] == "skip" and mark in v["reason"], v
+        assert mark in srvperf.load_skip_reason(base, cur)
+        assert srvperf.compare(base, cur, judge_under_load=True)["verdict"] == "fail"
+        same = srvperf._fake_report()
+        same["env"][key] = val
+        assert srvperf.compare(base, same, judge_under_load=True)["verdict"] == "pass"
+    assert srvperf.load_skip_reason(base, srvperf._fake_report()) is None
+    other = srvperf._fake_report(box="other")
+    other["env"]["load1"] = 50.0
+    v = srvperf.compare(base, other, judge_under_load=True)
+    assert v["verdict"] == "skip" and "다른 상자" in v["reason"], v
+    assert srvperf.compare(base, srvperf._fake_report(mode="full"),
+                           judge_under_load=True)["verdict"] == "skip"
+
+
 async def test_injected_baseline_is_refused():
     rep = srvperf._fake_report()
     rep["injected_slowdown"] = 2.0
@@ -197,7 +221,9 @@ async def test_gate_bites_on_injected_slowdown_and_restores():
     base = srvperf.measure("quick", only=only, **_TINY)
     slow = srvperf.measure("quick", only=only, slowdown=3.0, **_TINY)
     assert slow["injected_slowdown"] == 3.0
-    v = srvperf.compare(base, slow)
+    # 부하와 무관하게 잰다 — 바쁜 상자에서 관문은 판정을 접지만(SKIP) 여기서 묻는 것은
+    # 「측정이 ×3 을 무는가」다. 기본값으로 부르면 그 SKIP 이 실패로 읽힌다(pytmux-1052).
+    v = srvperf.compare(base, slow, judge_under_load=True)
     assert v["verdict"] == "fail", srvperf.format_verdict(v)
     assert Pane.feed is feed0 and Pane.render is render0, "주입이 되돌려지지 않았다"
 
@@ -219,11 +245,18 @@ async def test_gate_bites_on_slow_sgr_code():
     with harness.patched(cls, select_graphic_rendition=slow_sgr):
         slow = srvperf.measure("quick", **kw)
     after = srvperf.measure("quick", **kw)
-    v = srvperf.compare(base, slow)
+    # 양성 단언(색 워크로드가 붉다)은 부하와 무관하게 잰다 — SGR 한 번에 40µs 는 소음보다 훨씬 크다.
+    v = srvperf.compare(base, slow, judge_under_load=True)
     red = {r["metric"] for r in v["rows"] if not r["ok"]}
     assert "feed.color-256" in red, srvperf.format_verdict(v)
-    assert "feed.plain" not in red, srvperf.format_verdict(v)
     assert cls.select_graphic_rendition is orig
+    # 음성 단언 둘(plain 은 안 붉다 · 되돌린 뒤 다시 초록)은 소음에 약하다 — 상자가 바쁘면 관문과
+    # 같은 까닭으로 접는다. 조용히 지나가지 않고 사유를 남긴다(pytmux-1053).
+    busy = srvperf.load_skip_reason(base, slow) or srvperf.load_skip_reason(base, after)
+    if busy:
+        from run import skip
+        skip(f"음성 단언(plain 은 안 붉다 · 되돌린 뒤 초록)은 못 쟀다 — {busy}")
+    assert "feed.plain" not in red, srvperf.format_verdict(v)
     v2 = srvperf.compare(base, after, tolerance=0.5)   # 아주 작은 측정이라 문턱을 넉넉히
     assert "feed.color-256" not in {r["metric"] for r in v2["rows"] if not r["ok"]}, \
         srvperf.format_verdict(v2)
@@ -272,11 +305,14 @@ async def test_cli_baseline_roundtrip_and_mutation():
         assert rep["schema"] == srvperf.SCHEMA and rep["metrics"]
         t0 = time.time()
         r = _cli("check", *common, "--inject-slowdown", "3")
-        if r.returncode == 3 and "부하 의심" in r.stdout:
-            # 기준값을 잰 직후보다 상자가 느려지면 관문은 판정을 접는다(SKIP) — 그때는 주입한
-            # 느려짐을 잡는지 잴 수 없다. 실패가 아니라 «못 쟀다» 다(pytmux-1022).
+        if r.returncode == 3 and ("부하 의심" in r.stdout or "상자가 바쁘다" in r.stdout):
+            # 관문이 부하 때문에 판정을 접는 길은 **둘**이다 — 기준값을 잰 직후보다 느려졌거나
+            # (부하 의심) 1분 부하가 문턱을 넘었거나(상자가 바쁘다). 어느 쪽이든 주입한 느려짐을
+            # CLI 가 잡는지 잴 수 없다. 실패가 아니라 «못 쟀다» 다(pytmux-1022 — 처음 고칠 때
+            # 앞엣것만 받아 부하가 늘 높은 맥에서 재발했다).
             from run import skip
-            skip("상자 부하로 srvperf 가 판정을 접었다(rc 3 · 부하 의심)")
+            why = "부하 의심" if "부하 의심" in r.stdout else "상자가 바쁘다"
+            skip(f"상자 부하로 srvperf 가 판정을 접었다(rc 3 · {why})")
         assert r.returncode == 1, (r.returncode, r.stdout, r.stderr)
         assert "FAIL" in r.stdout and "RED" in r.stdout, r.stdout
         assert "확인 재측정 뒤" in r.stdout, "붉은 판정이 확인 재측정을 안 거쳤다"
@@ -381,6 +417,150 @@ async def test_e2e_parts():
     s = e2e.summarize_e2e(rep)
     for word in ("W5", "W1", "W2", "W7", "W6b", "W4", "남은 pid []", "못 잰 것"):
         assert word in s, (word, s)
+
+
+class _FakeBB:
+    """`BlackboxServer` 자리의 가짜 — 서버를 띄우지 않고 `run_e2e` 의 배선만 잰다(pytmux-1043)."""
+    seen = {"impl": "rust", "expected": "rust", "pid": 1, "image": "x/pytmux-server"}
+    started = 0
+
+    def __init__(self):
+        self.home = tempfile.mkdtemp(prefix="pbb-fake-")
+        self.state_dir = os.path.join(self.home, "state")
+        os.makedirs(self.state_dir)
+        self.env = {"PYTMUX_HOME": self.home, "PYTMUX_SERVER_BIN": type(self).bin_path,
+                    "PYTMUX_CONPTY_DIR": "C:/bundle", "PYTMUX_PTY_HOST": "0"}
+        self.endpoint = None
+
+    def _with_env(self, fn):
+        return self.state_dir
+
+    async def start(self):
+        type(self).started += 1
+
+    def server_identity(self):
+        return dict(type(self).seen)
+
+    def start_failure_context(self):
+        return ""
+
+    def error_log_tracebacks(self):
+        return []
+
+    def stop(self):
+        return []
+
+    def cleanup(self):
+        import shutil
+        shutil.rmtree(self.home, ignore_errors=True)
+
+
+async def test_e2e_report_names_the_server_under_test():
+    """끝단 리포트의 `env.server` — 구현(`python`|`rust`)과 이진 식별값(pytmux-1043).
+
+    수치만 남고 «어느 이진을 쟀나» 가 없으면 두 서버의 표를 나란히 놓을 수 없다. 그리고 스위치가
+    안 먹어 다른 구현이 떴으면 **재지 않는다** — 그 수치를 이 구현의 이름으로 싣지 않는다."""
+    import blackbox
+    e2e = importlib.import_module("srvperf_e2e")
+    assert blackbox.describe_server({}) == {"impl": "python", "bin": blackbox.PYTMUX_PY}
+    with tempfile.TemporaryDirectory() as d:
+        binp = os.path.join(d, "pytmux-server.exe")
+        with open(binp, "wb") as f:
+            f.write(b"not a real server" * 7)
+        got = blackbox.describe_server({"PYTMUX_SERVER_BIN": binp})
+        assert got["impl"] == "rust" and got["bin"] == os.path.abspath(binp), got
+        assert got["bin_size"] == 17 * 7 and len(got["bin_sha256"]) == 16, got
+        assert got["bin_mtime"].endswith("Z"), got
+        # 없는 파일은 «rust» 라고만 하고 식별값 대신 까닭을 싣는다(조용히 비우지 않는다).
+        missing = blackbox.describe_server({"PYTMUX_SERVER_BIN": binp + ".nope"})
+        assert missing["impl"] == "rust" and "bin_error" in missing and "bin_sha256" not in missing
+
+        # 실제로 뜬 것을 가르는 술어 — 스위치로 준 이진과 같은 파일이면 rust.
+        assert blackbox.impl_of_image(binp, binp) == "rust"
+        assert blackbox.impl_of_image(r"C:\Program Files\x\pytmux-server.exe") == "rust"
+        assert blackbox.impl_of_image("/opt/x/pytmux-server --socket /tmp/a.sock server") == "rust"
+        assert blackbox.impl_of_image(r"C:\Py 313\pythonw.exe", binp) == "python"
+        assert blackbox.impl_of_image("/usr/bin/python3.13 /r/pytmux.py --socket /tmp/a server") == "python"
+        assert blackbox.impl_of_image(None) == "unknown" and blackbox.impl_of_image("cmd.exe") == "unknown"
+
+        # 배선: run_e2e 가 그 값을 리포트 env 에 싣고, 뜬 것이 다르면 재지 않는다.
+        _FakeBB.bin_path = binp
+        measured = []
+
+        async def fake_measure(bb, p, log):
+            measured.append(1)
+            return {}
+
+        with harness.patched(blackbox, BlackboxServer=_FakeBB), \
+                harness.patched(e2e, _measure=fake_measure):
+            _FakeBB.seen = {"impl": "rust", "expected": "rust", "pid": 1, "image": binp}
+            # `run_e2e` 는 제 손으로 이벤트 루프를 돈다(`asyncio.run`) — 이 시험의 루프 밖 스레드에서 부른다.
+            run = lambda: asyncio.to_thread(e2e.run_e2e, {"echo": 1}, lambda s: None)  # noqa: E731
+            rep = await run()
+            assert rep["env"]["server"]["impl"] == "rust", rep["env"]
+            assert rep["env"]["server"]["bin_sha256"] == got["bin_sha256"], rep["env"]
+            assert rep["server_observed"]["impl"] == "rust" and measured == [1], rep
+            assert "error" not in rep, rep.get("error")
+            line = e2e.summarize_e2e(rep).splitlines()[1]
+            assert line.startswith("서버: rust") and got["bin_sha256"] in line, line
+
+            _FakeBB.seen = {"impl": "python", "expected": "rust", "pid": 1, "image": "pythonw.exe"}
+            rep = await run()
+            assert "서버 구현 불일치" in rep.get("error", ""), rep.get("error")
+            assert measured == [1] and "results" not in rep, "다른 구현이 떴는데 쟀다"
+    # 옛 리포트(칸 없음)와 파이썬 서버는 같은 줄이다.
+    assert e2e.server_line({"env": {}}) == "서버: python(정본)"
+
+
+async def test_cli_e2e_only_skips_the_in_process_measure():
+    """`run --e2e-only` — 끝단만 잰다(pytmux-1043). 프로세스 안 측정은 파이썬 서버의 핫패스라
+    서버 구현을 바꿔도 같은 값이다. 상자의 «지금 속도»(보정 루프·부하)는 앞뒤로 싣는다."""
+    from unittest.mock import patch
+    e2e = importlib.import_module("srvperf_e2e")
+    calls = []
+
+    def fake_run(params=None, log=print):
+        calls.append(params)
+        return {"env": {"os": "X", "os_release": "1", "processor": "p", "python": "3",
+                        "server": {"impl": "python"}},
+                "isolation": {"state_dir_inside_home": True, "pty_host": "제품 기본"},
+                "results": {}, "cleanup_left_pids": [], "leftover_endpoints": [],
+                "unmeasured": {"W6a": "같은 패널 — 사유"}}
+
+    def boom(*a, **k):
+        raise AssertionError("--e2e-only 인데 프로세스 안 측정을 돌았다")
+
+    with tempfile.TemporaryDirectory() as d, patch.object(srvperf, "measure", boom), \
+            patch.object(e2e, "run_e2e", fake_run):
+        out = os.path.join(d, "r.json")
+        assert srvperf.main(["run", "--e2e-only", "--e2e-small", "--json", out]) == 0
+        with open(out, encoding="utf-8") as f:
+            rep = json.load(f)
+        assert rep["mode"] == "e2e-only" and "metrics" not in rep, sorted(rep)
+        assert rep["e2e"]["env"]["server"]["impl"] == "python"
+        assert rep["env"]["calib_ms"] > 0 and rep["env_after"]["calib_ms"] > 0
+        assert calls == [srvperf.E2E_SMALL], calls
+        calls.clear()
+        assert srvperf.main(["run", "--e2e-only", "--json", out]) == 0
+        assert calls == [None], "작게(--e2e-small)가 아닌데 인자를 줄였다"
+        # `--e2e-set` 은 그 키만 덮는다(작은 값 위에도) — 빠른 서버에서 폭주를 길게 잡는 손잡이다.
+        calls.clear()
+        assert srvperf.main(["run", "--e2e-only", "--e2e-set", "w6_mb=400", "--e2e-set", "reps=5",
+                             "--json", out]) == 0
+        assert calls == [{"w6_mb": 400.0, "reps": 5}], calls
+        calls.clear()
+        assert srvperf.main(["run", "--e2e-only", "--e2e-small", "--e2e-set", "w6_mb=400",
+                             "--json", out]) == 0
+        assert calls == [{**srvperf.E2E_SMALL, "w6_mb": 400.0}], calls
+        # 모르는 키·모양이 틀린 값은 재지 않고 사용 오류다(오타가 기본값으로 재지 않게).
+        calls.clear()
+        assert srvperf.main(["run", "--e2e-only", "--e2e-set", "w6mb=400", "--json", out]) == 2
+        assert srvperf.main(["run", "--e2e-only", "--e2e-set", "w6_mb", "--json", out]) == 2
+        assert calls == [], "사용 오류인데 쟀다"
+        # 끝단이 실패(오류 · 남은 pid)면 rc 1 이다.
+        with patch.object(e2e, "run_e2e", lambda params=None, log=print: {
+                **fake_run(), "error": "x"}):
+            assert srvperf.main(["run", "--e2e-only", "--json", out]) == 1
 
 
 async def test_e2e_never_kills_by_name():

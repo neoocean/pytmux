@@ -240,27 +240,15 @@ pub struct PluginScreen {
     /// 실패했거나 비었을 때 화면에 적을 한 줄. **빈 목록과 실패는 다르다.**
     #[serde(default)]
     pub note: String,
-    /// 다열 판(`panel`)이 **몇 열**인가 — `0` 이면 이 클라가 자기 폭을 보고 정한다
-    /// (설계 §4.3 · pytmux-126).
-    ///
-    /// # 왜 스펙이 이것을 나르나
-    ///
-    /// 열 수는 **표현 그 자체**라 §6 의 선 바깥이다. 그래도 실은 이유는 정본 `mdir` 의
-    /// `Alt+1~6` 이 이미 사람 손에 있어서다 — 그 손이 스펙을 못 타면 같은 키가 클라마다
-    /// 다른 일을 하거나(손버릇이 갈린다) 아예 없어진다. 그래서 **못박을 수 있게**
-    /// 두되 기본은 `0`(= 이 클라의 관례)이다.
-    #[serde(default)]
-    pub columns: u8,
-    /// 판 **위** 한 줄 — `mdir` 의 볼륨(`Free …`)이 그 자리다. 비면 안 그린다.
-    #[serde(default)]
-    pub head: String,
-    /// 판 **아래** 한 줄 — `mdir` 의 집계줄(`N File  M Dir …`). 비면 안 그린다.
+    // (다열 판 `panel` 과 그 판만 싣던 칸 둘 — 열 수 `columns` · 판 아래 한 줄 `foot` — 은
+    //  pytmux-1057 에서 걷었다. 그 모양을 내던 화면이 은퇴한 파일 관리자 `mdir` 하나였다. 옛
+    //  서버가 실어 와도 serde 가 모르는 칸으로 버린다.)
+    /// 판 **위** 한 줄 — Claude 판들의 공유 머리줄이 그 자리다. 비면 안 그린다.
     ///
     /// ⛔ [`note`](Self::note) 와 다른 것이다. 저것은 **실패·빈 목록**이라 평상시엔 비고,
-    /// 이것은 평상시에 늘 있는 **자료**다. 한 칸에 겹쳐 넣으면 실패한 순간 집계가
-    /// 사라지거나 그 반대가 된다.
+    /// 이것은 평상시에 늘 있는 **자료**다.
     #[serde(default)]
-    pub foot: String,
+    pub head: String,
     #[serde(default)]
     pub selected: usize,
     /// 키 → 기능 액션 이름. 이 표에 있는 키만 되돌려준다.
@@ -281,12 +269,6 @@ pub struct PluginScreen {
 }
 
 impl PluginScreen {
-    /// 다열 판의 열 수 상한 — 원조 Mdir 의 `Alt+1~6` 과 같은 값이다.
-    pub const MAX_COLUMNS: usize = 6;
-
-    /// 자동 열수를 정할 때 한 열이 최소 몇 칸은 돼야 하나(정본 `mdir::_cols`).
-    pub const MIN_COLUMN_CELLS: usize = 34;
-
     /// 제목 — **이 클라의 로케일로**.
     pub fn say_title(&self) -> String {
         i18n_say(&self.i18n, "title", &self.title)
@@ -321,37 +303,9 @@ impl PluginScreen {
         i18n_say(&self.i18n, "note", &self.note)
     }
 
-    /// 다열 판의 머리줄 — 이 클라의 로케일로.
+    /// 판 위 머리줄 — 이 클라의 로케일로.
     pub fn say_head(&self) -> String {
         i18n_say(&self.i18n, "head", &self.head)
-    }
-
-    /// 다열 판의 꼬리줄 — 이 클라의 로케일로.
-    ///
-    /// ⚠ `mdir` 이 여기 싣는 것은 원조 서식의 **자료**라(`File`·`Dir`·`Byte`·`free`)
-    /// 카탈로그에 없다 — `t()` 가 못 찾은 글은 그대로 돌려주므로 안전하다.
-    pub fn say_foot(&self) -> String {
-        i18n_say(&self.i18n, "foot", &self.foot)
-    }
-
-    /// 다열 판이 실제로 **몇 열**인가 — `room` 칸이 주어졌을 때.
-    ///
-    /// # 왜 클라가 아니라 여기서 푸나
-    ///
-    /// 스펙의 `columns` 는 **제안**이고(0 = 자동) 그것을 폭에 맞춰 자르는 산술은 뷰마다
-    /// 다를 이유가 없다. 뷰가 각자 풀면 같은 스펙이 클라마다 다른 열수로 뜨고, 그때
-    /// 커서 이동(←→ 한 열)의 뜻까지 함께 갈린다.
-    ///
-    /// 잣대는 정본 `mdir` 의 것 그대로다 — 자동은 한 열이 최소
-    /// [`MIN_COLUMN_CELLS`](Self::MIN_COLUMN_CELLS) 칸은 되게, 손으로 못박은 값도
-    /// 한 열 16칸 아래로는 안 내려간다(그 아래는 이름이 한 글자도 안 보인다).
-    pub fn column_count(&self, room: usize) -> usize {
-        let cap = Self::MAX_COLUMNS.min((room / 16).max(1));
-        if self.columns == 0 {
-            (room / Self::MIN_COLUMN_CELLS).clamp(1, cap)
-        } else {
-            (self.columns as usize).clamp(1, cap)
-        }
     }
 
     /// **글 판(`text`)의 본문** — 이 클라의 로케일로.
@@ -367,8 +321,36 @@ impl PluginScreen {
     /// 저장할 때마다 달라진다. 그래서 이 함수는 글 판 렌더 한 자리에서만 부른다.
     ///
     /// 자료가 와도 안전하다: 카탈로그에 없는 글은 `t()` 가 그대로 돌려준다.
+    ///
+    /// # 줄마다의 재료 `line<줄 번호>` (pytmux-1046)
+    ///
+    /// 본문이 거의 다 **자료**이고 그 사이 몇 줄만 **말**인 판이 있다 — 턴 상세 판의 구분줄
+    /// (`──── 도구 3 ────`)이 그렇다. 그런 본문은 통째로는 원문 키가 못 되고(자료가 매번
+    /// 다르다), 통째의 재료(`i18n["text"]`)로도 못 싣는다: 답 전문까지 인자가 돼 글이 두 번
+    /// 실리고 [`base::i18n::tf`] 의 순차 치환이 자료 안의 `{…}` 를 건드린다.
+    ///
+    /// 그래서 서버는 **말인 줄만** 줄 번호(0 부터 · `\n` 으로 센다)로 재료를 싣는다 — 줄의 칸을
+    /// `col<차례>` 로 싣는 것([`PluginRow::say_cols`])과 같은 모양이다. 재료가 없는 줄은
+    /// 자료라 **손대지 않는다**(`t()` 도 안 건다 — 프롬프트 한 줄이 우연히 카탈로그의 글과
+    /// 같다고 번역되면 안 된다). 통째의 재료가 함께 오면 그것이 이긴다(종전 그대로).
     pub fn say_text(&self) -> String {
-        i18n_say(&self.i18n, "text", &self.text)
+        let whole = self.i18n.get("text").is_some_and(|p| !p.fmt.is_empty());
+        if whole || !self.i18n.keys().any(|k| k.starts_with("line")) {
+            return i18n_say(&self.i18n, "text", &self.text);
+        }
+        let said: Vec<String> = self
+            .text
+            .split('\n')
+            .enumerate()
+            .map(|(i, line)| {
+                let field = format!("line{i}");
+                match self.i18n.get(&field) {
+                    Some(p) if !p.fmt.is_empty() => i18n_say(&self.i18n, &field, line),
+                    _ => line.to_owned(),
+                }
+            })
+            .collect();
+        said.join("\n")
     }
 
     /// 글 판의 구역들 — **이 클라의 로케일로**(§10-21ⓛ2).
@@ -492,11 +474,12 @@ impl PluginScreen {
         out
     }
 
-    /// 이 화면이 **고르는 화면**인가(목록·표·폼). 아니면 읽거나 답하는 화면이다.
+    /// 이 화면이 **고르는 화면**인가(목록·다열). 아니면 읽거나 답하는 화면이다.
+    /// (표 `table`·폼 `form` 은 pytmux-1056 에서 걷었다 — 정본이 그 모양을 더는 안 낸다.)
     ///
     /// core 는 스펙을 안 들으므로 뷰가 이 값을 넘겨 준다(`open_spec_view`).
     pub fn is_selectable(&self) -> bool {
-        matches!(self.kind.as_str(), "list" | "table" | "form" | "panel")
+        matches!(self.kind.as_str(), "list")
     }
 }
 
@@ -792,8 +775,9 @@ pub struct PluginRow {
     /// 판정이 Textual 화면 안에 있어 서버가 못 불렀고, 이 구조체에는 실을 칸도 없었다 —
     /// 그래서 네이티브 클라의 mdir 은 줄이 **전부 같은 색**이었다.
     ///
-    /// 이제 판정은 `pytmuxlib/mdir/rowtag.py` 한 벌이고 서버가 **이름만** 싣는다. hex 를
-    /// 실으면 서버가 UI 를 알게 된다(설계 §10). 값으로 바꾸는 것은 [`crate::rowtag`] 다.
+    /// 이제 서버가 **이름만** 싣는다. hex 를 실으면 서버가 UI 를 알게 된다(설계 §10). 값으로
+    /// 바꾸는 것은 [`crate::rowtag`] 다. (그 파일 관리자는 pytmux-1057 에서 은퇴했고, 지금 이
+    /// 칸을 채우는 것은 ncd 의 `cwd` 다.)
     ///
     /// 빈 문자열이면 특별한 뜻이 없다 — 그 줄은 기본색으로 뜬다.
     #[serde(default)]
@@ -943,8 +927,6 @@ pub struct StatusFlags {
     /// prompt-history-bar 현재값(pytmux-801) — 고정 프롬프트 바를 그릴지. 모르면 `None`
     /// (구버전 서버 — 그때는 종전대로 그린다).
     pub prompt_history_bar: Option<bool>,
-    /// namesync-auto 현재값(pytmux-801). 모르면 `None`.
-    pub namesync_auto: Option<bool>,
     /// claude-restore 현재값(pytmux-974). 모르면 `None`.
     pub claude_restore: Option<bool>,
     /// VT 파서 백엔드 이름(서버 옵션). 서버가 안 보내면 빈 문자열이다.
@@ -1011,10 +993,6 @@ impl StatusFlags {
             prompt_history_bar: status
                 .fields
                 .get("prompt_history_bar")
-                .and_then(serde_json::Value::as_bool),
-            namesync_auto: status
-                .fields
-                .get("namesync_auto")
                 .and_then(serde_json::Value::as_bool),
             claude_restore: status
                 .fields

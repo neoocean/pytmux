@@ -11,7 +11,12 @@
 |---|---|---|
 | `pytmux-gui-macos-arm64.app` | macOS(Apple Silicon) GUI 릴리스 빌드 · `.app` 번들(ad-hoc 서명 · 안에 Mach-O arm64) | `macos-latest` |
 | `pytmux-gui-windows-x64.exe` | Windows(x86_64-pc-windows-msvc) GUI 릴리스 빌드 · PE32+ | `windows-latest` |
+| `pytmux-server-macos-arm64` | macOS(Apple Silicon) **Rust 서버** 릴리스 빌드 · 맨 Mach-O arm64(링커의 ad-hoc 서명) | `macos-latest` |
+| `pytmux-server-windows-x64.exe` | Windows **Rust 서버** 릴리스 빌드 · PE32+ | `windows-latest` |
+| `conpty/conpty.dll` · `conpty/OpenConsole.exe` | Windows Rust 서버의 **번들 ConPTY**(Microsoft Terminal · MIT · 남의 바이트) | 굽지 않는다 — `bundle_conpty.py` 가 해시로 고정 |
 | `THIRD-PARTY-NOTICES.md` | **이진들이 지고 있는 서드파티 저작권 고지** | 둘 다(같은 바이트) |
+
+Rust 서버 쪽 전부(쓰는 법 · 런처가 고르는 규칙 · 격리 · ConPTY 의 출처)는 아래 §Rust 서버.
 
 ★ **고지가 이진 옆에 있는 이유**(pytmux-193): MIT·BSD·ISC·Zlib·Apache-2.0 은 소스뿐
 아니라 **이진 재배포에도** 저작권 고지 재현을 요구한다 — 여기서 이진만 받아 간 사람
@@ -37,7 +42,7 @@ ls -la client/build/          # 파일·크기·날짜
 가장 먼저 읽히는 문단이 **1년 중 가장 틀리기 쉬운 자리**였다(검수 2026-08-09 B-6 ·
 그때 실측: macOS 7.6MB(08-01) · Linux 29MB(08-01) · Windows 16.9MB(08-09 CL 71347)).
 
-위 표는 "CI 가 채울 자리"의 정의이기도 하다 — 둘이 다 안 오면 publish 잡이 실패한다.
+위 표는 "CI 가 채울 자리"의 정의이기도 하다 — 이진 넷(두 OS × GUI·서버)이 다 안 오면 publish 잡이 실패한다.
 
 ⛔ **리눅스 선빌드는 없다**(2026-12-04 · pytmux-738 · 사용자 결정). 종전에는 `pytmux-gui-linux-x64`
 (Linux x86_64 · ELF · `ubuntu-latest`)도 여기 있었지만 10-16 판에 멈춘 채 낡아 갔고, 사용자가
@@ -47,6 +52,108 @@ ls -la client/build/          # 파일·크기·날짜
 
 이름에 **플랫폼·아키텍처를 적는다.** 종전 스냅샷은 `pytmux-client-tui.exe` 하나뿐이라
 확장자로 갈렸지만, macOS 와 Linux 이진은 둘 다 확장자가 없어 이름이 겹친다.
+
+## Rust 서버 `pytmux-server` (pytmux-1044)
+
+`client/crates/server` 가 내는 서버 이진이다 — 파이썬 서버(`pytmux.py server`)와 **같은 소켓 프로토콜**로
+같은 클라(Textual · GUI · CLI)를 받는다. ★ **기본값은 여전히 파이썬 서버다.** 이 이진은 고른 사람에게만 뜬다.
+
+### 런처가 어느 서버를 띄우나 — 선택 규칙
+
+런처(`pytmux` · `pytmux start-server` · GUI 가 부르는 `start-server`)가 서버를 **새로 띄울 때** 이 차례로 정한다.
+
+1. `PYTMUX_SERVER_BIN=<이진 경로>` 가 서 있으면 그 이진이다(설정을 읽지 않는다).
+2. 설정 파일에 `set server-impl rust` 가 있으면 Rust 서버 `pytmux-server` 다. 이진은
+   ① `$PYTMUX_SERVER_DIR`(GUI 가 제 실행 파일의 폴더를 싣는다) → ② 런처 옆(`pytmux.py` 의 폴더) →
+   ③ 그 옆의 `client/build/` → ④ `PATH` 의 차례로, 각 폴더에서 `pytmux-server` 와
+   `pytmux-server-<플랫폼>`(Windows 는 `.exe`) 두 이름으로 찾는다. `client/target/` 의 개발 빌드는 보지 않는다.
+3. 그 밖(줄이 없거나 `set server-impl python`)은 **파이썬 서버**다.
+
+⛔ 2 에서 이진을 못 찾으면 **실패한다 — 파이썬 서버로 대신 띄우지 않는다.** 찾아본 자리와 처방
+(`PYTMUX_SERVER_BIN` 으로 경로를 주거나 `set server-impl python` 으로 되돌린다)을 사유로 내고 rc 1 로 끝난다.
+모르는 값(`set server-impl rsut`)도 같은 실패다. 조용히 떨어지면 어느 구현이 도는지 모른 채 쓰게 된다.
+
+- `server-impl` 은 **런처만 읽는 줄**이다. 서버가 뜨기 전에 정해져야 해서 설정 표에 없고 `:set` 으로 못 바꾼다.
+  파일은 클라가 읽는 것과 같은 것이다(`$PYTMUX_CONFIG` → `<PYTMUX_HOME>/config` → `~/.config/pytmux/config` → `~/.pytmux.conf`).
+- **이미 도는 서버에는 영향이 없다.** `restart-server`(세션 유지 재시작)는 도는 구현을 그대로 다시 띄운다.
+  구현을 바꾸려면 `kill-server` 뒤 새로 띄우거나 `restart-cold` 를 쓴다(둘 다 런처를 다시 지난다).
+- 개발 빌드(`client/target/…/pytmux-server`)를 쓰려면 `PYTMUX_SERVER_BIN` 으로 경로를 직접 준다 — 낡은 빌드가
+  조용히 뜨지 않게 일부러 후보에서 뺐다.
+- 구현은 `pytmuxlib/launcher.py`(`server_impl` · `resolve_server_bin`)와 `pytmuxlib/proc.py`(`find_server_bin` ·
+  `server_argv`), 재는 것은 `tests/test_server_impl.py` · `tests/test_proc.py` 다.
+
+직접 띄우는 모양은 런처가 부르는 것과 같다: `pytmux-server --socket <엔드포인트> server`(전경으로 돈다).
+
+### ⛔ 격리 — Rust 서버도 파이썬 서버와 같은 규칙이다
+
+정본은 루트 `CLAUDE.md` 의 「프로세스 이름으로 일괄 kill 금지」 절이고, 서버 구현이 바뀌어도 한 글자도 달라지지 않는다.
+
+- 실험으로 띄울 때는 **`PYTMUX_HOME=<스크래치>` 와 `PYTMUX_CONFIG=<실제로 만든 빈 파일>` 을 둘 다** 세운다.
+  상태·소켓·토큰은 `PYTMUX_HOME` 아래로 가고, **어느 서버를 띄울지는 설정 파일이 정한다** — `PYTMUX_CONFIG` 를
+  안 세우면 런처가 이 상자의 진짜 설정(`set server-impl …`)을 읽는다. `PYTMUX_CLAUDE_USAGE_API=0` 도 함께.
+- 이름을 따로 주려면 `--socket <이름>`(Windows 는 `tcp:<이름>@127.0.0.1:0` · Unix 는 스크래치 안의 소켓 경로).
+- 내릴 때는 그 홈에서 `python3 pytmux.py [--socket …] kill-server --yes`. Rust 서버도 이 명령에 답하고 제 pty-host 까지 거둔다.
+- 정리됐는지는 **그 홈의 상태 파일**로 본다(`<홈>/state/` 에 `*.port`·`*.sock`·`*.server.pid`·`*.ptyhost.pid` 가 없다).
+  전역 프로세스 목록으로 확인하지 않는다.
+- ⛔ **`pytmux-server*` 와 `OpenConsole.exe` 도 이름으로 죽이지 않는다.** 사용자의 라이브 서버가 Rust 서버일 수 있고
+  (`set server-impl rust`), `OpenConsole.exe` 는 Windows Terminal 도 쓰는 이름이다. 남으면 **pid 로만**.
+
+### 굽는 법
+
+`build_release.{sh,ps1}` 이 GUI 와 **함께** 굽는다. 무엇을 구울지는 `PYTMUX_RELEASE` 로 고른다 —
+`all`(기본 · 둘 다) · `gui` · `server`. 모르는 값은 멈춘다.
+
+```sh
+PYTMUX_RELEASE=server sh client/scripts/build_release.sh --locked     # macOS · Linux
+```
+```powershell
+$env:PYTMUX_RELEASE = 'server'; client\scripts\build_release.ps1 --locked   # Windows — 뒤에 2>&1 을 붙이지 않는다
+```
+
+`server` 만 구우면 내장 런타임 굽기와 GUI 빌드를 건너뛴다(네트워크가 필요 없고 1~2분이면 끝난다). 서버 이진도
+GUI 와 같은 remap · 같은 `check_mirror.py --scan` · 같은 `--covers` 를 지난 것만 여기 놓인다.
+⚠ Windows 에서 `2>&1` 을 붙이면 PowerShell 5.1 이 cargo 의 stderr 줄을 종료 오류로 만들어 굽기가 중간에 죽는다.
+
+### 맥에서 서버를 `.app` 번들에 넣지 않은 까닭
+
+서버는 맥에서도 **맨 이진** `pytmux-server-macos-arm64` 로 번들 옆에 놓는다. 번들 안의 파일은 서명
+(`_CodeSignature/CodeResources`)이 바이트로 봉인해서, 서버만 다시 구워도 번들을 다시 서명해야 하고 그러면
+**GUI 이진의 서명 바이트까지 바뀐다** — 서버 한 줄 고칠 때마다 25MB 짜리 GUI 이진이 새 blob 으로 쌓이고,
+GUI 쪽 변경과 서버 쪽 변경이 같은 이진에서 부딪친다. 맨 이진은 터미널에서 직접 띄우는 물건이라 Finder 문제
+(번들을 만든 까닭 — 아래 §macOS `.app` 번들)도 없다. Mach-O arm64 라 링커가 붙인 ad-hoc 서명이 있고
+(`codesign -dv` → `adhoc,linker-signed`), p4/git 으로 받은 것에는 격리 표시가 없어 바로 돈다.
+⚠ 그래서 **웹에서 받는 `.app.zip` 에는 Rust 서버가 없다.** 번들만 받은 사람이 `set server-impl rust` 를 쓰면
+위 규칙대로 «못 찾았다» 로 멈춘다(파이썬 내장 런타임은 그대로 뜬다 — 그 줄을 지우면 된다). 번들에 싣는 것은
+GUI 를 다시 구울 때 함께 넣는 방식으로 따로 정한다(런처는 `$PYTMUX_SERVER_DIR` = GUI 실행 파일의 폴더를 이미 본다).
+
+### Windows 의 번들 ConPTY — 어디서 오나
+
+Windows 의 Rust 서버는 `conpty.dll` + `OpenConsole.exe` 가 있어야 제 동작·성능이 난다. 시스템 conhost 로 띄우면
+에코가 15.7 ms · 처리량이 5 MB/s 로 떨어지고, 대체 화면 진입(`?1049h`)을 삼키며 중첩 승격 신호(DCS)를 넘기지 않는다.
+서버는 그 두 파일을 `PYTMUX_CONPTY_DIR` → 이진 옆 → **이진 옆의 `conpty/`** 차례로 찾는다
+(`crates/pty/src/win/host.rs` · 못 찾으면 시스템 conhost). 그래서 `pytmux-server-windows-x64.exe` 옆에 `conpty/` 가 함께 나간다 —
+**서버 이진을 다른 데로 옮길 때는 `conpty/` 폴더도 같이 옮긴다.**
+
+- **출처**: pywinpty 휠이 싣고 오는 Microsoft Terminal 의 ConPTY 재배포본(MIT · 두 파일 다 Microsoft 의 Authenticode 서명).
+  지금 판은 **Windows Terminal 1.24.2605.12001**(pywinpty 3.0.5 win_amd64 휠의 것)이다. 내장 런타임 덩어리가 품은 것
+  (pywinpty 3.0.3 의 것)과는 판이 다르다 — 그쪽은 파이썬 서버가, 이쪽은 Rust 서버가 쓴다.
+- **고정**: `client/scripts/bundle_conpty.py` 가 두 파일의 SHA-256 을 품고 있다. 이미 맞게 놓여 있으면 그대로 두고,
+  아니면 `--from <폴더>` 또는 그 파이썬에 깔린 pywinpty 에서 가져오되 **해시가 다르면 싣지 않고 멈춘다**. 내려받지 않는다.
+  `build_release.ps1` 이 서버 이진을 놓기 **전에** 부르고, CI 의 publish 잡은 `--check` 로 다시 잰다.
+- **판을 올릴 때**: pywinpty 를 그 판으로 깔고 → `bundle_conpty.py` 의 `PINNED`·`VERSION` 을 고치고 → 다시 돌리고 →
+  Rust 서버의 ConPTY 시험을 다시 돌린다 — `PYTMUX_TEST_CONPTY_DIR` 와 `PYTMUX_CONPTY_DIR` 를 `client\build\conpty` 로 세우고
+  `cargo test -p pty -p server`.
+  ⚠ **합본 게이트(`scripts/check_all.py`)는 이 값을 세우지 않는다** — Rust 스위트는 시스템 conhost 로 돌고, 번들 ConPTY 가
+  있어야 하는 시험(`pty/tests/conpty_live.rs` · `server/tests/core_remote.rs` 일부 · `core_features.rs` 일부)은 «못 잰다» 로
+  건너뛴다. 배포 구성을 재려면 손으로 세워 돌린다.
+- **고지**: 라이선스 글은 `client/runtime/licenses/microsoft-terminal-LICENSE.txt`, 신고는 `third_party_notices.py` 의
+  `BUNDLED`(`ships`)다. `--check` 는 이 디렉터리에 **신고 안 된 남의 파일**이 놓이면 운다(우리 선빌드 이름
+  `pytmux-gui-*`·`pytmux-server-*` 와 `.app` 번들은 넘긴다).
+
+### 서명
+
+- Windows `pytmux-server-windows-x64.exe`: **서명 없음**(GUI 이진과 같다). `conpty/` 의 두 파일은 Microsoft 서명 그대로다.
+- macOS `pytmux-server-macos-arm64`: 링커의 ad-hoc 서명뿐이다. Developer ID 서명·공증은 사람 몫이다(아래 번들 절의 1~3 과 같은 절차).
 
 ## 내장 서버 런타임 (pytmux-739 · macOS pytmux-741)
 
@@ -72,7 +179,7 @@ depot head 와 같은지(`p4 sync` · 열린 파일 없음) 본다 — 안 그�
 (`workflow_dispatch`) `v*` 태그를 밀면, 두 러너(macOS · Windows)가 각각 굽고 한 커밋으로 이 디렉토리에
 들어온다(`.github/workflows/release-binaries.yml`).
 
-푸시마다 돌지 **않는다** — 이진 둘이 ~32MB 이고 개정마다 통째로 새 blob 이라 히스토리가
+푸시마다 돌지 **않는다** — 이진이 합쳐 ~75MB(GUI 둘 ~62MB · 서버 둘 ~14MB)이고 개정마다 통째로 새 blob 이라 히스토리가
 금방 부푼다. 코드가 깨졌는지는 `rust.yml` 이 매 푸시마다 이미 잰다.
 
 CI 로 굽는 이유는 편의가 아니다: 손으로 구우면 **굽는 사람 상자의 절대경로가 이진에

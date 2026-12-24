@@ -55,12 +55,15 @@ ONOFF = (
     ("nest-auto-attach", "off", "off"),
     ("exit-empty", "off", "off"),
     # 기능 토글이 코어 표로 들어왔다(pytmux-801 · 플러그인 제거) — 원장이 미커버로 신고하던 셋.
+    # (그 셋 가운데 `namesync-auto` 는 pytmux-1056 에서 이름 동기화와 함께 은퇴했다.)
     ("exit-bang", "off", "off"),
     ("exit-bang", "on", "on"),
-    ("namesync-auto", "off", "off"),
-    ("namesync-auto", "on", "on"),
     ("prompt-history-bar", "off", "off"),
     ("prompt-history-bar", "on", "on"),
+    # 재시작 뒤 Claude 세션 자동 리줌(pytmux-974)이 서버 표에만 들어와 원장이 미커버로
+    # 신고했다(pytmux-1061). 기본값이 on 이라 on 으로 끝낸다.
+    ("claude-restore", "off", "off"),
+    ("claude-restore", "on", "on"),
 )
 
 

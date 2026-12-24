@@ -520,7 +520,7 @@ class ServerCmdMixin:
         # 왜 `plugin_open` 으로는 안 됐나
 
         네이티브 클라는 플러그인 명령을 **전부** `plugin_open`("화면을 다오")으로 보냈다.
-        화면을 여는 명령(`ncd`·`mdir`)에는 맞지만 **상태를 바꾸는 명령**에는 통째로 틀린
+        화면을 여는 명령(`ncd`·`p4changes`)에는 맞지만 **상태를 바꾸는 명령**에는 통째로 틀린
         길이라, 서버가 *"이 플러그인은 화면 스펙을 제공하지 않습니다"* 로 거절하고
         사용자에게는 죽은 줄로 보였다. 리포트가 *"가장 옳은 길"* 로 적은 것이 이 명령이다.
 
@@ -625,6 +625,50 @@ class ServerCmdMixin:
             "t": "notice", "sev": "info", "key": key, "kw": {}, "text": i18n.t(key),
         })
 
+    async def _retired_request(self, client, action):
+        """은퇴한 기능의 옛 요청에 은퇴 안내로 답한다(pytmux-1057 — 파일 관리자 mdir ·
+        pytmux-1056 — 이름 동기화 namesync).
+
+        `set_capture`(REC · pytmux-930)와 같은 까닭이다: 표에서 줄을 지우면 표에 없는 action 의
+        규약대로 **조용히** 무시되고, 옛 판 정본 클라에서 `:mdir` 를 친 사람은 왜 안 먹는지 모른다.
+        그래서 줄을 남겨 새 판이 그 이름을 쳤을 때(`cmdmap.RETIRED_COMMANDS`)와 **같은 글**로 답한다.
+
+        # 회신은 안내 하나뿐이다 — 옛 `mdir_*` 프레임으로 답하지 않는다
+
+        옛 정본 클라는 이 요청에 **id 를 싣지 않고** 회신을 `t` 로만 받는다(`mdir/__init__.py`
+        `handle_message` — 기다리는 future 가 없다). 그래서 안내만 보내도 그 클라는 멎지 않는다.
+        거꾸로 옛 꼴로 답하면 은퇴한 판이 되살아난다: `mdir_list` 는 판이 없는 클라가 **빈 판을
+        열고**(`_want_mdir`), `mdir_result` 는 그 클라가 곧바로 `request_mdir_list` 를 다시 보내
+        안내가 두 번 뜬다.
+
+        ⛔ 파일시스템을 읽지도 쓰지도 않는다 — `request_mdir_op` 가 실어 온 `src`·`dst` 는 버린다."""
+        key = _fio.retired_request(action)
+        await self._send_to(client, {
+            "t": "notice", "sev": "info", "key": key, "kw": {}, "text": i18n.t(key),
+        })
+
+    @_cmd("request_mdir_list", HANDLED)
+    async def _cmd_request_mdir_list(self, client, sess, msg):
+        """디렉터리 나열 요청 — **은퇴했다**(pytmux-1057). 옛 정본 클라의 `:mdir`·`:m` 과 그 판 안의
+        이동이 보낸다. 종전 회신 `mdir_list` 대신 안내가 간다(그 클라는 판을 열지 않는다)."""
+        await self._retired_request(client, "request_mdir_list")
+
+    @_cmd("request_mdir_op", HANDLED)
+    async def _cmd_request_mdir_op(self, client, sess, msg):
+        """파일 조작(복사·이동·삭제·이름 변경·새 디렉터리) 요청 — **은퇴했다**(pytmux-1057).
+        아무것도 하지 않는다 — 실린 경로는 읽지 않는다."""
+        await self._retired_request(client, "request_mdir_op")
+
+    @_cmd("request_mdir_view", HANDLED)
+    async def _cmd_request_mdir_view(self, client, sess, msg):
+        """파일 앞부분 보기 요청 — **은퇴했다**(pytmux-1057). 그 파일을 열지 않는다."""
+        await self._retired_request(client, "request_mdir_view")
+
+    @_cmd("request_mdir_arc", HANDLED)
+    async def _cmd_request_mdir_arc(self, client, sess, msg):
+        """압축 파일 목록 요청 — **은퇴했다**(pytmux-1057). 그 파일을 열지 않는다."""
+        await self._retired_request(client, "request_mdir_arc")
+
     @_cmd("plugin_action", HANDLED)
     async def _cmd_plugin_action(self, client, sess, msg):
         """플러그인 화면에서 **고른 줄과 누른 키**를 그대로 되돌려준다(설계 §4.3).
@@ -639,6 +683,19 @@ class ServerCmdMixin:
             # 코어가 낸 판(pytmux-1006 — 앱이 도는 패널·탭 닫기 확인)이라 기능 표로 안 간다.
             await self._close_ask_answered(client, sess, str(msg.get("do", "")))
             return
+        retired = _fio.retired_screen(msg.get("id"))
+        if retired is not None:
+            # 은퇴한 기능의 판(pytmux-1057 — 파일 관리자 `mdir`·`mdir-arc`·`mdir-ow` · pytmux-1056 —
+            # 이름 동기화 규칙 편집기 `namesync`·`namesync-form`)에서 온 키다:
+            # 은퇴 전 판 클라가 그 판을 띄운 채 새 서버에 붙었다. 표 밖 id 의 규약(«화면 스펙 없음»
+            # 경고)으로 두면 왜 안 먹는지 모른다 — 안내로 답하고 그 판을 걷는다(죽은 판이 남아
+            # 키마다 같은 안내를 띄우지 않게). 실린 `do`·`input`(경로)은 읽지 않는다.
+            await self._send_to(client, {
+                "t": "notice", "sev": "info", "key": retired, "kw": {},
+                "text": i18n.t(retired),
+            })
+            await self._send_to(client, {"t": "plugin_screen_close", "id": msg.get("id")})
+            return
         await self._plugin_screen_reply(client, sess, {
             "id": str(msg.get("id", "")),
             "do": str(msg.get("do", "")),
@@ -650,7 +707,7 @@ class ServerCmdMixin:
         """플러그인에 화면 요청을 넘기고 그 회신을 요청 클라에게만 보낸다.
 
         `req["state"]` 는 **이 클라의** 화면 상태 보관함이다(설계 Tier C · P5): `ncd` 의
-        지금 디렉터리, `mdir` 의 커서·태그처럼 "그 사람이 보고 있는 판"의 것이 여기 산다.
+        지금 디렉터리와 펼친 트리처럼 "그 사람이 보고 있는 판"의 것이 여기 산다.
         서버 전역에 두면 두 클라가 같은 화면을 열었을 때 서로의 커서를 옮기고, 연결이
         끊겨도 남는다 — `ClientConn` 에 매달아 **수명을 연결에 묶는다**.
 
@@ -702,7 +759,6 @@ class ServerCmdMixin:
         await self._send_plugin_screen_response(client, sess, req, resp, order)
 
     async def _send_plugin_screen_response(self, client, sess, req, resp, order):
-        import inspect
         if not isinstance(resp, (dict, list)):
             # 아무도 안 집었다 — 사용자에게 "눌렀는데 아무 일도 안 남"으로 보인다.
             name = req.get("name") or req.get("id") or ""
@@ -713,30 +769,10 @@ class ServerCmdMixin:
             })
             return
 
-        # 화면 하나가 **값을 남기고 닫혔으면** 그 사실을 플러그인들에게 흘린다
-        # (pytmux-207 의 ncd→mdir 연동이 그 첫 소비자다: mdir 의 F10 → ncd 트리 →
-        # Enter → mdir 이 그 자리로 옮겨간다).
-        #
-        # ⛔ 종전에는 이 자리가 **코어가 플러그인을 아는** 코드였다(검수 2026-09-05
-        # S-8): 플러그인 이름을 글자로 비교해 찾아낸 뒤 그 **사설** `_spec` 을 직접
-        # 불렀다.
-        # delete-to-disable 의 계약은 「코어는 플러그인을 모른다」이고, 코어가 남의
-        # 사설 메서드를 부르면 그 플러그인은 이름을 바꿀 수도 내부를 고칠 수도 없다.
-        # 이제 코어가 아는 것은 「닫혔다」뿐이고, 관심은 받는 쪽이 갖는다.
+        # (화면 하나가 **값을 남기고 닫혔으면** 그 사실을 기능들에게 흘리던 자리 — pytmux-207 의
+        #  ncd→mdir 연동: mdir 의 F10 → ncd 트리 → Enter → mdir 이 그 자리로 옮겨간다 — 는
+        #  pytmux-1057 에서 걷었다. 듣는 기능이 파일 관리자 하나였고 그 기능이 은퇴했다.)
         responses = resp if isinstance(resp, list) else [resp]
-        for r in list(responses):
-            if not (isinstance(r, dict) and r.get("t") == "plugin_screen_close"
-                    and r.get("input")):
-                continue
-            for extra in featurecalls_screens.plugin_screen_closed(self, sess, req, r):
-                # 느린 일(파일시스템)은 awaitable 로 온다 — `plugin_screen` 과 같은 규약.
-                try:
-                    if inspect.isawaitable(extra):
-                        extra = await extra
-                except Exception:
-                    continue      # 뒤따르는 화면이 실패해도 닫힘 응답은 나간다
-                if isinstance(extra, dict):
-                    responses.append(extra)
 
         # 응답을 각각 보낸다
         for r in responses:
@@ -1197,11 +1233,27 @@ class ServerCmdMixin:
         # 반영이다(status.prompt_history_bar).
         self.set_prompt_history_bar(msg.get("value"))
 
+    # 디렉토리별 이름 동기화(namesync · pytmux-1056)의 옛 액션 셋 — 위 `_retired_request` 한 길로
+    # 답한다(은퇴 표 `cmdmap.RETIRED_NAMESYNC_REQUESTS`). 표에서 줄을 지우면 표에 없는 action 의
+    # 규약대로 **조용히** 무시되고, 옛 판 클라에서 `:namesync`·`namesync-auto` 를 친 사람은 왜 안
+    # 먹는지 모른다. 규칙을 읽지도 쓰지도 않는다 — 저장된 `namesync_rules` 는 그대로다.
+
     @_cmd("set_namesync_auto", FULL)
     async def _cmd_set_namesync_auto(self, client, sess, msg):
-        # 디렉터리별 이름 자동 통일(pytmux-801) — 서버 스캔의 동작이라 렌더 변화 없음.
-        # FULL 재동기는 설정 화면 현재값(status.namesync_auto)을 위해서다.
-        self.set_namesync_auto(msg.get("value"))
+        """이름 자동 통일 토글 — **은퇴했다**(pytmux-1056). 옛 클라(설정 판 줄 · `namesync-auto`)가
+        보내면 안내로 답한다. disposition 은 종전 그대로 `FULL`(안내 다음의 재동기는 무해하다)."""
+        await self._retired_request(client, "set_namesync_auto")
+
+    @_cmd("namesync_get", HANDLED)
+    async def _cmd_namesync_get(self, client, sess, msg):
+        """규칙 편집기 열기 요청 — **은퇴했다**(pytmux-1056). 옛 정본 클라의 `:namesync` 가 보낸다.
+        종전 회신 `namesync_config` 대신 안내가 간다(그 클라는 편집기를 열지 않는다)."""
+        await self._retired_request(client, "namesync_get")
+
+    @_cmd("namesync_set", HANDLED)
+    async def _cmd_namesync_set(self, client, sess, msg):
+        """규칙 저장 요청 — **은퇴했다**(pytmux-1056). 실린 `rules` 는 버린다(저장하지 않는다)."""
+        await self._retired_request(client, "namesync_set")
 
     @_cmd("set_claude_restore", FULL)
     async def _cmd_set_claude_restore(self, client, sess, msg):
@@ -1378,14 +1430,12 @@ _FEATURE_COMMANDS = (
 
 #: (action, 주인 함수 `featurecalls_io.*_request`) — 회신 dict · awaitable · None(회신 없음).
 _FEATURE_REQUESTS = (
-    ("namesync_get", _fio.namesync_request),
-    ("namesync_set", _fio.namesync_request),
+    # (namesync_get·namesync_set 은 pytmux-1056 에서 이름 동기화와 함께 은퇴했다. 그 줄은 기능
+    #  요청이 아니라 코어 표의 은퇴 안내 핸들러 `_cmd_namesync_get`·`_cmd_namesync_set` 이 받는다.)
     ("claude_list_sessions", _fio.resume_request),
     ("claude_resume_session", _fio.resume_request),
-    ("request_mdir_list", _fio.mdir_request),
-    ("request_mdir_op", _fio.mdir_request),
-    ("request_mdir_view", _fio.mdir_request),
-    ("request_mdir_arc", _fio.mdir_request),
+    # (request_mdir_list·_op·_view·_arc 는 pytmux-1057 에서 파일 관리자와 함께 은퇴했다. 그 줄은
+    #  기능 요청이 아니라 코어 표의 은퇴 안내 핸들러 `_cmd_request_mdir_*` 가 받는다.)
     ("request_nc_list", _fio.ncd_request),
     ("request_nc_find", _fio.ncd_request),
     ("request_p4_changes", _fio.p4changes_request),
@@ -1396,7 +1446,7 @@ _FEATURE_REQUESTS = (
 async def _send_request_reply(self, client, msg, resp):
     """회신형 기능 요청의 회신을 요청 클라에게 보낸다(종전 `_dispatch_plugin_cmd` 뒷절 그대로).
 
-    - awaitable(코루틴/Future)이면 여기서 기다린다 — mdir·ncd·p4 는 파일시스템·서브프로세스를
+    - awaitable(코루틴/Future)이면 여기서 기다린다 — ncd·p4 는 파일시스템·서브프로세스를
       executor 로 넘겨 단일 asyncio 루프가 멎지 않게 한다.
     - None 이면 보내지 않는다(`claude_resume_session` 처럼 부수효과만 있는 요청).
     - 원격 페더레이션 §4.1: 릴레이된 요청이 `_req_token` 을 실어 왔으면 회신에 echo 한다 —

@@ -10,7 +10,7 @@ use server::features::claude::exactedit::{self, Answer, At, Exact};
 use server::features::claude::sessionrestore::{
     self as restore, Book, Claude, Leaf, Ledger, Node, SavedTab, Scanner, Seen, World,
 };
-use server::features::claude::{issuehook, namesync, resume};
+use server::features::claude::{issuehook, resume};
 use server::features::issue::remote;
 
 fn fixture() -> Value {
@@ -82,12 +82,13 @@ fn hide(mut v: Value, token: &mut String) -> Value {
     v
 }
 
-#[test]
-fn an_exact_edit_goes_the_same_way_step_by_step() {
-    let dir = Dir::new("exact");
-    let (mut won, mut late) = (0, 0);
-    for (n, scene) in arr(&fixture()["exact"]).iter().enumerate() {
+/// 장면들을 정본이 한 차례대로 돌린다. (끝난 일, 늦은 도우미, 못 쓴 키)의 수를 준다.
+fn play(dir: &Dir, scenes: &[Value]) -> (usize, usize, usize) {
+    let (mut won, mut late, mut unwritten) = (0, 0, 0);
+    for (n, scene) in scenes.iter().enumerate() {
         dir.put("claude-prompt-1.md", text(&scene["file"]));
+        // 이 패널들의 셸에는 `Ctrl+G` 가 안 써진다.
+        let dead = scene["dead"].as_array().cloned().unwrap_or_default();
         let mut x = Exact::default();
         x.on = true;
         x.arm("k1");
@@ -106,9 +107,14 @@ fn an_exact_edit_goes_the_same_way_step_by_step() {
                         Some(k) => At::Pane(k),
                         None => At::Missing,
                     };
-                    said.push(match x.start(who, msg, at, now) {
-                        Ok(()) => json!(["key", "\u{7}"]),
-                        Err(no) => json!([who, no]),
+                    said.push(match (x.start(who, msg, at, now), &key) {
+                        (Ok(()), Some(k)) if dead.contains(&msg["pane"]) => {
+                            unwritten += 1;
+                            let (to, no) = x.unwritten(k).unwrap();
+                            json!([to, no])
+                        }
+                        (Ok(()), _) => json!(["key", "\u{7}"]),
+                        (Err(no), _) => json!([who, no]),
                     });
                 }
                 "ask" => {
@@ -144,7 +150,23 @@ fn an_exact_edit_goes_the_same_way_step_by_step() {
             assert_eq!(json!(said), *want, "장면 {n} 걸음 {i}: {step}");
         }
     }
+    (won, late, unwritten)
+}
+
+#[test]
+fn an_exact_edit_goes_the_same_way_step_by_step() {
+    let (won, late, _) = play(&Dir::new("exact"), arr(&fixture()["exact"]));
     assert!(won > 5 && late > 3, "{won} {late}");
+}
+
+/// `Ctrl+G` 를 못 쓴 일은 그 자리에서 `no_pane` 으로 거절되고, 기한에도 늦은 도우미에도 안 걸린다.
+#[test]
+fn a_key_that_was_not_written_ends_the_job_like_the_original() {
+    let scene = fixture()["unwritten"].clone();
+    let refused = scene["steps"].to_string().matches("no_pane").count();
+    let (_, late, unwritten) = play(&Dir::new("unwritten"), &[scene]);
+    assert_eq!((unwritten, late), (refused, 0));
+    assert!(refused > 3, "{refused}");
 }
 
 #[test]
@@ -159,13 +181,6 @@ fn the_retired_bridge_leaves_only_what_is_not_ours() {
             assert_eq!(dir.0.join(name).exists(), arr(&c[2]).contains(&name.as_str().into()), "{name}");
         }
         assert!(issuehook::retire_statusline_bridge(&dir.0).is_empty(), "두 번째는 할 일이 없다");
-    }
-}
-
-#[test]
-fn only_a_title_mark_with_the_panes_own_key_counts() {
-    for c in arr(&fixture()["titles"]) {
-        assert_eq!(json!(namesync::titled(text(&c[0]), "k1")), c[1], "{c}");
     }
 }
 
@@ -185,6 +200,15 @@ fn resume_commands_and_claude_command_lines_match() {
     for c in arr(&fx["argv"]) {
         assert_eq!(restore::is_claude(&strings(&c[0])), c[1], "{c}");
     }
+    // 인자를 못 읽은 프로세스만 `ps` 의 한 줄로 가린다.
+    let mut by_line = 0;
+    for c in arr(&fx["lines"]["judge"]) {
+        let argv = strings(&c[0]);
+        let got = restore::command_is_claude(&argv, || c[1].as_str().map(str::to_owned));
+        assert_eq!(got, c[2], "{c}");
+        by_line += usize::from(got && !restore::is_claude(&argv));
+    }
+    assert!(by_line > 5, "{by_line}");
 }
 
 #[test]
@@ -235,6 +259,8 @@ struct Fake {
     parents: HashMap<u32, u32>,
     births: HashMap<u32, Option<String>>,
     argv: HashMap<u32, Vec<String>>,
+    /// `ps` 가 보여 주는 한 줄.
+    lines: HashMap<u32, String>,
 }
 
 impl World for Fake {
@@ -250,6 +276,10 @@ impl World for Fake {
     fn argv(&self, pid: u32) -> Vec<String> {
         self.argv[&pid].clone()
     }
+    fn command_line(&self, pid: u32) -> Option<String> {
+        assert!(self.argv[&pid].is_empty(), "인자를 읽은 프로세스에는 안 묻는다");
+        self.lines.get(&pid).cloned()
+    }
     fn cwd(&self, pid: u32) -> Option<String> {
         (pid % 2 == 1).then(|| format!("/cwd/{pid}"))
     }
@@ -261,8 +291,9 @@ fn pairs<T>(v: &Value, f: impl Fn(&Value) -> T) -> HashMap<u32, T> {
 
 #[test]
 fn every_shell_finds_its_nearest_claude() {
-    let mut found = 0;
-    for (n, c) in arr(&fixture()["scan"]).iter().enumerate() {
+    let (fx, mut found, mut by_line) = (fixture(), 0, 0);
+    // 뒤의 것들은 인자를 못 읽어 `ps` 의 한 줄로 가린 프로세스가 섞인 장면이다.
+    for (n, c) in arr(&fx["scan"]).iter().chain(arr(&fx["lines"]["scan"])).enumerate() {
         let dir = Dir::new(&format!("scan{n}"));
         dir.put("sessions/.keep", "");
         for (name, body) in c["files"].as_object().unwrap() {
@@ -272,7 +303,9 @@ fn every_shell_finds_its_nearest_claude() {
             parents: pairs(&c["parents"], |v| v.as_u64().unwrap() as u32),
             births: pairs(&c["births"], |v| v.as_str().map(str::to_owned)),
             argv: pairs(&c["argv"], strings),
+            lines: c.get("lines").map(|l| pairs(l, |v| text(v).to_owned())).unwrap_or_default(),
         };
+        let shown = |c: &Claude| w.argv[&c.id[1..].parse().unwrap()].is_empty();
         let shells = c["shells"].as_object().unwrap();
         let shells = shells.iter().map(|(k, p)| (k.clone(), p.as_u64().unwrap() as u32)).collect();
         let mut s = Scanner::default();
@@ -287,9 +320,10 @@ fn every_shell_finds_its_nearest_claude() {
             assert_eq!(json!(claude), c["claude"], "{n}: {c}");
             assert_eq!(json!(seen.cwd), c["cwd"], "{n}: {c}");
             found += claude.len();
+            by_line += seen.claude.values().filter(|c| c.id != "exec" && shown(c)).count();
         }
     }
-    assert!(found > 40, "{found}");
+    assert!(found > 40 && by_line > 4, "{found} {by_line}");
 }
 
 #[test]

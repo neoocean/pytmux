@@ -2,9 +2,12 @@
 //!
 //! # 무엇을 푸나
 //!
-//! 스펙 화면의 줄은 `dir`·`hidden`·`drive`·`tagged`·`archive` 같은 **이름**을 달고
-//! 온다([`crate::session::PluginRow::tag`]). 서버는 이름만 싣는다 — hex 를 실으면 서버가
-//! UI 를 알게 된다(설계 §10 위험표). 값으로 바꾸는 것은 여기다.
+//! 스펙 화면의 줄은 `cwd` 같은 **이름**을 달고 온다([`crate::session::PluginRow::tag`]).
+//! 서버는 이름만 싣는다 — hex 를 실으면 서버가 UI 를 알게 된다(설계 §10 위험표). 값으로
+//! 바꾸는 것은 여기다.
+//!
+//! ⚠ 이 표를 낳은 파일 관리자(`:mdir`)는 pytmux-1057 에서 은퇴했다. 그 화면만 쓰던 이름
+//! 열하나(`dir`·`hidden`·`drive`·`tagged`·`archive` …)는 함께 걷혔고 남은 것은 ncd 의 `cwd` 다.
 //!
 //! # 왜 [`crate::session::theme`] 와 갈리나
 //!
@@ -25,26 +28,7 @@ use crate::style::Color;
 /// 그래서 어휘 전수를 픽스처가 지킨다 — 정본에 이름이 늘면 적합성 테스트가 운다.
 pub fn color(tag: &str) -> Option<Color> {
     let rgb = match tag {
-        // 일반 파일 — 회백.
-        "text" => (0xaa, 0xaa, 0xaa),
-        // 디렉터리 — 붉은색(Mdir 시그니처).
-        "dir" => (0xff, 0x55, 0x55),
-        // `[ Up-Dir ]` — 흰색.
-        "updir" => (0xff, 0xff, 0xff),
-        // 숨은 파일 — 보라.
-        "hidden" => (0xaa, 0x00, 0xaa),
-        // `[-C-]` 드라이브 — 주황.
-        "drive" => (0xff, 0xaa, 0x00),
-        // 고른(태그된) 줄 — 노랑. **갈래보다 먼저**다(고른 것은 무엇이든 노랗다).
-        "tagged" => (0xff, 0xff, 0x55),
-        // 압축 — 자홍.
-        "archive" => (0xff, 0x55, 0xff),
-        // 실행 파일: `.exe` 와 실행 비트는 같은 초록, `.com` 은 청록,
-        // 스크립트(`.bat`·`.sh` …)는 노랑 — 정본의 확장자 표 그대로다.
-        "exe" | "exec" => (0x55, 0xff, 0x55),
-        "com" => (0x55, 0xff, 0xff),
-        "script" => (0xff, 0xff, 0x55),
-        // ncd 의 현재 디렉터리 강조 — 같은 어휘의 한 칸(그 화면에만 있다).
+        // ncd 의 현재 디렉터리 강조 — 노랑.
         "cwd" => (0xff, 0xff, 0x55),
         _ => return None,
     };
@@ -52,10 +36,7 @@ pub fn color(tag: &str) -> Option<Color> {
 }
 
 /// 이 표가 아는 이름 전부 — 픽스처 전수 대조에 쓴다.
-pub const KNOWN: &[&str] = &[
-    "archive", "com", "cwd", "dir", "drive", "exe", "exec", "hidden", "script", "tagged",
-    "text", "updir",
-];
+pub const KNOWN: &[&str] = &["cwd"];
 
 #[cfg(test)]
 #[path = "rowtag_tests.rs"]

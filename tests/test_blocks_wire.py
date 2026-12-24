@@ -16,7 +16,7 @@
 import asyncio
 
 import harness  # noqa: F401 (경로 설정)
-from harness import running_server
+from harness import hush_pane, running_server
 from pytmuxlib import ipc
 from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
 
@@ -46,6 +46,30 @@ async def _drain(reader, seconds=1.0):
     return out
 
 
+def _quiet_session(srv):
+    """기본 세션을 세우고 그 패널의 **진짜 셸의 입을 막는다**(pytmux-1048).
+
+    이 모듈은 `pane.feed(...)` 로 OSC 133 을 **직접** 먹여 「그 결과가 누구에게 가는가」만
+    잰다 — 그런데 그 패널에는 진짜 PTY(= `$SHELL`)가 붙어 있다. macOS 의 zsh 는 첫 프롬프트를
+    `ESC[J`(커서가 홈일 때의 ED 0 = 화면 전체 지움)와 함께 그리고, 제품은 그때 지워진 행을
+    가리키던 블록을 **버린다**(pytmux-1015 — 옳은 동작이다). 그래서 「심어 둔 done 블록」이
+    셸이 깨어나는 순간 사라지고 빈 목록 프레임이 뒤따랐다(패널이 받은 바이트 · 2026-12-24 실측):
+        0.000  feed 133;A · 133;C · 133;D;0          ← 시험이 심었다
+        0.028  zsh: PROMPT_SP …  \\r \\r
+        0.035  zsh: \\r ESC[0m ESC[27m ESC[24m ESC[J <프롬프트>   ← 홈에서 ED 0 → 블록 버림
+    초기 동기화 프레임에는 심은 블록이 **제대로 실려 왔고**, 그 뒤에 온 빈 목록을 시험이
+    `blocks[-1]` 로 집었다. 부하 탓이 아니다 — 셸이 2초 드레인 창 안에 깨어나기만 하면 떨어지므로
+    macOS 에서는 매번 떨어졌고, 셸이 cmd 인 Windows 에서는 초록이었다. 실 셸을 거치는 판은 짝
+    `test_blackbox_blocks_wire.py` 가 따로 잰다.
+
+    ⛔ 패널이 생긴 **직후**(사이에 `await` 없이) 막는다 — 리더가 한 번도 안 돌아야 셸의 첫
+    바이트가 화면에 못 닿는다(`harness.hush_pane` 머리말).
+    """
+    sess = srv.ensure_default_session(80, 24)
+    hush_pane(sess.active_window.active_pane)
+    return sess
+
+
 def _emit_shell_integration(srv, sess):
     """활성 패널에 셸 통합 시퀀스를 먹인다(명령 한 번의 실행)."""
     pane = sess.active_window.active_pane
@@ -58,7 +82,7 @@ def _emit_shell_integration(srv, sess):
 async def test_client_without_caps_never_receives_blocks():
     """계약: 기존 클라는 한 바이트도 더 받지 않는다."""
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         reader, writer = await _attach(sock, srv)          # caps 광고 없음
         await _drain(reader)                                # 초기 attach 프레임 소비
 
@@ -73,7 +97,7 @@ async def test_client_without_caps_never_receives_blocks():
 
 async def test_client_that_advertises_caps_receives_blocks():
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         reader, writer = await _attach(sock, srv, caps=["blocks"])
         await _drain(reader)
 
@@ -92,7 +116,7 @@ async def test_client_that_advertises_caps_receives_blocks():
 async def test_two_clients_get_different_frames_by_capability():
     """같은 세션에 둘이 붙어도 광고한 쪽에만 간다(프레임은 클라별로 조립된다)."""
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         old_r, old_w = await _attach(sock, srv)
         new_r, new_w = await _attach(sock, srv, caps=["blocks"])
         await _drain(old_r)
@@ -129,7 +153,7 @@ async def test_malformed_caps_does_not_break_the_handshake():
 async def test_no_shell_integration_means_no_blocks_even_when_advertised():
     """계약 ①: 셸 통합을 안 깔면 광고해도 블록이 안 생긴다(우아한 저하)."""
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         reader, writer = await _attach(sock, srv, caps=["blocks"])
         await _drain(reader)
 
@@ -146,7 +170,7 @@ async def test_no_shell_integration_means_no_blocks_even_when_advertised():
 async def test_blocks_are_not_resent_every_frame():
     """30Hz 로 같은 목록을 다시 보내면 대역폭이 샌다."""
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         reader, writer = await _attach(sock, srv, caps=["blocks"])
         await _drain(reader)
 
@@ -177,7 +201,7 @@ async def test_a_client_attaching_later_receives_existing_blocks():
     비대칭이라, 사용자에겐 "블록 기능이 안 되는" 것으로 보인다.
     """
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         # 아무도 안 붙은 상태에서 명령이 하나 돌았다.
         _emit_shell_integration(srv, sess)
 
@@ -189,13 +213,16 @@ async def test_a_client_attaching_later_receives_existing_blocks():
             "나중에 붙은 클라가 기존 블록을 못 받았다: "
             f"{sorted({m.get('t') for m in msgs})}")
         assert blocks[-1]["blocks"], "블록 목록이 비었다"
+        # 온 것이 «심어 둔 그 블록» 이어야 한다 — 진짜 셸이 뒤늦게 낸 프롬프트 블록으로
+        # 통과하면 재는 것이 「기존 블록」이 아니게 된다(pytmux-1048).
+        assert blocks[-1]["blocks"][-1]["state"] == "done", blocks[-1]["blocks"]
         writer.close()
 
 
 async def test_a_late_client_without_caps_still_gets_nothing():
     """초기 동기화 경로에서도 광고하지 않은 클라는 제외된다."""
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         _emit_shell_integration(srv, sess)
 
         reader, writer = await _attach(sock, srv)      # 광고 없음
@@ -208,7 +235,7 @@ async def test_a_late_client_without_caps_still_gets_nothing():
 
 async def test_screen_and_delta_report_alt_screen_transitions():
     async with running_server() as (srv, task, sock):
-        sess = srv.ensure_default_session(80, 24)
+        sess = _quiet_session(srv)
         pane = sess.active_window.active_pane
         reader, writer = await _attach(sock, srv)
 

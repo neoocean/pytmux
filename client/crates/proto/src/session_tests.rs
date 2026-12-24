@@ -2041,7 +2041,7 @@ fn a_function_key_the_spec_declares_is_found_in_its_table() {
     //   키 자체(`Key::Function`)와 패널로 보낼 바이트는 이미 있었다 — 없던 것은
     //   **되돌아가는 이름**뿐이다.
     let spec = crate::session::PluginScreen {
-        kind: "table".into(),
+        kind: "list".into(),
         keys: [
             ("f5".to_owned(), "copy".to_owned()),
             ("f10".to_owned(), "tree".to_owned()),
@@ -2069,7 +2069,7 @@ fn a_function_key_the_spec_declares_is_found_in_its_table() {
 
 #[test]
 fn the_spec_key_table_reaches_every_named_key_the_canon_plugins_use() {
-    // 정본 mdir·ncd·p4·namesync 가 쓰는 손 — 종전 `key_action` 은 이 가운데 Space·Insert·
+    // 정본 mdir·ncd·p4 가 쓰는 손 — 종전 `key_action` 은 이 가운데 Space·Insert·
     // Delete·Backspace·Shift+Enter·Ctrl+O·Ctrl+Enter·Ctrl+S 를 **스펙으로 못 건넸다**
     // (pytmux-611 공통 뿌리). 이름은 정본 Textual 이름의 `+` → `-` 다.
     use base::{Key, Mods};
@@ -2143,59 +2143,19 @@ fn sections_come_through_in_order() {
     assert!(parts[1].starts_with("Affected files"));
 }
 
-// ── 다열 판의 열 수(설계 §4.3 `panel` · pytmux-126) ──────────────────────────
+// (다열 판 `panel` 의 열 수·고르기 비트·꼬리줄 시험 셋은 pytmux-1057 에서 그 모양과 함께 걷었다 —
+//  그 모양을 내던 화면이 은퇴한 파일 관리자 하나였다. 머리줄(`head`)은 Claude 판들이 쓴다.)
 
 #[test]
-fn a_panel_without_a_column_count_lets_the_client_decide() {
-    // 구버전 서버는 이 칸을 안 보내고(0), 새 서버도 기본은 «자동»이다.
-    let spec = crate::session::PluginScreen { kind: "panel".into(), ..Default::default() };
-    // 정본 잣대 그대로 — 한 열이 최소 34칸.
-    assert_eq!(spec.column_count(110), 3);
-    assert_eq!(spec.column_count(34), 1);
-    // ⛔ 0 칸이어도 열은 하나다 — 0 을 돌려주면 나누는 쪽이 0 으로 나눈다.
-    assert_eq!(spec.column_count(0), 1);
-}
-
-#[test]
-fn a_pinned_column_count_still_bows_to_the_room_there_is() {
-    // 정본 `Alt+1~6` 이 못박는 값이다. 그래도 한 열 16칸 아래로는 안 내려간다 —
-    // 그 아래는 이름이 한 글자도 안 보여서 "골랐다"가 성립하지 않는다.
-    let six = crate::session::PluginScreen {
-        kind: "panel".into(),
-        columns: 6,
-        ..Default::default()
-    };
-    assert_eq!(six.column_count(110), 6);
-    assert_eq!(six.column_count(40), 2);
-    // 상한 밖의 값이 와도 조용히 받지 않는다(원조가 여섯까지다).
-    let many = crate::session::PluginScreen {
-        kind: "panel".into(),
-        columns: 40,
-        ..Default::default()
-    };
-    assert_eq!(many.column_count(1000), 6);
-}
-
-#[test]
-fn a_panel_is_a_screen_you_pick_from() {
-    // 목록을 여러 열로 흘려 담은 것뿐이라 커서가 있고 `Enter` 에 뜻이 있다.
-    // 여기서 거짓이면 뷰가 판을 **글 화면**으로 열어 커서가 통째로 사라진다.
-    let spec = crate::session::PluginScreen { kind: "panel".into(), ..Default::default() };
-    assert!(spec.is_selectable());
-}
-
-#[test]
-fn the_head_and_foot_lines_go_through_the_catalog_like_every_other_line() {
-    // `mdir` 이 여기 싣는 것은 원조 서식의 **자료**라 카탈로그에 없다 — 못 찾은 글을
-    // 그대로 돌려주는 것이 계약이다(안 그러면 집계줄이 빈칸이 된다).
+fn the_head_line_goes_through_the_catalog_like_every_other_line() {
+    // 머리줄에 실리는 것이 **자료**면 카탈로그에 없다 — 못 찾은 글을 그대로 돌려주는 것이
+    // 계약이다(안 그러면 그 줄이 빈칸이 된다).
     let spec = crate::session::PluginScreen {
-        kind: "panel".into(),
+        kind: "list".into(),
         head: "Free 1.0G/2.0G".into(),
-        foot: "2 File  1 Dir".into(),
         ..Default::default()
     };
     assert_eq!(spec.say_head(), "Free 1.0G/2.0G");
-    assert_eq!(spec.say_foot(), "2 File  1 Dir");
 }
 
 // ── 패널 글의 **뜻이 있는 범위**(§10-21ⓥ2·ⓧ2) ────────────────────────────────
@@ -2721,4 +2681,114 @@ fn prompt_history_block_reply_deserializes_and_is_taken_once() {
     assert!(!state.apply(msg));
     assert_eq!(state.take_enter_block_mode(), Some((2, 42, 7)));
     assert_eq!(state.take_enter_block_mode(), None);
+}
+
+// ── pytmux-1046: 턴 판과 그 알림을 **영어로** 그린다 ─────────────────────────────────────────
+// (같이 재던 namesync 저장 알림 `nsmsg.saved` 는 pytmux-1056 에서 그 기능과 함께 걷었다.)
+
+/// 턴 목록 판 — 서버(정본 `turnspanel._list_spec` · Rust `turnspanel::list`)가 보내는 모양 그대로.
+fn turns_list_spec() -> crate::session::PluginScreen {
+    serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "claude-turns", "kind": "list",
+        "title": "Claude 턴", "hint": "", "scroll_hint": "",
+        "head": "s.jsonl · 이 패널의 세션", "tabs": [], "text": "", "note": "", "selected": 1,
+        "keys": {"enter": "detail"},
+        "rows": [
+            {"key": "1:0", "label": "(중단됨)", "more": [], "cols": ["1", "09:00", "답 3자 · 도구 1"],
+             "i18n": {"col2": {"fmt": "답 {chars}자 · 도구 {tools}", "args": {"chars": "3", "tools": "1"}}}},
+            {"key": "1:1", "label": "둘째  (중단됨)", "more": [], "cols": ["2", "09:01", "답 0자 · 도구 0"],
+             "i18n": {"col2": {"fmt": "답 {chars}자 · 도구 {tools}", "args": {"chars": "0", "tools": "0"}},
+                      "label": {"fmt": "{label}  (중단됨)", "args": {"label": "둘째"}}}},
+        ],
+        "i18n": {"head": {"fmt": "{file} · 이 패널의 세션", "args": {"file": "s.jsonl"}}},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn the_turns_list_is_drawn_in_english_from_what_the_server_carries() {
+    // 서버 로케일은 ko 다. 자리(`{chars}`)가 있는 글은 원문이 키가 못 돼, 재료가 없으면 영어
+    // 클라에 서버가 지은 한국어가 그대로 뜬다(pytmux-1046). 뷰가 부르는 `say_*` 로 잰다.
+    let spec = turns_list_spec();
+    let (head, cols, cut, plain) = base::i18n::with_locale("en", || {
+        (spec.say_head(), spec.rows[0].say_cols(), spec.rows[1].say_label(), spec.rows[0].say_label())
+    });
+    assert_eq!(head, "s.jsonl · this pane's session");
+    assert_eq!(cols, ["1", "09:00", "answer 3 chars · tools 1"], "셋째 칸이 서버 말로 샜다");
+    assert_eq!(cut, "둘째  (interrupted)", "끊긴 턴의 꼬리가 서버 말로 샜다");
+    // 재료가 없는 줄의 글은 **자료**(프롬프트 첫 줄)다 — 카탈로그에 있는 말과 같아도 안 옮긴다.
+    assert_eq!(plain, "(중단됨)");
+    // ko 클라에는 서버가 지은 글 그대로다.
+    let ko = base::i18n::with_locale("ko", || (spec.say_head(), spec.rows[0].say_cols(), spec.rows[1].say_label()));
+    assert_eq!(ko, (spec.head.clone(), spec.rows[0].cols.clone(), spec.rows[1].label.clone()));
+}
+
+/// 턴 상세 판 — 본문의 **말인 줄**만 줄 번호로 재료가 실린다(`line2`·`line4`·`line7`).
+fn turn_detail_spec(carried: serde_json::Value) -> crate::session::PluginScreen {
+    serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "claude-turn-detail", "kind": "text",
+        "title": "턴 #2", "hint": "", "rows": [], "note": "", "selected": 0, "keys": {},
+        "text": "(중단됨)\n{n} 을 고쳐줘\n(중단됨)\n\n──── 답 ────\n──── 도구 9 ────\n\n──── 도구 1 ────\n[ok] Bash  ls",
+        "i18n": carried,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn the_turn_detail_translates_only_the_lines_that_are_words() {
+    let spec = turn_detail_spec(serde_json::json!({
+        "title": {"fmt": "턴 #{n}", "args": {"n": "2"}},
+        "line2": {"fmt": "(중단됨)", "args": {}},
+        "line4": {"fmt": "──── 답 ────", "args": {}},
+        "line7": {"fmt": "──── 도구 {n} ────", "args": {"n": "1"}},
+    }));
+    let (title, text) = base::i18n::with_locale("en", || (spec.say_title(), spec.say_text()));
+    assert_eq!(title, "Turn #2");
+    assert_eq!(
+        text,
+        // 첫 줄(프롬프트가 하필 «(중단됨)»)·둘째 줄(`{n}` 이 든 프롬프트)·여섯째 줄(답이 하필 구분줄
+        // 모양)은 **자료**다 — 재료가 없으니 글자 하나 안 바뀐다. 말인 세 줄만 영어가 된다.
+        "(중단됨)\n{n} 을 고쳐줘\n(interrupted)\n\n──── answer ────\n──── 도구 9 ────\n\n──── tools 1 ────\n[ok] Bash  ls",
+        "본문의 구분줄이 서버 말로 샜거나(재료를 안 읽는다) 자료를 번역했다"
+    );
+    assert_eq!(base::i18n::with_locale("ko", || spec.say_text()), spec.text);
+
+    // 줄 재료를 안 싣는 **옛 판 서버**의 본문은 종전대로다(통째로 카탈로그에 물어보고, 없으면 그대로).
+    let old = turn_detail_spec(serde_json::json!({}));
+    assert_eq!(base::i18n::with_locale("en", || old.say_text()), old.text);
+    // 본문 통째의 재료가 함께 오면 그것이 이긴다(다른 판들이 쓰는 종전 길 — 줄 재료가 못 덮는다).
+    let whole = turn_detail_spec(serde_json::json!({
+        "text": {"fmt": "턴 #{n}", "args": {"n": "7"}},
+        "line0": {"fmt": "(중단됨)", "args": {}},
+    }));
+    assert_eq!(base::i18n::with_locale("en", || whole.say_text()), "Turn #7");
+    // 본문보다 긴 줄 번호는 조용히 버린다(터지지 않는다).
+    let beyond = turn_detail_spec(serde_json::json!({"line99": {"fmt": "(중단됨)", "args": {}}}));
+    assert_eq!(base::i18n::with_locale("en", || beyond.say_text()), beyond.text);
+}
+
+#[test]
+fn the_turn_notices_arrive_in_english() {
+    let shown = |msg: serde_json::Value| {
+        let msg: ServerMessage = serde_json::from_value(msg).unwrap();
+        let mut state = SessionState::new();
+        base::i18n::with_locale("en", || state.apply(msg));
+        state.notices().next().expect("알림이 안 쌓였다").text.clone()
+    };
+    // 은퇴 안내(pytmux-1056) — 옛 클라의 action 에 서버가 답하는 글. 자리 없는 글이라 원문이 곧 키다.
+    assert_eq!(
+        shown(serde_json::json!({
+            "t": "notice", "sev": "info", "key": "ccmsg.retired_namesync", "kw": {},
+            "text": base::cmdline::RETIRED_NAMESYNC_NOTICE,
+        })),
+        "Per-directory name sync (namesync) has been retired. Tab, pane and Claude session names are no \
+         longer changed automatically (your saved rules were not deleted)."
+    );
+    // 빈 복사 알림 — 자리 없는 글이라 원문이 곧 키다(재료 없이 온다).
+    for (key, ko, en) in [
+        ("turns.nothing_answer", "복사할 글이 없다(빈 답)", "Nothing to copy (empty answer)"),
+        ("turns.nothing_prompt", "복사할 글이 없다(빈 프롬프트)", "Nothing to copy (empty prompt)"),
+    ] {
+        assert_eq!(shown(serde_json::json!({"t": "notice", "sev": "warn", "key": key, "kw": {}, "text": ko})), en);
+    }
 }

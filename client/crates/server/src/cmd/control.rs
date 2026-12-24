@@ -116,7 +116,6 @@ fn flag_of(name: &str) -> Option<&'static str> {
         "exit-empty" => "exit_empty",
         "exit-bang" => "exit_bang",
         "prompt-history-bar" => "prompt_history_bar",
-        "namesync-auto" => "namesync_auto",
         "claude-restore" => "claude_restore",
         "shell-integration" => "shell_integration",
         "claude-auto-yes" | "auto-yes" => "claude_auto_yes",
@@ -238,8 +237,12 @@ fn in_session(
             let on = pane.is_some_and(|p| ctx.host.set_prompt_clear(p, onoff(args)));
             return Ok(Some(on_off(on)));
         }
-        name if names::is_retired(name) => return Ok(Some(ctx.retired_text().into())),
-        name => return Ok(Some(format!("unknown: {name}"))),
+        name => {
+            return Ok(Some(match names::retired(name) {
+                Some(notice) => ctx.retired_text(notice).into(),
+                None => format!("unknown: {name}"),
+            }));
+        }
     }
     Ok(None)
 }

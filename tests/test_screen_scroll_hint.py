@@ -100,9 +100,9 @@ async def test_the_three_text_panels_actually_split_their_hint():
     이 저장소가 두 번 겪은 공허 통과다. 그래서 세 판이 **실제로 내는 값**을 본다.
 
     셋이 이 이슈가 말한 「진짜 글 판」 전수다(pytmux-478 ⑴ 이 전수로 세어 남긴 목록):
-    `claude-remote-control` · `mdir` 뷰 · `p4changes` 상세.
+    `claude-remote-control` · `mdir` 뷰 · `p4changes` 상세. (`mdir` 뷰는 pytmux-1057 에서 그
+    파일 관리자와 함께 은퇴했다 — 남은 둘을 잰다.)
     """
-    from pytmuxlib import mdir  # noqa: F401  (로드 확인)
     import importlib
     spec = importlib.import_module("pytmuxlib.claude.screenspec")
     rc = spec._rc_spec(None, None, 7)
@@ -119,7 +119,7 @@ async def test_the_always_on_half_never_promises_scrolling():
     ⚠ 셋만 본다(이 CL 이 옮긴 것). 나머지 판은 아직 통째로 붙이는 쪽이라 여기 안 든다 —
     점진 채택이고, 그 사실이 위 `..._behaves_exactly_as_before` 가 지키는 것이다."""
     bad = []
-    for key in ("pscreen.rc_hint", "mdir.view_hint", "p4cl.detail_back"):
+    for key in ("pscreen.rc_hint", "p4cl.detail_back"):
         for loc in ("ko", "en"):
             i18n.set_locale(loc)
             text = i18n.t(key)

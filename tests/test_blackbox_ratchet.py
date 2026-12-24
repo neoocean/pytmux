@@ -16,7 +16,7 @@ import tempfile
 
 import harness  # noqa: F401 (경로 설정)
 
-FLOOR = 14      # 2026-12-07: 8 → 12 (safety · attach_snapshot · broadcast · session_end) · 2026-12-08: → 14 (requester_bye · handshake)
+FLOOR = 18      # 2026-12-07: 8 → 12 (safety · attach_snapshot · broadcast · session_end) · 2026-12-08: → 14 (requester_bye · handshake) · 2026-12-24: → 18 (pytmux-1043 — server_caps · scroll_wire · delta_baseline · kitty_kbd)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

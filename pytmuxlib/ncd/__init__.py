@@ -148,18 +148,15 @@ def _on_nc_list(app, msg):
         # 서버(패널 셸의 소유자)가 알려준 셸 방언. 부재(구버전 서버)면 None →
         # _cd_command 가 클라 os.name 로 폴백(하위호환).
         app._nc_nt = msg.get("nt")
-        # 일회성 결과 콜백(app._nc_open_cb): 다른 소비자(mdir 의 F10 트리 등)가
-        # request_nc_list 전에 심어 두면 기본 동작(_done: 패널 cd/분할) 대신 그
-        # 콜백이 ("cd"|"newpane", path) 를 받는다. ncd 는 심은 쪽을 모른다
-        # (역방향 결합 없음) — 콜백 부재 시 종전과 동일.
-        cb = getattr(app, "_nc_open_cb", None)
-        app._nc_open_cb = None
+        # (다른 소비자가 심어 두던 일회성 결과 콜백 `app._nc_open_cb` — 파일 관리자 mdir 의 F10
+        #  트리가 «자리 고르기» 로 이 화면을 빌리던 길 — 은 pytmux-1057 에서 mdir 과 함께 걷었다.
+        #  심는 쪽이 그것 하나였다. 결과는 늘 `_done`(패널 cd / 새 패널 분할)이 받는다.)
         app.push_screen(
             NcdScreen(msg.get("root"), chain=msg.get("chain"),
                       cwd=msg.get("cwd"), dirs=msg.get("dirs"),
                       # 경로 해석도 셸 OS 기준 — cd 방언(nt)과 같은 출처를 쓴다.
                       nt=msg.get("nt")),
-            cb if cb is not None else (lambda res: _done(app, res)))
+            lambda res: _done(app, res))
     else:
         scr = app.screen
         if isinstance(scr, NcdScreen):
@@ -187,8 +184,8 @@ def handle_server_request(server, sess, action, msg):
     # **키스트로크마다** 요청을 보내 'documents' 타이핑 한 번에 누적 ~11초 서버
     # 전면 정지였다. 게다가 request_nc_list/find 는 `_REMOTE_RELAY_ACTIONS` 라
     # 하류 사용자의 타이핑이 **상류 서버**의 전 패널·전 클라·전 링크를 얼렸다
-    # (신뢰경계를 넘는 DoS). 보안검수 2026-07-17 LOOP-1. mdir 이 이미 쓰던
-    # 탈출구(serverio.py 가 awaitable 을 await)를 ncd 도 채택한다.
+    # (신뢰경계를 넘는 DoS). 보안검수 2026-07-17 LOOP-1. 그래서 awaitable 을 돌려준다
+    # (serverio.py 가 await 한다).
     import asyncio
 
     def _offload(fn, *a):
@@ -197,7 +194,7 @@ def handle_server_request(server, sess, action, msg):
     if action == "request_nc_list":
         # path 없으면 루트→cwd 사슬, 있으면 해당 노드의 직계 하위(지연 펼치기).
         # cwd 추정은 **세션 상태를 읽으므로 루프에서** 먼저 끝내고(레이스 방지),
-        # 순수 fs 나열만 넘긴다 — mdir 과 동일한 분할.
+        # 순수 fs 나열만 넘긴다.
         from .server import nc_list_fs, nc_list_resolve_cwd
         path = msg.get("path")
         cwd = None if path else nc_list_resolve_cwd(server, sess)
@@ -235,7 +232,14 @@ def plugin_screen(server, sess, req):
     def _offload(fn, *a):
         return asyncio.get_event_loop().run_in_executor(None, fn, *a)
 
-    state = req.get("state") or {}
+    # ⛔ `req.get("state") or {}` 가 아니다 — **빈 보관함은 거짓**이라 그렇게 적으면 아직
+    #   아무것도 안 담긴 연결(`client_fact`·오버레이를 한 번도 안 올린 클라)의 보관함을 버리고
+    #   새 dict 에 트리를 넣는다. 그 트리는 이 호출과 함께 사라져, 다음 요청(접기·펴기·찾기)은
+    #   뿌리 한 줄짜리 새 트리에 대고 답했다(Windows 면 다른 드라이브 줄까지 사라진다).
+    #   칸이 아예 없을 때만 새로 만든다(상태 없는 호출 — 종전과 같다).
+    state = req.get("state")
+    if state is None:
+        state = {}
     mine = state.setdefault("ncd", {})
     do = req.get("do")
     if do == "open":
@@ -247,29 +251,25 @@ def plugin_screen(server, sess, req):
         # 셸이 지금 서 있는 자리 — 목록에서 **강조**할 줄을 고르는 데 쓴다
         # (정본은 노랑 + 표식으로 가리킨다. pytmux-11 A).
         mine["cwd"] = mine["path"]
-        # `:ncd` 로 직접 연 트리는 늘 패널에 cd 한다(mdir `F10` 의 표식은 그쪽 몫).
-        mine.pop("pick_only", None)
         return _offload(_open_tree, mine)
     if req.get("id") != "ncd":
         return None
     if do == "into":
         # 트리에서 `Enter` 는 **그 자리로 cd** 다(정본과 같다) — 평면 목록 시절의
         # "들어가기"가 아니다. 이름은 계약이라 그대로 두고 뜻만 정본에 맞춘다.
-        # ★ 네이티브 클라에서는 이 경로가 mdir 갱신에 필요하므로 응답에 실어 보낸다.
+        # (파일 관리자 mdir 의 `F10` 이 연 트리면 패널에 cd 하지 않던 표식 `pick_only` 와, 고른
+        #  자리를 닫힘 응답의 `input` 에 실어 mdir 이 따라오게 하던 것은 pytmux-1057 에서 mdir 과
+        #  함께 걷었다 — 그 값을 읽는 쪽이 mdir 하나였다.)
         target = str(req.get("input") or "")
-        # ★ mdir 의 `F10` 이 연 트리면 **패널은 그대로** 두고 mdir 만 옮긴다(pytmux-611 —
-        #   정본 `_MdirView._open_tree` 의 콜백은 `_navigate` 만 한다). 종전에는 그때도
-        #   패널에 cd 를 쳐서, 파일 관리자 안에서 고른 자리로 셸이 같이 끌려갔다.
-        if target and not mine.pop("pick_only", False):
+        if target:
             mine["cwd"] = target
             cmd = ("cd /d " if os.name == "nt" else "cd ") + _quote(target)
             _send_to_pane(server, sess, cmd + "\r")
-        return {"t": "plugin_screen_close", "id": "ncd", "input": target}
+        return {"t": "plugin_screen_close", "id": "ncd"}
     if do == "newpane":
         # 정본 `Shift+Enter`/`Ctrl+O`(pytmux-612) — 그 디렉터리에서 **새 패널**을 연다
         # (정본 `_done` 의 `send_cmd("split", orient="lr", path=…)` 와 같은 서버 길).
         target = str(req.get("input") or "")
-        mine.pop("pick_only", None)
         if target:
             server.split_pane(sess, "lr", path=target)
             server._broadcast_session(sess)
@@ -461,7 +461,7 @@ def _open_tree(mine):
 
 #: 한 프레임에 실을 줄 상한. 트리는 펼친 만큼 커지고, 형제가 수만인 디렉터리가
 #: 실제로 있다(실측: 임시 디렉터리 하나에서 89142 줄). 그걸 그대로 소켓에 실으면
-#: 화면이 멎는다 — mdir 이 같은 이유로 `_MAX_ENTRIES` 를 둔다.
+#: 화면이 멎는다.
 #:
 #: ⚠ **말없이 자르지 않는다**: 잘렸으면 `note` 로 알리고 무엇을 하면 되는지(접기)를
 #:    함께 말한다. 조용한 절단은 "다 보인다"로 읽힌다.
@@ -501,8 +501,8 @@ def _rows(mine, path, depth, out):
         "depth": depth,
         # 접힘과 **잎**은 다르다 — 빈 디렉터리에 눌러도 안 열리는 화살표를 안 붙인다.
         "expand": ("open" if me in opened else "shut") if expandable else "",
-        # 뜻이 없는 줄은 이름을 안 단다 — "dir" 은 mdir 시그니처 붉은색과 묶여
-        # 있어(rowtag.py TAGS) ncd 자기 팔레트에 없는 색을 강제로 입힌다.
+        # 뜻이 없는 줄은 이름을 안 단다 — 이름은 색으로 풀린다(`spec/row_tags.json`). 여느
+        # 디렉터리 줄에 이름을 달면 ncd 자기 팔레트에 없는 색이 입혀진다.
         "tag": "cwd" if me == cwd else "",
     })
     if me in opened:

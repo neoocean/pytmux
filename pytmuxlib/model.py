@@ -190,8 +190,8 @@ def parse_osc_alert(code: str, param: str):
     - ``OSC 9 ; <body>`` — iTerm2 꼴. 제목은 없다(클라가 탭 이름으로 채운다).
       ConEmu 하위 명령(``9;4;…``)은 알림이 아니다.
     - ``OSC 777 ; notify ; <title> ; <body>`` — rxvt-unicode 꼴. 본문에는 ``;`` 가 들어올
-      수 있어 셋째 칸부터 끝까지가 본문이다. ``notify`` 가 아닌 777(우리 claude 의
-      ``pytmux;cc-title`` 표식 등)은 알림이 아니다.
+      수 있어 셋째 칸부터 끝까지가 본문이다. ``notify`` 가 아닌 777(은퇴한 ``pytmux;cc-title``
+      표식 등)은 알림이 아니다.
     """
     if code == "9":
         if _CONEMU_OSC9_RE.match(param):
@@ -1755,7 +1755,7 @@ class Pane:
         elif code in ("9", "777"):
             # 알림(pytmux-788)도 52 와 같은 부류다 — 단말이 원래 하는 일(iTerm2·WezTerm·
             # Ghostty 의 OSC 9 / rxvt·foot 의 OSC 777 notify)이라 관찰자 유무와 무관하게
-            # 코어가 모아 둔다. 훅에도 그대로 넘긴다(claude 의 777 cc-title 표식이 거기 산다).
+            # 코어가 모아 둔다. 훅에도 그대로 넘긴다.
             alert = parse_osc_alert(code, param)
             if alert is not None:
                 self._push_alert("osc", *alert)
@@ -2520,7 +2520,7 @@ class ClientConn:
         self.ever_pinged: bool = False
         # 플러그인 **화면 상태**(설계 Tier C · P5). `{플러그인 화면 id -> dict}`.
         #
-        # 왜 클라마다인가: `ncd` 의 지금 디렉터리, `mdir` 의 커서·태그 같은 것은 그 사람이
+        # 왜 클라마다인가: `ncd` 의 지금 디렉터리와 펼친 트리 같은 것은 그 사람이
         # 보고 있는 판의 상태다. 서버 전역에 두면 두 클라가 같은 화면을 열었을 때 서로의
         # 커서를 옮긴다. 수명도 여기 매달아야 맞다 — **연결이 끊기면 함께 사라진다**
         # (서버가 떠난 클라의 판 상태를 영영 들고 있을 이유가 없다).

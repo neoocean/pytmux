@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Map, Value, json};
 
 use super::{resume, transcript};
+use crate::cmd::control::shlex_split;
 use crate::persist;
 
 /// 장부를 고치는 간격(초).
@@ -296,6 +297,8 @@ pub trait World {
     /// 세션 파일의 `procStart` 와 견줄 시작 시각.
     fn birth(&self, pid: u32) -> Option<String>;
     fn argv(&self, pid: u32) -> Vec<String>;
+    /// `ps` 가 보여 주는 명령줄 한 줄. `argv` 를 못 읽은 프로세스에만 묻는다.
+    fn command_line(&self, pid: u32) -> Option<String>;
     fn cwd(&self, pid: u32) -> Option<String>;
 }
 
@@ -320,6 +323,10 @@ impl World for Os {
         pty::proc::process_argv(pid).unwrap_or_default()
     }
 
+    fn command_line(&self, pid: u32) -> Option<String> {
+        pty::proc::shown_command_line(pid)
+    }
+
     fn cwd(&self, pid: u32) -> Option<String> {
         Some(pty::proc::process_cwd(pid)?.to_string_lossy().into_owned())
     }
@@ -338,6 +345,12 @@ pub fn is_claude(argv: &[String]) -> bool {
         && exe.strip_suffix(name).is_some_and(|d| d.ends_with("/claude/versions/"));
     let script = || argv.get(1).is_some_and(|a| a.replace('\\', "/").to_lowercase().contains("/claude-code/"));
     version || (matches!(name, "node" | "node.exe" | "bun" | "bun.exe") && script())
+}
+
+/// 이 프로세스가 Claude 인가(정본 `_command_is_claude`). 인자를 못 읽었으면 `line` 이 주는 한 줄을
+/// 셸처럼 낱말로 갈라 본다 — 따옴표가 틀린 줄은 Claude 가 아니다.
+pub fn command_is_claude(argv: &[String], line: impl FnOnce() -> Option<String>) -> bool {
+    is_claude(argv) || (argv.is_empty() && line().and_then(|l| shlex_split(&l)).is_some_and(|a| is_claude(&a)))
 }
 
 /// (pid, 시작 시각의 글 둘). 같은 pid 를 다른 프로세스가 다시 써도 갈린다.
@@ -405,7 +418,7 @@ pub fn live(
             Some(_) => {}
             None => {
                 let argv = w.argv(pid);
-                let ours = is_claude(&argv);
+                let ours = command_is_claude(&argv, || w.command_line(pid));
                 argvs.insert(pid, argv);
                 if !ours {
                     continue;

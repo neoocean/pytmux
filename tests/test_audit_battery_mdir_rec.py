@@ -7,178 +7,121 @@
 같은 실수를 반복하지 않는다.
 
 이 배터리가 고정하는 계약:
-  mdir · 목적지 심볼릭 링크는 **따라가지 않는다**(MDIR-1 의 rename 형제까지)
-        · 파일→디렉토리 덮어쓰기는 **조용히 중첩하지 않는다**
-        · 루트·자기하위·경로구분자 이름은 거부
+  mdir · ★ **그 공격 표면이 사라졌다**(pytmux-1057 — 파일 관리자 은퇴). 종전에는 서버가 클라의
+          요청으로 파일을 복사·이동·삭제했고, 이 배터리가 그 조작의 적대적 입력 여섯(목적지 트리 안
+          심링크 · 끊어진 목적지 심링크 · rename 의 같은 형제 · 파일→디렉터리 덮어쓰기 · 루트·
+          자기하위·경로구분자 이름 · 평범한 병합의 대조군)을 쟀다. 그 코드(`mdir/server.py`
+          `mdir_op_msg`·`_merge_copy_no_follow`)가 없으므로 같은 모양의 입력으로 **아무 일도
+          일어나지 않는다** 를 잰다 — 실 서버에 그 프레임이 와도 임시 디렉터리가 그대로다.
+          ⛔ 실리는 경로는 **전부 그 임시 디렉터리 안**이다(루트·홈 같은 진짜 자리를 대상으로 싣지
+          않는다 — 누가 핸들러를 되살렸을 때 이 시험이 사고가 되지 않게).
   rec  · (캡처 파일명 조각 `_safe` 의 탈출 방지 시험은 pytmux-930 에서 REC 와 함께 걷었다 —
           서버가 캡처 파일을 만들지 않는다.) 비공개 파일 0600(`ipc.open_private`)은 남는다.
 """
 import importlib
+import importlib.util
 import os
 import stat
 import tempfile
 
 import harness  # noqa: F401
-
-mserver = importlib.import_module("pytmuxlib.mdir.server")
-
-
-def _op(**kw):
-    """mdir_op_msg 호출 축약(서버·세션은 이 경로에서 안 쓰인다)."""
-    return mserver.mdir_op_msg(None, None, kw)
+from harness import running_server, wait_for
 
 
-def _symlink(target, link):
-    """심링크를 만들되, **권한이 없으면 명시 SKIP** 한다.
-
-    Windows 는 `SeCreateSymbolicLinkPrivilege`(개발자 모드 또는 관리자) 없이는
-    `os.symlink` 가 `WinError 1314` 로 죽는다. 종전에는 그것이 **상시 FAIL 2건**으로
-    남아 합본 게이트가 이 상자에서 영원히 빨간불이었다 — 그러면 진짜 회귀가 하나 더
-    늘어도 눈에 안 띈다("원래 2건 실패"로 읽힌다). 이건 결함이 아니라 **환경 부적합**
-    이므로 저장소 규약대로 SKIP 으로 적는다(루트 CLAUDE.md 「명시 SKIP」) — 요약의
-    `N skipped` 와 사유별 리포트에 남아 **커버리지 갭이 보이는** 쪽이 정직하다.
-
-    ⚠ 다른 OSError 는 삼키지 않는다. 이 배터리가 재는 계약(끊어진 링크를 따라가지
-    않는다)은 링크를 실제로 만들 수 있을 때만 성립하고, 만들다 난 **다른** 실패는
-    진짜 문제다.
-    """
-    try:
-        os.symlink(target, link)
-    except OSError as e:
-        if os.name == "nt" and getattr(e, "winerror", None) == 1314:
-            from run import skip
-            skip("Windows: 심링크 생성 권한 없음(개발자 모드/관리자 필요)")
-        raise
+def _snapshot(root):
+    """`root` 아래 (상대경로 → 종류·내용). 링크는 **따라가지 않고** 그 대상 글자만 적는다."""
+    out = {}
+    for d, dirs, files in os.walk(root, followlinks=False):
+        for n in dirs + files:
+            p = os.path.join(d, n)
+            rel = os.path.relpath(p, root)
+            if os.path.islink(p):
+                out[rel] = ("link", os.readlink(p))
+            elif os.path.isdir(p):
+                out[rel] = ("dir", None)
+            else:
+                with open(p, "rb") as f:
+                    out[rel] = ("file", f.read())
+    return out
 
 
-# ── mdir: 목적지 심볼릭 링크(MDIR-1 계열 전수) ─────────────────────────────
+# ── mdir: 은퇴한 파일 조작에 적대적 입력을 넣어도 아무 일도 없다 ──────────────
 
-async def test_merge_copy_does_not_follow_links_inside_dst_tree():
-    """pytmux-34 #6: 「모두 덮어쓰기」 병합 복사가 대상 트리 **안**의 링크를 따라
-    dstdir 밖에 썼다(MDIR-1 은 최상위만 막았다). 파일 링크·디렉터리 링크 둘 다 잰다."""
-    d = tempfile.mkdtemp()
-    outside = os.path.join(d, "outside")
-    os.mkdir(outside)
-    victim = os.path.join(outside, "victim")
-    with open(victim, "w") as f:
-        f.write("SECRET")
-    src = os.path.join(d, "srcdir", "proj")
-    os.makedirs(os.path.join(src, "sub"))
-    with open(os.path.join(src, "x.txt"), "w") as f:
-        f.write("payload")
-    with open(os.path.join(src, "sub", "y.txt"), "w") as f:
-        f.write("payload2")
-    dstdir = os.path.join(d, "dstdir")
-    os.makedirs(os.path.join(dstdir, "proj"))
-    _symlink(victim, os.path.join(dstdir, "proj", "x.txt"))      # 파일 링크
-    _symlink(outside, os.path.join(dstdir, "proj", "sub"))       # 디렉터리 링크
-    r = _op(op="copy", src=[src], dst=dstdir, overwrite="all")
-    assert r["done"] == 1, r
-    assert open(victim).read() == "SECRET", "대상 트리 안의 파일 링크를 따라가 덮어썼다"
-    assert not os.path.exists(os.path.join(outside, "y.txt")), \
-        "대상 트리 안의 디렉터리 링크를 따라가 그 밖에 썼다"
-    got = os.path.join(dstdir, "proj")
-    assert not os.path.islink(os.path.join(got, "x.txt"))
-    assert open(os.path.join(got, "x.txt")).read() == "payload"
-    assert open(os.path.join(got, "sub", "y.txt")).read() == "payload2"
+async def test_the_retired_file_operations_do_nothing_with_hostile_input():
+    """종전 배터리의 입력 모양(끊어진 목적지 심링크 · 목적지 트리 안 심링크 · 파일→디렉터리 ·
+    자기 하위 · 경로 구분자 이름)을 실 서버의 `request_mdir_op` 로 넣는다. 서버는 은퇴 안내 하나로
+    답하고(트레이스백 없음 — `running_server` 가 끝에 error.log 를 단언한다) 임시 디렉터리는
+    그대로다. 심링크를 못 만드는 상자(Windows 권한 없음)에서는 링크 없이 같은 조작을 잰다."""
+    from pytmuxlib import i18n
+    from pytmuxlib.model import ClientConn
 
+    assert importlib.util.find_spec("pytmuxlib.mdir") is None, "파일 조작 코드가 되살아났다"
 
-async def test_merge_copy_still_merges_plain_trees():
-    """병합 복사의 본뜻(기존 파일은 남기고 같은 이름은 대체)은 그대로다 — 링크 없는
-    트리(Windows 에서도 도는 대조군). 호출부가 새 경로를 실제로 타는지도 본다."""
-    import inspect
-    d = tempfile.mkdtemp()
-    src = os.path.join(d, "s", "proj")
-    os.makedirs(os.path.join(src, "sub"))
-    with open(os.path.join(src, "a.txt"), "w") as f:
-        f.write("new-a")
-    with open(os.path.join(src, "sub", "b.txt"), "w") as f:
-        f.write("new-b")
-    dstdir = os.path.join(d, "t")
-    os.makedirs(os.path.join(dstdir, "proj", "sub"))
-    with open(os.path.join(dstdir, "proj", "a.txt"), "w") as f:
-        f.write("old-a")
-    with open(os.path.join(dstdir, "proj", "keep.txt"), "w") as f:
-        f.write("keep")
-    os.makedirs(os.path.join(src, "clash"))                      # 디렉터리 → 파일 충돌
-    with open(os.path.join(dstdir, "proj", "clash"), "w") as f:
-        f.write("file")
-    r = _op(op="copy", src=[src], dst=dstdir, overwrite="all")
-    assert r["done"] == 0 and r["failed"], r                     # 충돌은 조용히 넘기지 않는다
-    os.rmdir(os.path.join(src, "clash"))
-    r = _op(op="copy", src=[src], dst=dstdir, overwrite="all")
-    assert r["done"] == 1, r
-    p = os.path.join(dstdir, "proj")
-    assert open(os.path.join(p, "a.txt")).read() == "new-a"
-    assert open(os.path.join(p, "keep.txt")).read() == "keep"
-    assert open(os.path.join(p, "sub", "b.txt")).read() == "new-b"
-    assert "_merge_copy_no_follow(" in inspect.getsource(mserver.mdir_op_msg)
+    class _W:
+        def write(self, b):
+            pass
 
-async def test_copy_does_not_follow_dangling_dst_symlink():
-    """MDIR-1 회귀(고정 유지): 목적지가 **끊어진** 링크면 lexists 로 충돌 판정하고,
-    덮어쓰기를 골라도 링크를 지운 뒤 그 자리에 쓴다(링크 대상에 쓰지 않는다)."""
-    d = tempfile.mkdtemp()
-    src = os.path.join(d, "notes.txt")
-    with open(src, "w") as f:
-        f.write("payload")
-    dst = os.path.join(d, "dstdir")
-    os.mkdir(dst)
-    outside = os.path.join(d, "outside.txt")          # 링크 대상(존재하지 않음)
-    _symlink(outside, os.path.join(dst, "notes.txt"))
-    r = _op(op="copy", src=[src], dst=dst, overwrite="ask")
-    assert r["conflicts"] == ["notes.txt"], "끊어진 링크를 충돌로 못 봤다"
-    r = _op(op="copy", src=[src], dst=dst, overwrite="all")
-    assert r["done"] == 1 and not r["failed"]
-    assert not os.path.exists(outside), "링크를 따라가 dstdir 밖에 썼다"
-    assert not os.path.islink(os.path.join(dst, "notes.txt")), "링크가 남았다"
+        def is_closing(self):
+            return False
 
+    with tempfile.TemporaryDirectory(prefix="pytmux-1057-audit-") as d:
+        src = os.path.join(d, "src")
+        dst = os.path.join(d, "dst")
+        victim = os.path.join(d, "victim")
+        for sub in (os.path.join(src, "clash"), os.path.join(dst, "inner"), victim):
+            os.makedirs(sub)
+        for path, body in ((os.path.join(src, "clash", "f.txt"), b"payload"),
+                           (os.path.join(src, "plain.txt"), b"plain"),
+                           (os.path.join(victim, "keep.txt"), b"keep")):
+            with open(path, "wb") as f:
+                f.write(body)
+        links = True
+        try:
+            os.symlink(victim, os.path.join(dst, "clash"))                 # 목적지 트리 안 링크
+            os.symlink(os.path.join(d, "nowhere"), os.path.join(dst, "plain.txt"))   # 끊어진 링크
+        except OSError as e:
+            if not (os.name == "nt" and getattr(e, "winerror", None) == 1314):
+                raise
+            links = False
+        before = _snapshot(d)
+        assert before[os.path.join("victim", "keep.txt")] == ("file", b"keep")
+        ops = [
+            {"op": "copy", "src": [os.path.join(src, "clash")], "dst": dst, "overwrite": True},
+            {"op": "copy", "src": [os.path.join(src, "plain.txt")], "dst": dst, "overwrite": True},
+            {"op": "rename", "src": [os.path.join(src, "plain.txt")], "name": "plain.txt",
+             "dst": dst},
+            {"op": "copy", "src": [os.path.join(src, "plain.txt")],
+             "dst": os.path.join(dst, "inner"), "overwrite": True},        # 파일 → 디렉터리
+            {"op": "move", "src": [src], "dst": os.path.join(src, "clash")},       # 자기 하위
+            {"op": "mkdir", "dst": dst, "name": "a" + os.sep + "b"},               # 경로 구분자 이름
+            {"op": "rename", "src": [os.path.join(victim, "keep.txt")],
+             "name": os.path.join("inner", "escaped")},
+            {"op": "delete", "src": [os.path.join(victim, "keep.txt")], "confirmed": True},
+        ]
+        for op in ops:      # ⛔ 실리는 경로는 전부 임시 디렉터리 안이다
+            for path in list(op.get("src") or ()) + ([op["dst"]] if "dst" in op else []):
+                assert os.path.abspath(path).startswith(os.path.abspath(d) + os.sep), (op, path)
+        async with running_server() as (srv, _task, _sock):
+            sess = srv.ensure_default_session(80, 24)
+            client = ClientConn(_W())
+            client.session, client.cols, client.rows, client.remote_view = sess, 80, 24, None
+            sent = []
 
-async def test_rename_does_not_clobber_through_dangling_symlink():
-    """**새로 발견(M-A)**: rename 의 충돌 검사가 `exists`(링크 추종)라, 목적 이름이
-    끊어진 링크면 '없음'으로 보고 그 링크를 **말없이 대체**했다. 사용자는 "그 이름은
-    비어 있다"고 믿는데 실제로는 있던 항목(링크)이 사라진다 — copy/move 가 lexists 로
-    고쳐진 그 형제 결함이다(같은 클래스, 다른 호출부)."""
-    d = tempfile.mkdtemp()
-    src = os.path.join(d, "a.txt")
-    with open(src, "w") as f:
-        f.write("x")
-    link = os.path.join(d, "b.txt")
-    _symlink(os.path.join(d, "gone.txt"), link)       # 끊어진 링크
-    r = _op(op="rename", src=[src], dst="b.txt", base=d)
-    assert r["done"] == 0, "끊어진 링크 이름을 조용히 대체했다"
-    assert r["failed"] and r["failed"][0][1] == "exists"
-    assert os.path.islink(link), "링크가 지워졌다"
-    assert os.path.exists(src), "원본이 옮겨졌다"
-
-
-async def test_copy_file_over_existing_directory_is_refused():
-    """**새로 발견(M-B)**: 파일 X 를 같은 이름의 **디렉토리** X 위로 덮어쓰면
-    `copy2` 가 그 안으로 복사해 `X/X` 가 생기는데 결과는 `done=1`(성공)이었다 —
-    사용자가 기대한 것은 대체이고, 조용한 중첩은 move 쪽이 이미 `dir_overwrite` 로
-    거부하는 상황이다(두 경로가 같은 규칙을 써야 한다)."""
-    d = tempfile.mkdtemp()
-    src = os.path.join(d, "X")
-    with open(src, "w") as f:
-        f.write("file")
-    dst = os.path.join(d, "dstdir")
-    os.makedirs(os.path.join(dst, "X"))              # 같은 이름의 디렉토리
-    r = _op(op="copy", src=[src], dst=dst, overwrite="all")
-    assert r["done"] == 0, "파일→디렉토리 덮어쓰기가 성공으로 보고됐다"
-    assert r["failed"] and r["failed"][0][1] == "dir_overwrite"
-    assert not os.path.exists(os.path.join(dst, "X", "X")), "조용히 중첩 복사됐다"
-
-
-async def test_root_and_self_nesting_and_bad_names_refused():
-    """기존 방어(고정): 루트 삭제/이동 · 디렉토리를 자기 하위로 · 이름의 경로구분자."""
-    d = tempfile.mkdtemp()
-    sub = os.path.join(d, "sub")
-    os.mkdir(sub)
-    assert _op(op="delete", src=["/"])["failed"][0][1] == "root"
-    assert _op(op="move", src=["/"], dst=d)["failed"][0][1] == "root"
-    assert _op(op="copy", src=[d], dst=sub)["failed"][0][1] == "into_self"
-    for bad in ("../evil", "a/b", "a\\b", "", ".", ".."):
-        r = _op(op="mkdir", src=[], dst=bad, base=d)
-        assert r["failed"] and r["failed"][0][1] == "bad_name", bad
+            async def _to(c, obj):
+                sent.append(obj)
+                return True
+            srv._send_to = _to
+            want = {"t": "notice", "sev": "info", "key": "ccmsg.retired_mdir", "kw": {},
+                    "text": i18n.t("ccmsg.retired_mdir")}
+            for op in ops:
+                sent.clear()
+                await srv._handle_cmd(client, {"t": "cmd", "action": "request_mdir_op", **op})
+                assert await wait_for(lambda: sent, 2.0), op
+                assert sent == [want], (op, sent)
+                assert _snapshot(d) == before, f"{op}: 은퇴한 조작이 파일시스템을 건드렸다"
+    if not links:
+        from run import skip
+        skip("Windows: 심링크 생성 권한 없음 — 링크 없이 쟀다(개발자 모드/관리자 필요)")
 
 
 # ── 비공개 파일 권한(옛 rec 절에서 남은 것) ───────────────────────────────
@@ -201,26 +144,30 @@ async def test_open_private_makes_owner_only_files():
 
 # ── federation: 신뢰불가 상류가 실어 보낸 목록(F-G) ────────────────────────
 
-async def test_mdir_entries_from_hostile_upstream_are_capped_and_shaped():
-    """**새로 발견(F-G)**: 원격 보기에서 mdir/ncd 목록은 상류가 준 그대로 클라에 온다
-    (릴레이 액션). 로컬 서버는 MAX_ENTRIES 로 자르지만 **상류는 그 약속에 묶이지
-    않는다** — 종전엔 ①무제한 길이(정렬·렌더로 UI 프리즈) ②모양 무검증(`e["n"]`
-    부재/비-dict → 정렬에서 예외 → Textual fatal 로 클라 사망)이었다. F-A(상류
-    windows[] wedge)·CLI-1(스위처 크래시)과 같은 클래스."""
-    mscreen = importlib.import_module("pytmuxlib.mdir.screen")
+async def test_mdir_frames_from_a_hostile_upstream_are_not_handled_at_all():
+    """**F-G(2026-07-25)의 mdir 쪽**: 종전에는 원격 보기에서 상류가 준 `mdir_list` 가 그대로 클라의
+    판에 들어갔고, 그래서 길이 상한·모양 검증(`_sane_entries`)을 쟀다. 파일 관리자가 은퇴해
+    (pytmux-1057) 정본 클라에는 그 프레임을 **받는 손이 없다** — 적대적 상류가 5만 줄·잡값을 실어
+    보내도 판이 열리지 않고 아무것도 정렬·렌더하지 않는다."""
+    from pytmuxlib import clientfeatures
+
+    class _App:
+        def __init__(self):
+            self.touched = []
+
+        def __getattr__(self, name):          # 무엇이든 만지면 기록한다
+            self.touched.append(name)
+            raise AttributeError(name)
+
     hostile = ([{"n": "f%d" % i} for i in range(50_000)]
                + ["문자열", 42, None, {}, {"n": ""}, {"n": 7},
                   {"n": "ok", "s": "많이", "m": {"a": 1}}])
-    out = mscreen._sane_entries(hostile)
-    assert len(out) <= mscreen._MAX_ENTRIES, "상한이 없다(%d)" % len(out)
-    assert all(isinstance(e, dict) and isinstance(e["n"], str) and e["n"]
-               for e in out), "이름 없는/잡값 항목이 통과했다"
-    # 수치 필드도 정렬이 터지지 않게 정규화된다(_sort_key 가 s/m 으로 비교한다).
-    shaped = mscreen._sane_entries([{"n": "ok", "s": "많이", "m": None}])
-    assert isinstance(shaped[0]["s"], (int, float))
-    # 비-리스트(상류가 dict/문자열을 실어도)는 빈 목록으로 접힌다.
-    assert mscreen._sane_entries({"n": "x"}) == []
-    assert mscreen._sane_entries(None) == []
+    for t in ("mdir_list", "mdir_result", "mdir_view", "mdir_arc", "mdir_conflict"):
+        app = _App()
+        assert clientfeatures.handle_message(
+            app, {"t": t, "path": "x", "entries": hostile, "rows": hostile}) is False, t
+        assert not [n for n in app.touched if "mdir" in n.lower() or n == "push_screen"], app.touched
+    assert importlib.util.find_spec("pytmuxlib.mdir") is None
 
 
 async def test_ncd_children_from_hostile_upstream_are_capped():

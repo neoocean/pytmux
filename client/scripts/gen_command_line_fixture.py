@@ -137,7 +137,8 @@ CASES = [
     ("exit-bang off", "exit-bang off"),
     ("shell-integration off", "shell-integration off"),
     ("prompt-history-bar off", "prompt-history-bar off"),
-    ("namesync-auto on", "namesync-auto on"),
+    # (`namesync-auto` 는 pytmux-1056 에서 은퇴했다 — 서버로 아무것도 안 나가고 클라가 안내한다:
+    #  `client_cmds.json` 의 `retired` 칸 · Rust `category_conformance`.)
     ("claude-restore on", "claude-restore on"),
     ("claude-restore off", "claude-restore off"),
     ("claude-restore toggle", "claude-restore toggle"),

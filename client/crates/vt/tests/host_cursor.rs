@@ -40,17 +40,57 @@ fn the_first_cup_after_a_resize_places_the_cursor_line() {
     assert_eq!((p.history_len(), cursor(&p)), (4, (0, 0)));
 }
 
-/// 줄이 같으면 아무것도 안 옮긴다. 호스트의 줄이 더 아래여도 글을 버리지 않는다.
+/// 줄이 같으면 아무것도 안 옮긴다.
 #[test]
-fn nothing_moves_when_the_lines_agree_or_the_host_is_lower() {
-    for line in [3, 6] {
-        let mut p = pane(true);
-        p.feed(b"a\r\nb\r\n>");
-        p.resize(10, ROWS);
-        p.feed(format!("\x1b[{line};2Hx").as_bytes());
-        assert_eq!(p.history_len(), 0);
-        assert_eq!(all(&p)[..2], ["a", "b"]);
-    }
+fn nothing_moves_when_the_lines_agree() {
+    let mut p = pane(true);
+    p.feed(b"a\r\nb\r\n>");
+    p.resize(10, ROWS);
+    p.feed(b"\x1b[3;2Hx");
+    assert_eq!(p.history_len(), 0);
+    assert_eq!(all(&p), ["a", "b", ">x", "", "", "", "", ""]);
+}
+
+/// 호스트는 커서 위의 긴 줄도 다시 접어 커서 줄이 내려간다(실 OpenConsole 1.24: 78→39열에서 배너와
+/// 앞 명령 줄이 접혀 `CSI 15;11 H` 가 왔다 — 우리 커서는 11줄째였다). 접힌 커서 줄을 통째로 그 줄로
+/// 내린다. 셸이 이어 쓰는 글이 프롬프트 뒤에 붙는다.
+#[test]
+fn a_lower_host_line_pulls_the_cursor_line_down() {
+    let mut p = pane(true);
+    p.feed(b"a long banner line\r\nout-1\r\nABCDEFGHIJKLMNOP>");
+    p.resize(10, ROWS);
+    assert_eq!(all(&p)[..5], ["a long ban", "out-1", "ABCDEFGHIJ", "KLMNOP>", ""]);
+    assert_eq!(cursor(&p), (7, 3));
+    // 호스트에서는 배너가 두 줄이 됐다. 칸은 우리 커서와 같다.
+    p.feed(b"\x1b[5;8Hdir\x1b[5;11H\r\nout-2");
+    assert_eq!(p.history_len(), 0);
+    assert_eq!(all(&p), ["a long ban", "out-1", "", "ABCDEFGHIJ", "KLMNOP>dir", "out-2", "", ""]);
+    // 한 번뿐이다.
+    p.feed(b"\x1b[8;6Hx");
+    assert_eq!(all(&p)[3..], ["ABCDEFGHIJ", "KLMNOP>dir", "out-2", "", "     x"]);
+}
+
+/// 칸이 다른 CUP 은 앱이 제 뜻으로 아래 줄에 쓰는 것이다(바닥의 상태 줄). 커서 줄은 그대로다.
+#[test]
+fn a_lower_cup_at_another_column_is_the_apps_own() {
+    let mut p = pane(true);
+    p.feed(b"a\r\nb\r\n>");
+    p.resize(10, ROWS);
+    p.feed(b"\x1b[6;1Hstatus");
+    assert_eq!(p.history_len(), 0);
+    assert_eq!(all(&p), ["a", "b", ">", "", "", "status", "", ""]);
+}
+
+/// 내리면 바닥의 글이 밀려날 때는 안 내린다. 잃는 글이 없다.
+#[test]
+fn a_lower_host_line_never_pushes_text_off_the_bottom() {
+    let mut p = pane(true);
+    p.feed(b"a\r\nb\r\n>");
+    p.feed(format!("\x1b[{ROWS};1Hfooter\x1b[3;2H").as_bytes());
+    p.resize(10, ROWS);
+    p.feed(b"\x1b[5;2Hx");
+    assert_eq!(p.history_len(), 0);
+    assert_eq!(all(&p), ["a", "b", ">", "", " x", "", "", "footer"]);
 }
 
 /// 바닥에서 접히면 위 줄이 스크롤백으로 밀린다. 잃는 글은 없다.

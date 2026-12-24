@@ -323,15 +323,25 @@ impl HostLink {
             .as_ref()
             .and_then(|l| l.panes.iter().find(|p| p.pane == pane).cloned());
         let early = st.strays.as_mut().and_then(|s| s.remove(&pane));
-        let shared = match (early, info) {
+        let shared = match (early, &info) {
             (Some(p), _) => p,
-            (None, Some(info)) => Pane::new(pane, PaneState::of(&info)),
+            (None, Some(info)) => Pane::new(pane, PaneState::of(info)),
             (None, None) => return None,
         };
         st.panes.insert(pane, shared.clone());
         // 앞 서버가 멈춰 둔 채 내려갔을 수 있다. 파이썬 호스트는 스스로 안 푼다.
         st.send(&ToHost::Resume { pane });
         drop(st);
+        // 호스트가 모아 둔 출력은 목록보다 먼저 온다. 그 출력으로 생긴 패널은 아무것도 모르는 채이고, 읽기
+        // 스레드는 목록을 내놓은 **뒤에** 그것을 채운다([`Inner::listed`]). 목록을 받자마자 데려가면 그
+        // 사이에 걸려 pid 가 비어 있었다(pytmux-1058) — 여기서도 채운다. 패널 잠금은 연결 잠금을 놓고 쥔다.
+        if let Some(info) = &info {
+            shared.update(|s| {
+                if s.pid.is_none() {
+                    s.describe(info);
+                }
+            });
+        }
         Some(self.pane(shared))
     }
 
@@ -974,5 +984,61 @@ impl Read for HostPaneReader {
 impl Drop for HostPaneReader {
     fn drop(&mut self) {
         lock(&self.pane.st).reading = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    struct Quiet;
+    impl HostEvents for Quiet {}
+
+    /// 연결 없는 손잡이. 읽기 스레드가 하는 일을 손으로 불러 그 차례를 정한다.
+    fn offline() -> HostLink {
+        HostLink {
+            inner: Arc::new(Inner {
+                paths: HostPaths::at(Path::new("unused")),
+                launch: Vec::new(),
+                budget: Duration::ZERO,
+                events: Arc::new(Quiet),
+                st: Mutex::new(LinkState {
+                    strays: Some(HashMap::new()),
+                    ..LinkState::default()
+                }),
+                changed: Condvar::new(),
+            }),
+        }
+    }
+
+    /// 다시 붙으면 호스트가 모아 둔 출력이 목록보다 먼저 온다. 목록을 받자마자 그 패널을 데려가도
+    /// pid 와 능력을 안다 — 읽기 스레드가 목록을 내놓고 패널을 채우기 **전**이어도(pytmux-1058).
+    #[test]
+    fn a_pane_adopted_right_after_the_listing_knows_its_pid() {
+        let link = offline();
+        link.inner.data(7, b"gap"); // 목록 전 — 아무것도 모르는 채 생긴다
+        let info = PaneInfo {
+            pane: 7,
+            pid: Some(4242),
+            cols: 100,
+            rows: 30,
+            alive: true,
+            tree: true,
+            fwdq: true,
+        };
+        // 읽기 스레드가 목록을 내놓은 순간([`Inner::listed`] 의 첫 잠금 구간). 패널은 아직 안 채웠다.
+        link.inner.st().listing = Some(Listing {
+            panes: vec![info],
+            ..Listing::default()
+        });
+        let pane = link.adopt(7).unwrap();
+        assert_eq!(pane.pid(), Some(4242));
+        assert!(pane.forwards_queries());
+        // 모아 둔 출력은 그대로 그 읽기 반쪽으로 나온다.
+        let mut got = [0u8; 8];
+        let n = pane.take_reader().unwrap().read(&mut got).unwrap();
+        assert_eq!(&got[..n], b"gap");
     }
 }

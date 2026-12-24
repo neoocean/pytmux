@@ -31,7 +31,7 @@
 기능으로 들어왔습니다(<code>:plugins</code> 화면·<code>pytmuxlib/plugins/</code> 디렉토리·delete-to-disable·훅 계약은
 더 이상 없습니다). 기능별 사용법은 <a href="https://pytmux.woojinkim.org/guide/features">기능 안내</a> 를
 보세요. 옛 플러그인 스위치는 개별 설정 항목으로 처음 시작할 때 한 번 옮겨집니다(<code>exit-bang</code> ·
-<code>prompt_history_bar</code> · <code>namesync_auto</code> · <code>ime_show</code> · <code>shell_integration</code> 등).</p>
+<code>prompt_history_bar</code> · <code>ime_show</code> · <code>shell_integration</code> 등).</p>
 <p><strong>⚠ 2026-12 에 pytmux 가 토큰을 직접 세던 기능을 모두 걷었습니다.</strong> 사용량은 Claude Code 의
 <code>/usage</code> 와 상태줄의 사용량 배지로 봅니다(아래 «은퇴한 것»).</p>
 </blockquote>
@@ -141,6 +141,11 @@
 <p>옛 명령을 치면 한 릴리스 동안 «이 기능은 은퇴했습니다» 안내로 답합니다. 디스크에 남은 토큰 DB
 (<code>pytmuxlib/claude/db/</code> 또는 <code>&lt;PYTMUX_HOME&gt;/db</code> 의 <code>claude-tokens.db</code>)는 지우지 않았습니다 —
 pytmux 는 더 읽지도 쓰지도 않으니 필요 없으면 손으로 지웁니다.</p>
+<p>디렉토리별 이름 동기화(<code>namesync</code> · 옛 claude-name-sync 기능)도 걷었습니다. 정해 둔 디렉토리에서
+Claude Code 를 켜면 탭 이름 · 패널 제목 · Claude 세션 이름을 키워드로 통일하던 기능입니다. pytmux 는 이제
+이 이름들을 스스로 바꾸지 않습니다 — Claude 세션 이름은 Claude Code 의 <code>/rename</code> 으로, 탭 이름과 패널
+제목은 <code>rename-tab</code> · <code>rename-pane</code> 으로 직접 짓습니다. <code>namesync</code> · <code>nsync</code> ·
+<code>namesync-auto</code> 를 치면 은퇴 안내로 답하고, 저장해 둔 규칙은 지우지 않았습니다(pytmux 는 더 읽지 않습니다).</p>
 <h2 id="관련-문서">관련 문서</h2>
 <ul>
 <li><a href="/docs/user-manual">유저 매뉴얼</a> — 전체 사용자 매뉴얼(§11 Claude Code 연동 포함)</li>

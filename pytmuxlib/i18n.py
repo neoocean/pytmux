@@ -44,10 +44,12 @@ def register(catalog: Dict[str, Dict[str, str]]) -> None:
 
     코어 시드와 플러그인이 같은 함수를 쓴다. 같은 키를 다시 등록하면 덮어쓴다
     (플러그인이 코어 문자열을 자기 맥락에 맞게 바꿀 수 있게 — 의도된 동작)."""
+    global _BY_KO
     for loc, items in catalog.items():
         if loc not in _CATALOG:
             _CATALOG[loc] = {}
         _CATALOG[loc].update(items)
+    _BY_KO = None                   # 원문 색인(`from_ko`)은 카탈로그의 파생이다 — 다시 짓게 한다
 
 
 def set_locale(loc: str) -> str:
@@ -106,8 +108,10 @@ def phrase(key: str, default: Optional[str] = None, **kw) -> tuple:
     """서버가 지은 글 + **클라가 자기 로케일로 다시 지을 재료**를 함께 돌려준다.
 
     돌려주는 것 = `(text, spec)`.
-      * `text` — 이 프로세스 로케일로 지은 글([`t`] 그대로). 구버전 클라와 정본이 쓴다.
-      * `spec` — `{"fmt": <한국어 원문 포맷>, "args": {이름: 값}}`.
+      * `text` — 이 프로세스 로케일로 지은 글([`t`] 그대로). 재료를 모르는 구버전 클라와
+        ko 클라가 그대로 쓴다.
+      * `spec` — `{"fmt": <한국어 원문 포맷>, "args": {이름: 값}}`. 받는 쪽은 아래 [`say`]
+        (정본 클라)와 Rust `proto::i18n_say`(GUI)다.
 
     # 왜 필요한가 (로케일 ⓑ)
 
@@ -143,6 +147,79 @@ def phrase(key: str, default: Optional[str] = None, **kw) -> tuple:
         "fmt": ko,
         "args": {name: str(value) for name, value in kw.items()},
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 받는 쪽 — **서버가 지은 글**을 이 클라의 로케일로 다시 짓는다(pytmux-1046 후속).
+#
+# `phrase` 는 보내는 쪽이고 이것이 그 짝이다. Rust 클라에는 처음부터 있었다
+# (`base::i18n::t`/`tf` = 원문이 곧 키 · `proto::i18n_say` = 재료가 있으면 재료로). 정본
+# 클라에는 없어서, 서버가 지은 스펙 판의 글(제목·머리줄·꼬리줄·줄의 칸·본문의 구분줄)이
+# 영어 정본 클라에 **한국어 그대로** 떴다 — 서버는 `set_locale` 을 안 부르므로 늘 ko 다.
+#
+# 규칙은 Rust 받는 쪽과 같다(두 클라가 «같게 군다»):
+#   * 재료(`{"fmt": 한국어 원문 포맷, "args": {…}}`)가 있으면 그 원문 포맷을 이 로케일의
+#     포맷으로 바꾼 뒤 값을 끼운다.
+#   * 재료가 없으면 글 자체를 원문 키로 찾는다(자리 없는 고정 글). 못 찾으면 그대로다 —
+#     자료(이름·경로)는 표에 없으니 손대지 않는 셈이고, 모르는 글은 한국어로 degrade 한다.
+#   * ★ 이 클라가 ko 면 **서버가 지은 글을 한 글자도 안 건드린다**(재료로 다시 짓지도 않는다).
+#     서버도 ko 로 지었으니 같은 글이고, 그래야 ko 사용자의 화면이 종전과 바이트까지 같다.
+# 어느 칸이 말이고 어느 칸이 자료인지는 이 함수가 모른다 — 부르는 쪽(`clientspec`)이 안다.
+# ─────────────────────────────────────────────────────────────────────────────
+#: `(로케일, {한국어 원문: 그 로케일의 글})` — 처음 물을 때 짓고 `register` 가 버린다.
+_BY_KO: Optional[tuple] = None
+
+
+def _ko_index(loc: str) -> Dict[str, str]:
+    """한국어 원문 → `loc` 의 글. 카탈로그(키 → 로케일별 글)를 원문 쪽에서 본 것이다.
+
+    같은 원문을 가진 키가 둘이고 번역이 다르면(실측 2026-12-24: 838 원문 중 9 — `동작` =
+    Behavior/Action · `탭` = Tab/Tabs … **전부 클라 로컬 글**이고 서버가 보내는 글에는 없다 ·
+    `tests/test_client_spec_i18n.py` 가 그 0 을 붙잡는다) 고르는 차례를 못박는다 — import
+    차례에 기대면 같은 글이 프로세스마다 달리 뜬다:
+      ① **원문을 키로 직접 등록한 것**이 이긴다(`"토글": "Toggle"` — 그 등록이 곧
+         «이 원문의 번역» 이라는 선언이다).
+      ② 그 밖은 키 이름 차례로 첫째."""
+    src, dst = _CATALOG.get(_FALLBACK, {}), _CATALOG.get(loc, {})
+    out: Dict[str, str] = {}
+    for key in sorted(src):
+        if key in dst:
+            out.setdefault(src[key], dst[key])
+    for key, ko in src.items():
+        if key == ko and key in dst:
+            out[ko] = dst[key]
+    return out
+
+
+def from_ko(ko: str) -> str:
+    """**한국어 원문을 키로** 이 로케일의 글을 찾는다(Rust `base::i18n::t`). 못 찾으면 원문.
+
+    서버가 지은 고정 글이 이 길로 풀린다 — 서버는 ko 로 짓고, 그 글이 곧 카탈로그의 ko
+    값이다. ⚠ **자료에 걸지 않는다**: `복사` 라는 이름의 파일이 `Copy` 로 보인다."""
+    global _BY_KO
+    if _locale == _FALLBACK or not ko:
+        return ko
+    if _BY_KO is None or _BY_KO[0] != _locale:
+        _BY_KO = (_locale, _ko_index(_locale))
+    return _BY_KO[1].get(ko, ko)
+
+
+def say(carried, field: str, fallback: str) -> str:
+    """서버 메시지의 칸 하나를 이 로케일로 읽는다(Rust `proto::i18n_say`).
+
+    `carried` = 그 메시지의 `i18n` 칸(`{칸 이름: {"fmt", "args"}}`) · `fallback` = 서버가 이미
+    지은 글. 남이 보낸 값이라 모양을 믿지 않는다 — dict 가 아니거나 `fmt` 가 비었으면 재료가
+    없는 것으로 보고, 자리는 `{이름}` 만 채운다(`safe_format` 과 같은 이유 · 검수 S4)."""
+    if _locale == _FALLBACK:
+        return fallback
+    spec = carried.get(field) if isinstance(carried, dict) else None
+    fmt = spec.get("fmt") if isinstance(spec, dict) else None
+    if not isinstance(fmt, str) or not fmt:
+        return from_ko(fallback)
+    args = spec.get("args")
+    args = args if isinstance(args, dict) else {}
+    return _SIMPLE_FIELD_RE.sub(
+        lambda m: str(args[m.group(1)]) if m.group(1) in args else m.group(0), from_ko(fmt))
 
 
 def resolve(config_lang: Optional[str], env: Optional[Dict[str, str]] = None) -> str:

@@ -389,15 +389,6 @@
     },
     {
       "backend": "server",
-      "cmd": "namesync-auto",
-      "command_line_error": null,
-      "command_line_writes": false,
-      "key": "namesync-auto",
-      "settings_panel_writes": [],
-      "value": "off"
-    },
-    {
-      "backend": "server",
       "cmd": "claude-restore",
       "command_line_error": null,
       "command_line_writes": false,

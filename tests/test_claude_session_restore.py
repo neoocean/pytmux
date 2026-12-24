@@ -331,10 +331,15 @@ async def test_round_trip_appends_tabs_and_writes_serially_in_active_order():
             await stop(engine)
 
 
-async def test_restored_fixed_name_survives_namesync_when_claude_returns():
-    """pytmux-1047: 고정 이름 탭을 되살린 패널은 namesync 가드가 선다 — 리줌된 Claude 가
-    떠도 탭 이름·패널 제목을 규칙 키워드로 덮지 않는다. 자동 이름 탭은 종전대로 둔다."""
-    from pytmuxlib.claude import namesync
+async def test_restored_fixed_name_survives_when_claude_returns():
+    """재시작 뒤 복원이 사용자가 고정한 탭 이름을 바꾸지 않는다 — 리줌된 Claude 가 그 탭에 떠도
+    탭 이름·패널 제목·자동 이름 여부가 기록 그대로다.
+
+    pytmux-1047 은 이것을 이름 동기화(namesync)의 가드(`mark_restored`)로 지켰다. 그 기능이
+    pytmux-1056 에서 은퇴해 가드도 함께 걷혔고, 이제 이 성질은 **가드 없이** 참이어야 한다:
+    모든 디렉터리에 맞는 규칙이 저장돼 있어도 스캔(flush 가 부르는 `featurecalls_io.server_scan`)이
+    아무 이름도 건드리지 않는다. 자동 이름 탭도 키워드로 덮이지 않는다."""
+    from pytmuxlib import featurecalls_io
     with world() as fake:
         old = fake.server()
         await _record_two(old, fake)
@@ -347,30 +352,34 @@ async def test_restored_fixed_name_survives_namesync_when_claude_returns():
             first, pinned = session.tabs
             assert (first.name, first.window.auto_rename) == ("first", False)
             assert pinned.window.auto_rename is True
-            assert all(getattr(p, "_ns_synced", False) for p in first.window.panes())
-            assert not any(getattr(p, "_ns_synced", False) for p in pinned.window.panes())
-            # 리줌된 Claude 가 그 탭에 뜬다 — 모든 디렉터리에 맞는 규칙으로 namesync 를 돌린다.
-            new.namesync_auto = True
-            new._namesync_rules = [{"host": "", "os": "", "path": str(fake.cwd),
-                                    "keyword": "KEYWORD"}]
+            assert not hasattr(restore, "namesync"), "복원이 아직 이름 동기화를 부른다"
+            assert not any(hasattr(p, "_ns_synced") for t in session.tabs for p in t.window.panes())
+            await engine._resume_task
+            # 저장된 규칙(모든 머신·OS · 복원된 패널의 디렉터리)과 은퇴 전 판이 읽던 서버 속성.
+            rules = [{"host": "", "os": "", "path": str(fake.cwd), "keyword": "KEYWORD"}]
+            new._plugin_opts_carry = {"namesync_rules": rules}
+            new._namesync_rules, new.namesync_auto = [dict(r) for r in rules], True
             new._pane_cwd = lambda pane: str(fake.cwd)
-            session.active_index = 0
-            for pane in first.window.panes():
-                pane._claude = {"state": "idle"}
-            scheduled = []
-            with patched(namesync, _schedule_sync=lambda *a: scheduled.append(a[-1])):
-                namesync.server_scan(new, session, first.window)
-                namesync.server_scan(new, session, pinned.window)
-            # 고정 이름 탭의 패널은 동기화를 무장하지 않는다 — 이름·제목을 덮을 길이 없다.
-            assert not any(p in scheduled for p in first.window.panes()), scheduled
-            for pane in pinned.window.panes():
-                pane._claude = {"state": "idle"}
-            with patched(namesync, _schedule_sync=lambda *a: scheduled.append(a[-1])):
-                namesync.server_scan(new, session, pinned.window)
-            assert list(pinned.window.panes()) == scheduled   # 자동 이름 탭은 종전대로
+            before = [(t.name, t.window.auto_rename, [p.title for p in t.window.panes()])
+                      for t in session.tabs]
+            sent = len(fake.writes)
+            # 리줌된 Claude 가 두 탭에 뜬다 — 입력 준비된 idle 화면.
+            for index, tab in enumerate(session.tabs):
+                session.active_index = index
+                for pane in tab.window.panes():
+                    pane.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
+                for _ in range(2):
+                    featurecalls_io.server_scan(new, session, tab.window)
+                    await asyncio.sleep(0.15)
+                assert all(p._claude == "idle" for p in tab.window.panes()), \
+                    "대조군 — Claude 가 뜬 것으로 보이지 않으면 이 시험은 공허하다"
+            after = [(t.name, t.window.auto_rename, [p.title for p in t.window.panes()])
+                     for t in session.tabs]
+            assert after == before, (before, after)
             assert first.name == "first"
             assert (first.window.root.a.title, first.window.root.b.title) == ("a", "ordinary")
-            assert first.window.auto_rename is False
+            assert not [w for w in fake.writes[sent:] if b"/rename" in w[1]], fake.writes[sent:]
+            assert not any(p._pending_rename for t in session.tabs for p in t.window.panes())
         finally:
             await stop(engine)
 

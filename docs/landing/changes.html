@@ -78,6 +78,14 @@
       </div>
     </header>
 
+    <section class="cl-day" id="d-2026-12-24">
+      <h2>2026-12-24 <span class="pill">목요일</span></h2>
+      <ul>
+        <li><span class="pill stable">Claude</span> <strong>디렉토리별 이름 동기화(namesync)를 걷었습니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong> 미리 정해 둔 폴더에서 Claude Code 를 켜면 탭 이름 · 패널 제목 · Claude 세션 이름을 키워드로 통일하던 기능과 그 규칙 편집기가 사라졌습니다. pytmux 는 이제 이 이름들을 스스로 바꾸지 않습니다. 옛 이름(<span class="inline-code nb">namesync</span> · <span class="inline-code nb">nsync</span> · <span class="inline-code nb">namesync-auto</span>)을 치면 은퇴 안내로 답합니다. 저장해 둔 규칙(<span class="inline-code nb">opts.json</span> 의 <span class="inline-code nb">namesync_rules</span>)은 지우지 않았습니다 — pytmux 는 더 읽지 않습니다. 이름은 직접 짓습니다: Claude 세션 이름은 Claude Code 의 <span class="inline-code nb">/rename</span>, 탭 이름은 <span class="inline-code nb">rename-tab</span>(<kbd>prefix</kbd> <kbd>,</kbd>), 패널 제목은 <span class="inline-code nb">rename-pane</span>(<kbd>prefix</kbd> <kbd>T</kbd>)으로 바꿉니다.</li>
+        <li><span class="pill stable">도구</span> <strong>mdir 파일 관리자를 걷었습니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong> Mdir III 풍 파일 관리자 판 — 다열 목록 · 태그 · 복사/이동/삭제 · 정렬/필터 · 뷰어 · 압축 보기 — 이 사라졌습니다. 옛 이름(<span class="inline-code nb">mdir</span> · <span class="inline-code nb">m</span>)을 치면 은퇴 안내로 답합니다. 디렉토리 트리 <span class="inline-code nb">ncd</span> 는 그대로입니다 — mdir 의 <kbd>F10</kbd> 이 그 트리를 빌려 쓰던 연동만 함께 사라졌습니다. 파일을 다루는 일은 패널 안에서 셸 명령이나 터미널 파일 관리자(mc · yazi 등)로 하고, 디렉토리를 골라 옮겨 가는 일은 <span class="inline-code nb">ncd</span> 로 합니다.</li>
+      </ul>
+    </section>
+
     <section class="cl-day" id="d-2026-12-17">
       <h2>2026-12-17 <span class="pill">목요일</span></h2>
       <ul>
@@ -1312,7 +1320,7 @@
           <span class="inline-code">F10</span> 디렉토리 트리(ncd 연동), <span class="inline-code">F4</span> 패널 cd 까지 지원합니다.
           파일 조작은 pytmux 서버가 직접 수행해 <strong>원격 탭이면 원격 머신의 파일시스템</strong>에 적용되고, 삭제는 확인 팝업(기본 취소)·덮어쓰기는 2단계 확인을 거칩니다.
           <br><strong>색까지 원본 그대로:</strong> 초판의 배색이 원본 Mdir 과 미묘하게 달라, 원본 배포판 스크린샷의 픽셀을 직접 추출해 <strong>시안(#00aaaa) 크롬</strong>(상·하단 바·구분선·테두리)과 <strong>밝은 초록(#55ff55) 선택막대</strong>까지 실측값으로 맞췄습니다 — 그 시절 화면과 나란히 놓아도 같아 보입니다.
-          자세한 사용법은 <a href="/guide/feature/mdir">mdir 플러그인 가이드</a>에.</li>
+          자세한 사용법은 mdir 플러그인 가이드에. <em>(mdir 은 <a href="#d-2026-12-24">2026-12-24 에 은퇴</a>했고 그 가이드 쪽도 걷었습니다.)</em></li>
         <li><span class="pill stable">문서</span> <strong>플러그인 13개 각각에 스크린샷·명령·키를 담은 개별 가이드 페이지가 생겼습니다.</strong>
           <a href="/guide/features">플러그인 개요</a>의 표에서 이름을 클릭하면 상세 페이지(<span class="inline-code">/guide/plugin/&lt;이름&gt;</span>)로 갑니다 —
           Claude 통합 6종, 탐색(ncd·mdir), 오버레이(clock·calendar), IME 배지, Perforce, REC 캡처까지 전부.

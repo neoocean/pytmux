@@ -92,15 +92,13 @@ TOOL_COMMANDS_CLAUDE = [
     #  pytmux-885 — 토큰 은퇴 B6 — 에서 은퇴했다.)
 ]
 
-# ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
+# ---- claude-prompt-history · claude-resume ---------------------------------
 # (usage-view · token-viewer · usage-clock 은 pytmux-881 에서, claude-settings(옛 token-saver) ·
 #  auto-retry · auto-token-on-exit 는 pytmux-882 에서, claude-token-sync 는 pytmux-883 에서,
 #  토큰 팝업(claude-token-log 와 기간·세션·머신·경고 이력 이름) · 한도 팝업(usage-panel) ·
 #  모델 고르개(model) 는 pytmux-884 에서 은퇴했다 — 명령 표에서 빠졌다.)
-_NAMESYNC = [
-    ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
-                 "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),
-]
+# (디렉토리별 이름 동기화 규칙 편집기 `namesync`(별칭 `nsync`)는 pytmux-1056 에서 은퇴했다 — 친
+#  사람은 `claude.cmdmap.RETIRED_COMMANDS` 가 안내로 답한다.)
 _PROMPT_HISTORY = [
     ("prompt-history", "Claude 프롬프트 히스토리 팝업(`:`서 작성 중엔 직전 프롬프트 "
                        "미리보기; 별칭 prompts·ph)", "Claude"),
@@ -113,7 +111,7 @@ TOOL_COMMANDS_CLAUDE_RESUME = [
                       "(별칭 claude-sessions·cr)", "Claude"),
 ]
 
-# ---- clock · ime-indicator · mdir · ncd · p4 ---------------------------------
+# ---- clock · ime-indicator · ncd · p4 ----------------------------------------
 _CLOCK = [
     ("clock-mode", "현재 패널을 큰 시계로 덮기(토글, 패널 클릭/Shift+ESC 로 닫기)", "설정/기타"),
     ("open-clock", "현재 패널에 큰 시계 표시(이미 떠 있으면 유지)", "설정/기타"),
@@ -126,10 +124,8 @@ _IME = [
                        "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · "
                        "인자 없으면 켜기/끄기 토글, 기본 on)", "설정/기타"),
 ]
-_MDIR = [
-    ("mdir", "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·"
-             "정렬/필터·뷰어·압축 보기·F10 트리·F4 패널 cd(별칭 m)", "탐색"),
-]
+# (mdir — Mdir III 풍 파일 관리자 `mdir`(별칭 `m`) — 은 pytmux-1057 에서 은퇴했다. 친 사람은
+#  `claude.cmdmap.RETIRED_COMMANDS` 가 안내로 답한다.)
 _NCD = [
     ("ncd", "디렉토리 트리(Norton Change Directory 풍) — 루트→cwd 펼침·↑↓ 탐색·"
             "타이핑 찾기·Enter cd·⇧Enter/^O 새 패널(별칭 nc)", "탐색"),
@@ -143,8 +139,8 @@ _P4CHANGES = [
 #  `claude.cmdmap.RETIRED_REC_COMMANDS` 가 안내로 답한다.)
 
 #: 도구 명령 (이름, 설명, 분류) — **옛 레지스트리 차례 그대로**(`features.FEATURE_PACKAGES`).
-TOOL_COMMANDS = (_BLOCKS + _CALENDAR + TOOL_COMMANDS_CLAUDE + _NAMESYNC + _PROMPT_HISTORY
-                 + TOOL_COMMANDS_CLAUDE_RESUME + _CLOCK + _IME + _MDIR + _NCD
+TOOL_COMMANDS = (_BLOCKS + _CALENDAR + TOOL_COMMANDS_CLAUDE + _PROMPT_HISTORY
+                 + TOOL_COMMANDS_CLAUDE_RESUME + _CLOCK + _IME + _NCD
                  + _P4CHANGES)
 
 #: 제 패키지가 설명을 카탈로그에 등록하지 않는 도구의 영어 글(`clientutil` 이 `cmd.<이름>` 으로
@@ -156,11 +152,9 @@ TOOL_DESC_EN = {
     "calendar-mode": "Cover the current pane with this month's calendar (toggle, ←/→ previous/next month, ↑/↓ year, Home today)",
     "open-calendar": "Show this month's calendar in the current pane (kept if already open)",
     "close-calendar": "Close the calendar in the current pane",
-    "namesync": "Per-directory name sync rules — when Claude runs in a listed path, unify the pytmux tab/pane and Claude session names by keyword (alias nsync)",
     "clock-mode": "Cover the current pane with a large clock (toggle, click the pane or Shift+ESC to close)",
     "open-clock": "Show a large clock in the current pane (kept if already open)",
     "close-clock": "Close the large clock in the current pane",
-    "mdir": "Mdir III style file manager — multi-column list · tags · copy/move/delete · sort/filter · viewer · archives · F10 tree · F4 cd in the pane (alias m)",
     "ncd": "Directory tree (Norton Change Directory style) — expanded from root to cwd · ↑↓ browse · type to find · Enter cd · ⇧Enter/^O new pane (alias nc)",
     "p4changes": "List submitted changelists on the current Perforce server (p4changes [N], default 50; ↑↓ scroll · Enter details · Esc close; alias submitted)",
 }
@@ -174,14 +168,12 @@ TOOL_NOARG = frozenset({
     # claude-code
     "claude-detail", "plan-detail", "turns", "claude-turns",
     "claude-usage", "usage",
-    # claude-name-sync · claude-prompt-history · claude-resume
-    "namesync", "nsync",
+    # claude-prompt-history · claude-resume
     "prompt-history", "prompts", "ph",
     "claude-resume", "claude-sessions", "cr",
-    # clock · ime-indicator · mdir · ncd · p4
+    # clock · ime-indicator · ncd · p4
     "clock-mode", "clock", "open-clock", "close-clock",
     "ime-indicator", "ime", "ime-autoswitch", "ime-autoswitch-mode",
-    "mdir", "m",
     "ncd", "nc",
     "p4changes", "submitted", "p4-changes",
 })

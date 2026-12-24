@@ -1684,6 +1684,8 @@ async def test_command_table_disposition_golden():
         # (`request_token_log` 는 pytmux-884 에서 토큰 팝업과 함께 걷었다.)
         "namesync_get": HANDLED, "namesync_set": HANDLED,
         "claude_list_sessions": HANDLED, "claude_resume_session": HANDLED,
+        # pytmux-1057: 파일 관리자(mdir)의 요청 넷은 기능 줄이 아니라 코어의 은퇴 안내 핸들러다(옛
+        # 클라가 보내면 안내 notice · 파일시스템을 읽지도 쓰지도 않는다). disposition 은 종전 그대로.
         "request_mdir_list": HANDLED, "request_mdir_op": HANDLED,
         "request_mdir_view": HANDLED, "request_mdir_arc": HANDLED,
         "request_nc_list": HANDLED, "request_nc_find": HANDLED,

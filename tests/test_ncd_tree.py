@@ -115,6 +115,45 @@ async def test_collapsing_an_already_closed_row_goes_to_its_parent():
         assert spec["rows"][spec["selected"]]["key"] == here, _labels(spec)
 
 
+async def test_a_client_whose_store_starts_empty_keeps_the_tree_it_opened():
+    """★ 연결의 보관함이 **비어 있어도** 연 트리는 그 보관함에 산다.
+
+    `req["state"]` 는 그 클라의 `plugin_state` 그 자체다. 종전 `plugin_screen` 은 그것을
+    `req.get("state") or {}` 로 읽었는데 빈 dict 는 거짓이라, 아직 아무것도 안 담긴 연결
+    (`client_fact`·오버레이를 한 번도 안 올린 클라)에서는 **새 dict** 에 트리를 넣고 버렸다.
+    다음 요청은 뿌리 한 줄짜리 새 트리에 대고 답했다 — 접으면 트리가 `C:\\` 한 줄이 됐다.
+
+    GUI 는 붙자마자 `client_fact`(입력기 배지)를 올려 이 자리를 안 밟지만, 그것은 **우연**이지
+    계약이 아니다(소켓만 쓰는 클라 · 블랙박스 시험이 밟는다). 실 서버로 재는 짝은
+    `test_blackbox_cmd_table` 의 화면 상태 시험이다."""
+    srv = importlib.import_module("pytmuxlib.ncd.server")
+    with _tmpdir() as td:
+        _mktree(td)
+        here = os.path.join(td, "a")
+        store = {}                                  # 연결의 보관함 — 아직 아무것도 없다
+        with harness.patched(srv, nc_list_resolve_cwd=lambda server, sess: here):
+            spec = await FEATURE.plugin_screen(
+                object(), None, {"do": "open", "name": "ncd", "state": store})
+        assert _row(spec, "b"), _labels(spec)
+        assert "ncd" in store, "연 트리가 그 클라의 보관함에 안 들어갔다(새 dict 에 넣고 버렸다)"
+        opened = [r["key"] for r in spec["rows"] if r["expand"] == "open"]
+        assert here in opened and len(opened) >= 2, _labels(spec)
+
+        spec = await FEATURE.plugin_screen(
+            object(), None,
+            {"id": "ncd", "do": "collapse", "row": 0, "input": here, "state": store})
+        assert _row(spec, "a")["expand"] == "shut", _labels(spec)
+        assert not any(r["label"] == "b" for r in spec["rows"]), _labels(spec)
+        # 접은 줄 말고는 그대로다 — 사슬 위 조상은 펼친 채로, 형제(`z`)도 그 자리에 있다.
+        assert [r["key"] for r in spec["rows"] if r["expand"] == "open"] == opened[:-1], _labels(spec)
+        assert _row(spec, "z")["depth"] == _row(spec, "a")["depth"], _labels(spec)
+        assert spec["rows"][spec["selected"]]["key"] == here, _labels(spec)
+
+        # `state` 칸이 아예 없는 호출은 종전대로 돈다(상태 없는 화면 — 터지지 않는다).
+        bare = FEATURE.plugin_screen(object(), None, {"id": "ncd", "do": "close"})
+        assert bare == {"t": "plugin_screen_close", "id": "ncd"}, bare
+
+
 async def test_the_spec_declares_the_keys_that_move_the_tree():
     """`←→` 는 글자가 아니다 — 스펙이 **이름 있는 키**로 실어야 클라가 먹는다.
 
@@ -187,7 +226,9 @@ async def test_enter_actually_types_the_cd_into_the_active_pane():
             object(), _Sess(pane),
             {"id": "ncd", "do": "into", "row": 0, "input": target, "state": {}},
         )
-        assert resp == {"t": "plugin_screen_close", "id": "ncd", "input": target}, resp
+        # (닫힘 답에 고른 경로를 싣던 `input` 칸은 파일 관리자 mdir 의 F10 연동 전용이었다 —
+        #  pytmux-1057 에서 그 기능과 함께 걷었다.)
+        assert resp == {"t": "plugin_screen_close", "id": "ncd"}, resp
         typed = pane.pty.written.decode("utf-8")
         assert typed.endswith("\r"), f"엔터가 안 붙었다 — 셸이 명령을 실행하지 않는다: {typed!r}"
         assert target in typed, f"고른 경로가 안 실렸다: {typed!r}"
@@ -357,9 +398,9 @@ async def test_ncd_never_wears_a_colour_its_own_screen_does_not_have():
     r"""☠ **회귀(제보 2026-08-08 · CL 71010 빌드)**: GUI 의 `:ncd` 가 트리 전체를 **밝은
     빨강**으로 그렸다 — "정본 배색과 다르다".
 
-    원인은 색 코드가 아니라 **이름**이었다. 줄의 태그 어휘는 한 벌을 두 화면이 나눠 쓰고
-    (`mdir/rowtag.py` 의 `TAGS`), 값은 mdir 의 `_TAG_STYLES` 에서 뽑힌다 — 그래서 `dir` 은
-    곧 **Mdir 시그니처 붉은색**이다. ncd 의 스펙이 평범한 줄에 그 이름을 달고 있었고, 그
+    원인은 색 코드가 아니라 **이름**이었다. 줄의 태그 어휘는 한 벌을 두 화면이 나눠 썼고
+    (그때의 `mdir/rowtag.py` 의 `TAGS` — 파일 관리자 mdir 은 pytmux-1057 에서 은퇴했다), 값은
+    mdir 의 `_TAG_STYLES` 에서 뽑혔다 — 그래서 `dir` 은 곧 **Mdir 시그니처 붉은색**이었다. ncd 의 스펙이 평범한 줄에 그 이름을 달고 있었고, 그
     이름을 아는 클라(Rust GUI)는 시킨 대로 붉게 칠했다. 정본 `ncd/screen.py` 에는 붉은색이
     **한 칸도 없다**(판 바탕 `_BG` · 선택 막대 `_SEL`/`_SEL_BLUR` · 현재 자리 `_CWD`).
 

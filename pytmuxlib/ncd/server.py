@@ -203,7 +203,7 @@ def nc_list_msg(server, sess, path: str | None = None) -> dict:
 
 def nc_list_resolve_cwd(server, sess) -> str | None:
     """활성 패널 cwd 추정 — **세션 상태를 읽으므로 루프 스레드에서** 끝내야 한다
-    (executor 로 넘기면 서버 상태와 레이스). mdir_list_resolve_base 와 동형."""
+    (executor 로 넘기면 서버 상태와 레이스)."""
     cwd = server._resolve_start_cwd(sess, "current")
     return os.path.abspath(cwd) if cwd else None
 

@@ -552,6 +552,17 @@ fn ssh_arguments_and_hosts_match() {
             "{argv:?}"
         );
     }
+    // 래퍼의 기록은 첫 줄이 프로그램 이름이다. 옛 래퍼는 인자만 실었다 — 둘 다 같은 목적지로 읽는다.
+    for case in rows(f, "report") {
+        let lines: Vec<String> = serde_json::from_value(case["lines"].clone()).unwrap();
+        let argv = sshwrap::report_argv(lines.iter().map(String::as_str));
+        assert_eq!(json!(argv), case["argv"], "{lines:?}");
+        assert_eq!(
+            dest(Some(sshwrap::parse_dest_jump(&argv))),
+            case["out"],
+            "{lines:?}"
+        );
+    }
     for case in rows(f, "tree") {
         let argvs: Vec<Vec<String>> = serde_json::from_value(case["argvs"].clone()).unwrap();
         assert_eq!(dest(nest::tree_dest(&argvs)), case["out"], "{argvs:?}");

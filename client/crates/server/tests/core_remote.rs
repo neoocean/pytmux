@@ -356,7 +356,7 @@ fn failures_say_why_and_a_silent_ssh_is_killed_on_detach() {
     near.host("mute", &format!("mute {}", door.local_addr().unwrap()));
     let mut hold = || {
         c.cmd("remote_attach", json!({"host": "mute"}));
-        let mut s = knock(&door);
+        let mut s = knock(&door, &near);
         s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         s.read_exact(&mut [0; 4]).unwrap();
         // 붙는 동안에도 이 클라의 다른 일이 막히지 않는다.
@@ -380,14 +380,15 @@ fn failures_say_why_and_a_silent_ssh_is_killed_on_detach() {
     assert!(gone(&mut last), "서버가 내려갔는데 ssh 가 살아 있다");
 }
 
-/// 가짜 ssh 의 연결을 받는다. 바쁜 상자에서 ssh 가 안 떠도 시험이 매달리지 않게 시한을 둔다.
-fn knock(door: &TcpListener) -> TcpStream {
+/// 가짜 ssh 의 연결을 받는다. 바쁜 상자에서 ssh 가 안 떠도 시험이 매달리지 않게 시한을 둔다. ssh 를
+/// 못 띄웠거나 ssh 가 붙기 전에 죽었으면 `near` 의 기록에 그 까닭이 있다.
+fn knock(door: &TcpListener, near: &Server) -> TcpStream {
     door.set_nonblocking(true).unwrap();
     let end = Instant::now() + LIMIT;
     let s = loop {
         match door.accept() {
             Ok((s, _)) => break s,
-            Err(_) => assert!(Instant::now() < end, "가짜 ssh 가 안 붙었다"),
+            Err(_) => assert!(Instant::now() < end, "가짜 ssh 가 안 붙었다: {}", near.log()),
         }
         std::thread::sleep(Duration::from_millis(5));
     };
@@ -397,8 +398,8 @@ fn knock(door: &TcpListener) -> TcpStream {
 }
 
 /// 시험이 곧 상류다. 가짜 ssh 를 지나 붙은 연결을 돌려준다. hello 는 읽어 버린다.
-fn accept(door: &TcpListener) -> TcpStream {
-    let mut s = knock(door);
+fn accept(door: &TcpListener, near: &Server) -> TcpStream {
+    let mut s = knock(door, near);
     s.set_read_timeout(Some(LIMIT)).unwrap();
     let hello = read(&mut s).unwrap();
     assert_eq!((&hello["t"], &hello["token"]), (&json!("hello"), &json!("tok")));
@@ -418,7 +419,7 @@ fn the_viewer_comes_home_when_the_upstream_breaks_and_it_reconnects() {
     near.host("evil", &format!("tcp {} tok", door.local_addr().unwrap()));
     let mut c = near.attach();
     c.cmd("remote_attach", json!({"host": "evil"}));
-    let mut up = accept(&door);
+    let mut up = accept(&door, &near);
     up.write_all(&frame(&merged(2))).unwrap();
     c.notice("rnotice.attach_merged");
     c.cmd("select_window", json!({"index": 2}));
@@ -464,7 +465,7 @@ fn the_viewer_comes_home_when_the_upstream_breaks_and_it_reconnects() {
     up.write_all(b"motd: hello\r\n").unwrap();
     c.until(|m| m["t"] == "layout");
     c.until_remote_tabs(0);
-    let mut up = accept(&door);
+    let mut up = accept(&door, &near);
     up.write_all(&frame(&merged(1))).unwrap();
     let n = c.notice("rnotice.reconnected");
     assert!(n["text"].as_str().unwrap().contains("evil"), "{n}");
@@ -485,7 +486,7 @@ fn relayed_frames_keep_their_place_among_the_servers_own() {
     near.host("evil", &format!("tcp {} tok", door.local_addr().unwrap()));
     let mut c = near.attach();
     c.cmd("remote_attach", json!({"host": "evil"}));
-    let mut up = accept(&door);
+    let mut up = accept(&door, &near);
     up.write_all(&frame(&merged(1))).unwrap();
     c.notice("rnotice.attach_merged");
     c.cmd("select_window", json!({"index": 1}));
@@ -588,7 +589,7 @@ fn a_hostile_upstream_cannot_hurt_the_local_server() {
     // 보는 클라가 무엇을 받는지는 안 본다. 안 읽으면 느린 클라로 끊긴다.
     std::thread::spawn(move || while read(&mut c.io).is_ok() {});
     for round in 0..3 {
-        let mut up = accept(&door);
+        let mut up = accept(&door, &near);
         up.write_all(&frame(&merged(3))).unwrap();
         if round == 0 {
             local.until_remote_tabs(3);
@@ -603,6 +604,12 @@ fn a_hostile_upstream_cannot_hurt_the_local_server() {
             }
             if up.write_all(&frame(&m)).is_err() {
                 panic!("온전한 프레임인데 끊겼다: {}", near.log());
+            }
+            // 쏟아지는 동안에도 이 서버는 답한다. 탭이 바뀔 때마다 오는 상태를 여기서 받아 두지 않으면
+            // 바쁜 상자에서는 쏟는 데 5초가 넘어 `local` 이 느린 클라로 끊긴다.
+            if i % 50 == 0 {
+                local.send(&json!({"t": "ping", "ts": i}));
+                local.until(|m| m["t"] == "pong" && m["ts"] == i);
             }
         }
         // 마지막은 저마다 다르게 망가뜨린다.
@@ -631,6 +638,8 @@ fn echoes(c: &mut Client, n: usize) -> Vec<f64> {
             std::thread::sleep(Duration::from_millis(40));
             c.send(&json!({"t": "ping", "ts": i}));
             c.until(|m| m["t"] == "pong" && m["ts"] == i);
+            // pong 은 코어가 막 한가해진 때에 온다. 곧바로 치면 묶인 코어도 한가한 틈에만 재게 된다.
+            std::thread::sleep(Duration::from_millis(1 + i as u64 % 7));
             ms
         })
         .collect();
@@ -654,87 +663,169 @@ fn pongs(c: &mut Client, n: usize) -> Vec<f64> {
     out
 }
 
-/// 폭주 중의 p95 가 잠잠할 때의 p95 보다 이만큼까지 늦어도 된다(ms).
+/// 폭주가 이 서버로 올 때의 가장 빠른 라운드가 딴 서버로 갈 때의 가장 느린 라운드의 [`FLOOD_TIMES`] 배
+/// 보다도 이만큼 넘게 늦으면 이 서버가 원격 프레임에 묶인 것이다(ms).
 const FLOOD_SLACK: f64 = 1.0;
 
+/// 바쁜 상자는 폭주를 받는 프로세스의 스레드를 통째로 뒤로 미룬다. 묶이지 않은 서버도 그만큼은 늦고,
+/// 그 폭은 상자가 바쁜 만큼 커지므로 몇 ms 가 아니라 몇 배로 잰다. 부하가 12~130 인 상자에서 묶이지
+/// 않은 서버는 이 문턱의 0.6 배를 안 넘었고 묶인 서버는 1.4 배를 넘었다.
+const FLOOD_TIMES: f64 = 2.0;
+
+/// 원격 탭을 보는 클라가 하나 붙은 서버. 그 상류는 시험이다.
+struct Watched {
+    server: Server,
+    /// 보는 클라가 받은 프레임 수.
+    frames: Arc<AtomicUsize>,
+}
+
+impl Watched {
+    /// 서버와, 시험이 쥔 그 상류.
+    fn start(name: &str) -> (Self, TcpStream) {
+        let server = Server::start(name);
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        server.host("evil", &format!("tcp {} tok", door.local_addr().unwrap()));
+        let mut c = server.attach();
+        c.cmd("remote_attach", json!({"host": "evil"}));
+        let mut up = accept(&door, &server);
+        up.write_all(&frame(&merged(1))).unwrap();
+        c.notice("rnotice.attach_merged");
+        c.cmd("select_window", json!({"index": 1}));
+        let frames = Arc::<AtomicUsize>::default();
+        let n = frames.clone();
+        std::thread::spawn(move || {
+            let mut head = [0; 4];
+            let mut body = Vec::new();
+            while c.io.read_exact(&mut head).is_ok() {
+                body.resize(u32::from_be_bytes(head) as usize, 0);
+                if c.io.read_exact(&mut body).is_err() {
+                    return;
+                }
+                n.fetch_add(1, Relaxed);
+            }
+        });
+        (Self { server, frames }, up)
+    }
+
+    fn seen(&self) -> usize {
+        self.frames.load(Relaxed)
+    }
+}
+
+/// 폭주가 쉰다 · 끝났다. 그 밖의 값은 쏟을 상류의 번호다.
+const REST: usize = 2;
+const END: usize = 3;
+
+/// 폭주를 `to` 로 돌린다. 앞서 받던 쪽이 밀린 것을 다 받고 새 쪽이 받기 시작한 뒤에 돌아온다 — 통로에
+/// 남은 프레임이 다음 측정에 섞이지 않는다.
+fn turn(aim: &AtomicUsize, to: usize, sides: &[Watched; 2]) {
+    aim.store(to, Relaxed);
+    let (from, end) = (sides[to].seen(), Instant::now() + LIMIT);
+    let (mut other, mut still) = (sides[1 - to].seen(), 0);
+    while still < 2 || sides[to].seen() < from + 3 {
+        assert!(Instant::now() < end, "폭주가 안 돌아선다");
+        std::thread::sleep(Duration::from_millis(100));
+        let now = sides[1 - to].seen();
+        still = if now == other { still + 1 } else { 0 };
+        other = now;
+    }
+}
+
+/// 원격 화면이 쏟아져도 로컬 타이핑이 늦어지지 않는다 — 원격 프레임이 코어의 줄에 서지 않는다.
+///
+/// 폭주는 어디로 가든 CPU 를 쓴다. 바쁜 상자에서는 그것만으로 로컬 화면이 몇 ms 늦어, «폭주가 없을 때»
+/// 와 견주면 묶이지 않은 서버도 떨어진다. 그래서 같은 폭주가 딴 서버로 갈 때와 견주고, 그 라운드들이
+/// 흩어진 폭을 상자의 요동으로 친다 — 이 서버로 올 때의 가장 빠른 라운드조차 딴 서버로 갈 때의 가장
+/// 느린 라운드보다 훨씬 늦어야 묶인 것이다.
+///
+/// 묶인 코어는 프레임을 넘기는 동안에만 늦다. 그 동안이 전체의 절반을 넘으면(릴리스) p50 이 가장
+/// 또렷하고, 1/4 까지 줄어들면(디버그 — 읽는 스레드가 다음 프레임을 푸는 동안 코어는 논다) p90 에만
+/// 보인다. 둘을 다 보고 하나라도 갈리면 묶인 것이다.
 #[test]
 fn a_flood_from_upstream_does_not_slow_local_typing() {
-    let near = Server::start("flood");
-    let door = TcpListener::bind("127.0.0.1:0").unwrap();
-    near.host("evil", &format!("tcp {} tok", door.local_addr().unwrap()));
-    let mut local = near.attach();
+    // 재는 서버와 대조군. 둘 다 원격을 보는 클라가 있고, 폭주는 한 번에 한쪽으로만 간다.
+    let (near, up) = Watched::start("flood");
+    let (decoy, far) = Watched::start("decoy");
+    let mut local = near.server.attach();
     let (line, want) = sum(100);
     local.type_line(&line);
     local.until_text(&want);
 
-    // 다른 클라가 원격을 보고 있고, 켜 둔 동안 상류가 화면을 끝없이 쏟는다.
-    let mut c = near.attach();
-    c.cmd("remote_attach", json!({"host": "evil"}));
-    let mut up = accept(&door);
-    up.write_all(&frame(&merged(1))).unwrap();
-    c.notice("rnotice.attach_merged");
-    c.cmd("select_window", json!({"index": 1}));
-    let row: Vec<Value> = (0..200).map(|i| json!(["x", {"fg": i}])).collect();
-    let rows: Vec<Value> = (0..50).map(|_| json!(row)).collect();
+    // 묶인 코어는 프레임 하나를 넘기는 동안만 늦는다. 릴리스 서버는 50×200 화면을 1 ms 남짓에 넘겨
+    // 그 차이가 요동에 묻히므로 프레임을 키운다.
+    let row: Vec<Value> = (0..300).map(|i| json!(["x", {"fg": i}])).collect();
+    let rows: Vec<Value> = (0..100).map(|_| json!(row)).collect();
     let big = frame(&json!({"t": "screen", "pane": 1, "rows": rows}));
-    let (stop, on, viewer) = <(Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicUsize>)>::default();
-    let (f, o, v) = (stop.clone(), on.clone(), viewer.clone());
+    let aim = Arc::new(AtomicUsize::new(REST));
+    let (a, mut ups) = (aim.clone(), [up, far]);
     let flood = std::thread::spawn(move || {
-        while !f.load(Relaxed) {
-            if !o.load(Relaxed) {
-                std::thread::sleep(Duration::from_millis(5));
-            } else if up.write_all(&big).is_err() {
-                return;
+        loop {
+            match a.load(Relaxed) {
+                REST => std::thread::sleep(Duration::from_millis(5)),
+                END => return,
+                to => {
+                    if ups[to].write_all(&big).is_err() {
+                        return;
+                    }
+                }
             }
-        }
-    });
-    std::thread::spawn(move || {
-        let mut head = [0; 4];
-        let mut body = Vec::new();
-        while c.io.read_exact(&mut head).is_ok() {
-            body.resize(u32::from_be_bytes(head) as usize, 0);
-            if c.io.read_exact(&mut body).is_err() {
-                return;
-            }
-            v.fetch_add(1, Relaxed);
         }
     });
 
-    // 바쁜 상자의 요동을 가르려고 번갈아 재고 가운데 것을 본다.
+    let sides = [near, decoy];
     let p = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q) as usize];
-    let mut late = [Vec::new(), Vec::new()];
-    for _ in 0..5 {
-        std::thread::sleep(Duration::from_millis(500));
-        let calm = [echoes(&mut local, 40), pongs(&mut local, 200)];
-        on.store(true, Relaxed);
-        std::thread::sleep(Duration::from_millis(500));
-        let (at, before) = (Instant::now(), viewer.load(Relaxed));
-        let busy = [echoes(&mut local, 40), pongs(&mut local, 200)];
-        let rate = (viewer.load(Relaxed) - before) as f64 / at.elapsed().as_secs_f64();
-        on.store(false, Relaxed);
-        for (i, name) in ["echo", "pong"].into_iter().enumerate() {
-            let (a, b) = (&calm[i], &busy[i]);
+    // [폭주가 간 곳][에코 · 코어][p50 · p90] 의 라운드별 값.
+    let mut seen: [[[Vec<f64>; 2]; 2]; 2] = Default::default();
+    for round in 0..5 {
+        // 차례가 한쪽에 유리하지 않게 번갈아 먼저 잰다.
+        for to in [round % 2, 1 - round % 2] {
+            turn(&aim, to, &sides);
+            let (at, before) = (Instant::now(), sides[to].seen());
+            let got = [echoes(&mut local, 40), pongs(&mut local, 200)];
+            let rate = (sides[to].seen() - before) as f64 / at.elapsed().as_secs_f64();
+            let [echo, pong] = &got;
             println!(
-                "{name} ms p50/p95: calm {:.2}/{:.2} flood {:.2}/{:.2} · viewer {rate:.0} frames/s",
-                p(a, 0.5), p(a, 0.95), p(b, 0.5), p(b, 0.95)
+                "폭주 → {}: 에코 p50/p90 {:.2}/{:.2} ms · 코어 {:.2}/{:.2} ms · 보는 클라 {rate:.0} 프레임/초",
+                ["이 서버", "딴 서버"][to],
+                p(echo, 0.5),
+                p(echo, 0.9),
+                p(pong, 0.5),
+                p(pong, 0.9)
             );
-            late[i].push(p(b, 0.95) - p(a, 0.95));
+            // 재는 동안 폭주가 흐르고 있었어야 잰 것이다. 얼마나 빠른지는 상자가 정한다.
+            assert!(sides[to].seen() >= before + 3, "보는 클라가 굶었다: 초당 {rate:.1} 프레임");
+            for (i, v) in got.iter().enumerate() {
+                for (j, q) in [0.5, 0.9].into_iter().enumerate() {
+                    seen[to][i][j].push(p(v, q));
+                }
+            }
         }
-        assert!(rate > 10.0, "보는 클라가 굶었다: {rate}");
     }
-    stop.store(true, Relaxed);
-    let [echo, pong] = late.map(|mut v| {
-        v.sort_by(f64::total_cmp);
-        v[v.len() / 2]
-    });
-    assert!(pong < FLOOD_SLACK, "코어가 원격 프레임에 묶인다: p95 +{pong:.2} ms");
+    aim.store(END, Relaxed);
+    // 분위마다 (이 서버로 올 때의 가장 빠른 라운드, 딴 서버로 갈 때의 가장 느린 라운드).
+    let edges = |i: usize| {
+        [0, 1].map(|j| {
+            let here = seen[0][i][j].iter().copied().fold(f64::INFINITY, f64::min);
+            let there = seen[1][i][j].iter().copied().fold(0.0, f64::max);
+            (here, there)
+        })
+    };
+    let tied = |i| edges(i).iter().any(|(here, there)| *here > there * FLOOD_TIMES + FLOOD_SLACK);
+    let say = |i| {
+        let [(a, b), (c, d)] = edges(i);
+        format!("p50 {a:.2} / {b:.2} · p90 {c:.2} / {d:.2} ms")
+    };
+    println!("가장 빠른 이 서버 라운드 / 가장 느린 딴 서버 라운드: 에코 {} · 코어 {}", say(0), say(1));
+    assert!(!tied(1), "코어가 원격 프레임에 묶인다: {}", say(1));
     // 시스템 conhost 의 에코는 그 자체가 15ms 단위로 흔들려 잴 것이 못 된다.
     if cfg!(windows) && conpty_dir().is_none() {
-        println!("SKIP 에코의 p95 는 PYTMUX_TEST_CONPTY_DIR 로 번들 폴더를 줄 때만 본다");
+        println!("SKIP 에코는 PYTMUX_TEST_CONPTY_DIR 로 번들 폴더를 줄 때만 본다");
     } else {
-        assert!(echo < FLOOD_SLACK, "로컬 에코가 늦어진다: p95 +{echo:.2} ms");
+        assert!(!tied(0), "로컬 에코가 늦어진다: {}", say(0));
     }
-    near.stop();
+    let [near, decoy] = sides;
+    near.server.stop();
+    decoy.server.stop();
     let _ = flood.join();
 }
 
@@ -748,8 +839,9 @@ fn ssh_inside_a_pane_is_promoted_to_a_remote_tab_once() {
     near.route("box", &far);
     let mut c = near.attach();
     // 가짜 ssh 가 원격 pytmux 처럼 승격을 청한다. Windows 는 자식 ssh 의 명령줄에서, 나머지는 래퍼의
-    // 기록에서 목적지를 얻는다. 래퍼의 기록은 정본처럼 첫 인자를 건너뛴다 — 그래서 하나를 더 준다.
-    c.type_line(if cfg!(windows) { "ssh box" } else { "ssh -4 box" });
+    // 기록에서 목적지를 얻는다. 옵션 없이 친다 — 래퍼가 프로그램 이름을 안 실으면 목적지가 프로그램
+    // 이름으로 읽혀 사라지고 승격이 안 된다(pytmux-1045).
+    c.type_line("ssh box");
     let n = c.notice("rnotice.attach_merged_nest");
     assert!(n["text"].as_str().unwrap().contains("box"), "{n}");
     c.until(|m| m["t"] == "status" && remote_tabs(m).iter().any(|w| w["active"] == true));
@@ -765,7 +857,7 @@ fn ssh_inside_a_pane_is_promoted_to_a_remote_tab_once() {
     c.until_remote_tabs(0);
     c.cmd("set_nest_auto_attach", json!({"value": false}));
     std::thread::sleep(Duration::from_secs(9));
-    c.type_line(if cfg!(windows) { "ssh box" } else { "ssh -4 box" });
+    c.type_line("ssh box");
     c.until_text("asked");
     std::thread::sleep(Duration::from_secs(3));
     let from = c.seen.len();

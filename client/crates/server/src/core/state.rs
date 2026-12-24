@@ -41,6 +41,8 @@ use crate::tree::{ClientView, Leaf, Orient, PaneId, SessionId, Tree, session_siz
 
 /// 전경 명령을 다시 재는 주기(초).
 const FG_PERIOD: f64 = 2.0;
+/// 죽은 앱이 남긴 마우스 추적·키보드 프로토콜을 살피는 주기(초 · 정본 `_autorename_loop`).
+const STALE_PERIOD: f64 = 2.0;
 /// 조용한 클라를 살피는 주기와, 끊는 침묵(초).
 const SWEEP_PERIOD: f64 = 5.0;
 const IDLE_LIMIT: f64 = 30.0;
@@ -199,6 +201,7 @@ pub struct Core {
     handle: CoreHandle,
     fg_at: f64,
     fg_busy: bool,
+    stale_at: f64,
     sweep_at: f64,
     switch_seq: u64,
     hires: HiRes,
@@ -255,6 +258,7 @@ impl Core {
             handle,
             fg_at: 0.0,
             fg_busy: false,
+            stale_at: 0.0,
             sweep_at: 0.0,
             switch_seq: 0,
             hires: HiRes::default(),
@@ -335,6 +339,10 @@ impl Core {
         if self.hires.0 {
             at = at.min(self.hires_until);
         }
+        // 회수할 모드가 켜진 패널이 있을 때만 깬다 — 한가한 서버는 그대로 잔다.
+        if self.hub.panes.values().any(|p| p.io.modes_on()) {
+            at = at.min(self.stale_at);
+        }
         if !self.clients.is_empty() {
             at = at.min(self.sweep_at).min(self.fg_at);
         }
@@ -361,6 +369,11 @@ impl Core {
         self.expire_focuses(now);
         self.expire_exact(now);
         self.restore_timers(now);
+        // 보는 클라가 없어도 돈다 — 다음에 붙는 클라가 죽은 앱의 모드를 받지 않게(정본도 늘 돈다).
+        if self.stale_at <= now {
+            self.stale_at = now + STALE_PERIOD;
+            self.sweep_stale_modes();
+        }
         if self.clients.is_empty() {
             return;
         }
@@ -815,6 +828,9 @@ impl Core {
             self.typed_by(t.pane, id);
             self.reset_view(t.pane, now);
         }
+        if t.reaped {
+            self.modes_changed(&[t.pane]);
+        }
         self.remirror(id);
         self.cell_px_of(id);
     }
@@ -869,12 +885,12 @@ impl Core {
             return;
         }
         let mouse = msg.get("mouse").is_some_and(truthy);
-        if let Some(p) = s.popup.as_ref().map(|p| p.pane).filter(|p| pid == Some(*p)) {
-            let Some(p) = self.hub.panes.get(&p) else { return };
+        if let Some(popup) = s.popup.as_ref().map(|p| p.pane).filter(|p| pid == Some(*p)) {
+            let Some(p) = self.hub.panes.get(&popup) else { return };
             if !mouse {
                 p.io.type_keys(&data, now);
-            } else if p.io.mouse_on() {
-                p.io.write(&data);
+            } else if p.io.pass_mouse(&data) {
+                self.modes_changed(&[popup]);
             }
             return;
         }
@@ -886,8 +902,8 @@ impl Core {
         if !mouse {
             return self.type_in(id, msg, target, &targets, data, now);
         }
-        if let Some(p) = self.hub.panes.get(&target).filter(|p| p.io.mouse_on()) {
-            p.io.write(&data);
+        if self.hub.panes.get(&target).is_some_and(|p| p.io.pass_mouse(&data)) {
+            self.modes_changed(&[target]);
         }
     }
 
@@ -972,18 +988,36 @@ impl Core {
         } else if fresh {
             self.cadence.poke(now);
         }
+        self.modes_changed(&modes);
+        if armed {
+            self.sync_focus();
+        }
+    }
+
+    /// 그 패널들의 모드(마우스 · 키보드)가 바뀌었다. 보는 클라에 배치를 다시 보낸다 — 세션마다 한 번.
+    fn modes_changed(&mut self, panes: &[PaneId]) {
         let mut told: Vec<SessionId> = Vec::new();
-        for p in modes {
-            if let Some((s, _)) = self.tree.locate(p)
+        for p in panes {
+            if let Some((s, _)) = self.tree.locate(*p)
                 && !told.contains(&s)
             {
                 told.push(s);
                 self.broadcast(s);
             }
         }
-        if armed {
-            self.sync_focus();
-        }
+    }
+
+    /// 죽은 앱이 남긴 마우스 추적과 키보드 프로토콜을 걷는다(정본 `_sweep_stale_mouse`·
+    /// `_sweep_stale_kbd`). 마우스 보고를 기다리지 않고 걷어야 그 패널의 휠 스크롤백이 곧 돌아오고,
+    /// 셸 프롬프트의 Ctrl+C 가 `CSI 99;5 u` 로 가지 않는다. 팝업의 패널도 본다.
+    fn sweep_stale_modes(&mut self) {
+        let live = self.hub.panes.iter().filter(|(_, p)| !p.content && p.io.modes_on());
+        // 둘 다 본다(`|`) — 하나를 걷었다고 다른 하나를 다음 주기로 미루지 않는다.
+        let reaped: Vec<PaneId> = live
+            .filter(|(_, p)| p.io.reap_stale_mouse() | p.io.reap_stale_kbd())
+            .map(|(id, _)| *id)
+            .collect();
+        self.modes_changed(&reaped);
     }
 
     fn on_pane_ended(&mut self, pane: PaneId, epoch: u64, error: Option<String>) {

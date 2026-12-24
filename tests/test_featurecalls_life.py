@@ -18,35 +18,37 @@ import os
 
 from harness import patched, running_server, wait_for
 from pytmuxlib import blocks, claude, featurecalls_life as fc, ime
-from pytmuxlib.claude import exitbang, namesync, prompthistory
+from pytmuxlib.claude import exitbang, prompthistory
 from pytmuxlib.model import Pane
 
 #: 기능 이름 → 기능 모듈. 차례표 오라클이 이 모듈들의 함수를 갈아끼워 부름을 기록한다.
 _FEATURES = {
     "blocks": blocks, "claude-code": claude,
-    "claude-exit-bang": exitbang, "claude-name-sync": namesync,
+    "claude-exit-bang": exitbang,
     "claude-prompt-history": prompthistory, "ime-indicator": ime,
 }
 
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례(PLUGIN_MODULES 차례).
 #: 줄을 바꾸는 것은 동작을 바꾸는 것이다.
+#: (claude-name-sync 는 pytmux-1056 에서 은퇴해 옵션·패널 리셋·직렬화·복원 줄에서 빠졌다. 그것만
+#:  읽던 claude 의 cc-title 표식 관찰자도 함께 걷혀 `pane_osc` 는 blocks 하나다.)
 EXPECTED = {
-    "server_opts_init": ["blocks", "claude-code", "claude-name-sync",
+    "server_opts_init": ["blocks", "claude-code",
                          "claude-prompt-history", "ime-indicator"],
-    "server_opts_serialize": ["blocks", "claude-code", "claude-name-sync",
+    "server_opts_serialize": ["blocks", "claude-code",
                               "claude-prompt-history", "ime-indicator"],
     "server_init": ["claude-code"],
     # (`server_shutdown` — REC 캡처 파일 닫기 — 은 pytmux-930 에서 걷었다.)
     "server_background": ["claude-code"],
     "pane_init": ["claude-code", "claude-exit-bang", "claude-prompt-history"],
-    "pane_reset": ["claude-code", "claude-exit-bang", "claude-name-sync",
+    "pane_reset": ["claude-code", "claude-exit-bang",
                    "claude-prompt-history"],
     # (`pane_closing` — 닫히는 Claude 패널의 확정 토큰 이관 — 은 pytmux-885 에서 걷었다.)
-    "pane_serialize": ["claude-code", "claude-name-sync", "claude-prompt-history"],
-    "pane_restore": ["claude-code", "claude-name-sync", "claude-prompt-history"],
+    "pane_serialize": ["claude-code", "claude-prompt-history"],
+    "pane_restore": ["claude-code", "claude-prompt-history"],
     "pane_env": ["claude-code"],
     "shell_launch": ["blocks"],
-    "pane_osc": ["blocks", "claude-code"],
+    "pane_osc": ["blocks"],
     "pane_cwd": ["blocks"],
 }
 
@@ -212,16 +214,14 @@ async def test_new_pane_installs_feature_fields():
 
 
 async def test_respawn_resets_feature_fields():
-    """`Pane.reinit` → pane_reset: 네 기능의 새 셸 리셋."""
+    """`Pane.reinit` → pane_reset: 세 기능의 새 셸 리셋."""
     p = Pane(-1, -1, 20, 5)
     p._xb_own, p._xb_dirty = "claude", True
     p._ph_inbuf, p._ph_history = "half typed", ["kept"]
-    p._ns_synced, p._ns_last_kw = True, "proj"
     p._swap_peak = 777
     p.reinit(-1, -1, 20, 5)
     assert p._xb_own is None and p._xb_dirty is False            # exit-bang
     assert p._ph_inbuf == "" and p._ph_history == ["kept"]        # prompt-history(이력 유지)
-    assert p._ns_synced is False and p._ns_last_kw is None        # name-sync
     assert p._swap_peak == 0                                      # claude
 
 
@@ -231,6 +231,7 @@ _OLD_PLUGIN_STATE = {
     "_claude_session_id": 4, "prompt_clear_mode": True, "pending_prompts": ["next one"],
     # 토큰 누계 두 칸 — pytmux-885 에서 걷었다. 구판 스냅샷에는 남아 있고, 새 판은 읽고 버린다.
     "_tok_state": {"peak": 10, "total": 99}, "_session_tokens": 99,
+    # 이름 동기화의 가드 두 칸 — pytmux-1056 에서 걷었다. 같은 규칙이다(읽지 않고 다음 저장에서 사라진다).
     "_ns_synced": True, "_ns_last_kw": "proj",
     "_ph_history": ["first", "second"], "_ph_ids": [0, 1], "_ph_next_id": 2,
 }
@@ -239,16 +240,17 @@ _OLD_PLUGIN_STATE = {
 async def test_old_snapshot_plugin_state_round_trips():
     """구판 스냅샷 → import_state(pane_restore) → export_state(pane_serialize) 가 같은
     `plugin_state` 를 낸다. 키 이름·안쪽 모양 그대로(R4). 단 걷은 칸(토큰 누계 두 칸 ·
-    pytmux-885)은 읽지 않고 다음 저장에서 사라진다."""
+    pytmux-885 · 이름 동기화 가드 두 칸 · pytmux-1056)은 읽지 않고 다음 저장에서 사라진다."""
     old = Pane(-1, -1, 20, 5).export_state()
     old["plugin_state"] = dict(_OLD_PLUGIN_STATE)
     p = Pane(-1, -1, 20, 5)
     p.import_state(old)
     assert p.pending_prompts == ["next one"]
     assert not hasattr(p, "_session_tokens") and not hasattr(p, "_tok_state")
-    assert p._ns_synced is True and p._ph_history == ["first", "second"]
+    assert not hasattr(p, "_ns_synced") and not hasattr(p, "_ns_last_kw")
+    assert p._ph_history == ["first", "second"]
     want = {k: v for k, v in _OLD_PLUGIN_STATE.items()
-            if k not in ("_tok_state", "_session_tokens")}
+            if k not in ("_tok_state", "_session_tokens", "_ns_synced", "_ns_last_kw")}
     assert p.export_state()["plugin_state"] == want
 
 
@@ -283,7 +285,9 @@ async def test_old_opts_json_round_trips_through_a_real_server():
             assert again.shell_integration is False                 # blocks
             assert again.claude_auto_yes is True                    # claude
             assert again.claude_auto_redraw == "idle"
-            assert again._namesync_rules == _OLD_PLUGIN_OPTS["namesync_rules"]   # name-sync
+            # name-sync — pytmux-1056 에서 은퇴했다: 규칙을 읽어 서버 속성으로 세우지 않는다(동작에
+            # 안 쓴다). 그 칸은 사용자의 기록이라 아래 저장에서 읽은 그대로 남는다.
+            assert not hasattr(again, "_namesync_rules"), "은퇴한 이름 동기화 규칙이 서버 속성으로 섰다"
             assert again._ph_max_lines == 2                         # prompt-history
             assert again.ime_show is False                          # ime
             # rec — 출력 캡처는 pytmux-930 에서 은퇴했다: 옛 `capture: True` 는 읽고 버린다.
@@ -306,7 +310,9 @@ async def test_old_opts_json_round_trips_through_a_real_server():
 
 
 async def test_real_server_pane_gets_the_osc_observer():
-    """실 서버가 만든 패널: OSC 7(blocks → cwd) 과 OSC 777 cc-title(claude) 이 둘 다 닿는다."""
+    """실 서버가 만든 패널: OSC 7(blocks → cwd) 이 닿는다. (claude 의 OSC 777 cc-title 표식은
+    그것을 읽던 이름 동기화와 함께 pytmux-1056 에서 걷었다 — `test_claude_name_sync.py` 가 그 표식이
+    와도 아무 칸도 안 서는 것을 잰다.)"""
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         pane = sess.active_window.active_pane
@@ -314,9 +320,6 @@ async def test_real_server_pane_gets_the_osc_observer():
         pane.feed(b"\x1b]7;file://host/tmp/s09\x1b\\")
         cwd = fc.pane_cwd(pane)
         assert cwd and cwd.replace("\\", "/").endswith("/tmp/s09"), cwd
-        kw = base64.b64encode("제목".encode()).decode()
-        pane.feed(f"\x1b]777;pytmux;cc-title;{pane.pane_key};{kw}\x1b\\".encode())
-        assert getattr(pane, "_cc_titled", None) == "제목"
 
 
 async def test_closing_a_pane_has_no_feature_close_step():

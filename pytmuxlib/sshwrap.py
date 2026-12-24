@@ -81,12 +81,14 @@ fi
 # 패널 ssh 목적지 in-band 기록(NESTED_ATTACH §4 NEST_DEST): provenance 토큰(머리줄,
 # 서버가 패널 env 로 심은 %(tokenv)s)에 이어 argv 전체를 줄단위 b64 로 실어 DCS 로
 # 바깥 서버에 알린다(목적지 파싱은 서버 파이썬 parse_dest — 래퍼는 ssh 옵션 문법을
-# 모른다). 토큰은 서버가 자기 것과 일치할 때만 기록을 받아들이므로(NEW-1) `cat`·
+# 모른다). argv 의 첫 칸은 프로그램 이름($cmd)이다 — 받는 쪽은 첫 칸을 건너뛰고
+# 읽으므로, 빼고 보내면 인자가 한 칸씩 밀려 목적지가 틀린다(pytmux-1045).
+# 토큰은 서버가 자기 것과 일치할 때만 기록을 받아들이므로(NEW-1) `cat`·
 # 스크롤백 등 패널 env 를 못 읽는 위조 출력은 무시된다. stdout 파이프/리다이렉트를
 # 오염하지 않게 /dev/tty 로만 쓴다 — 실패/부재 시 조용히 생략(기록이 없으면 중첩 자동
 # 승격만 비활성, 거부 폴백은 그대로). 줄단위라 개행 포함 인자는 못 싣는다(병적 — 무시).
 if [ -w /dev/tty ]; then
-  _b64=$(printf '%%s\n' "$%(tokenv)s" "$@" | base64 2>/dev/null | tr -d '\r\n')
+  _b64=$(printf '%%s\n' "$%(tokenv)s" "$cmd" "$@" | base64 2>/dev/null | tr -d '\r\n')
   if [ -n "$_b64" ]; then
     printf '\033P>|pytmux-ssh;%%s\033\\' "$_b64" > /dev/tty 2>/dev/null || :
   fi
@@ -199,6 +201,31 @@ def parse_dest_jump(argv: list) -> tuple:
             continue
         return a, jump
     return "", jump
+
+
+def report_argv(lines: list) -> list:
+    """래퍼 기록(NEST_DEST · 토큰 줄 **뒤**)의 줄들을 `parse_dest_jump` 가 읽는 argv —
+    첫 칸이 프로그램 이름 — 로 만든다(pytmux-1045).
+
+    래퍼는 `ssh`/`autossh`(자기 이름)를 첫 줄로, 그 뒤에 사용자가 친 인자를 싣는다. 그런데
+    **옛 래퍼는 인자만 실었다**(`"$@"`) — 그것을 그대로 `parse_dest_jump` 에 주면 첫 인자가
+    프로그램 이름으로 읽혀 건너뛰어지고 `ssh myhost` 의 목적지가 사라진다(`ssh -p 22 h`
+    → `22` · `ssh -J B C` → `B`). 래퍼 파일은 **패널을 새로 띄울 때만** 다시 쓰이므로
+    (`ensure_wrapper_dir`), 서버만 새 판으로 갈린 뒤(세션 유지 재시작) 떠 있는 패널은 옛
+    파일을 계속 부른다. 그래서 받는 쪽이 가른다: 첫 줄이 래퍼 이름이면 그대로 argv 이고,
+    아니면 옛 래퍼의 기록으로 보고 `ssh` 를 앞에 세운다.
+
+    남는 모호함: 옛 래퍼에서 사용자가 친 **첫 인자가 글자 그대로 `ssh`/`autossh`** 인 경우
+    (그런 이름의 호스트)는 프로그램 이름으로 읽힌다 — 이 수정 전과 같은 결과이고(더 나빠지지
+    않는다), 틀린 목적지는 승격 때 원격의 자기 이름과 대조돼 거절된다. 옛 래퍼는 `autossh`
+    인지도 알릴 길이 없어 `-M <포트>` 를 값 옵션으로 못 읽는다(종전과 같다).
+
+    Windows 의 자식 `ssh.exe` 명령줄(`serverremote._nest_tree_dest`)은 이 함수를 안 지난다 —
+    OS 가 준 명령줄에는 늘 프로그램 이름이 첫 칸에 있다."""
+    args = [str(s) for s in lines if s]
+    if args and args[0] in _WRAPPED:
+        return args
+    return ["ssh"] + args
 
 
 def load_or_create_token(state_dir: str) -> str:

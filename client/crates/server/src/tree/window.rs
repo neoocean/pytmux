@@ -475,37 +475,54 @@ impl Window {
 
     /// 경계 끌기.
     pub fn resize_split(&mut self, split_id: i64, new_ratio: f64) {
-        let hit = self
-            .walk()
-            .find(|i| matches!(&self.nodes[*i].kind, Kind::Split { id, .. } if *id == split_id));
-        if let Some(i) = hit
+        if let Some(i) = self.split_index(split_id)
             && let Kind::Split { ratio, .. } = &mut self.nodes[i].kind
         {
             *ratio = clamp_ratio(new_ratio);
         }
     }
 
+    /// 그 번호의 분할이 있다. 정본은 이것을 찾은 뒤에야 새 비율을 쓴다.
+    pub fn has_split(&self, split_id: i64) -> bool {
+        self.split_index(split_id).is_some()
+    }
+
+    fn split_index(&self, split_id: i64) -> Option<usize> {
+        self.walk().find(|i| matches!(&self.nodes[*i].kind, Kind::Split { id, .. } if *id == split_id))
+    }
+
     /// 활성 패널에서 위로 올라가며 만나는 **첫 같은 방향 분할**의 경계를 `cells` 칸 민다.
     /// 칸 수는 마지막 배치의 폭·높이로 비율이 된다.
     pub fn resize_dir(&mut self, direction: &str, cells: f64) {
+        let Some((i, avail)) = self.dir_split(direction) else { return };
+        if let Kind::Split { ratio, .. } = &mut self.nodes[i].kind {
+            let d = cells / f64::from(avail);
+            let back = matches!(direction, "left" | "up");
+            *ratio = clamp_ratio(if back { *ratio - d } else { *ratio + d });
+        }
+    }
+
+    /// `resize_dir` 가 칸 수를 쓴다(옮길 경계가 있다). 정본은 그때에야 `cells` 로 셈한다.
+    pub fn resize_dir_moves(&self, direction: &str) -> bool {
+        self.dir_split(direction).is_some()
+    }
+
+    /// 옮길 분할과 그 분할에서 쓸 수 있는 칸 수. 칸이 없으면 None.
+    fn dir_split(&self, direction: &str) -> Option<(usize, i32)> {
         let want = if matches!(direction, "left" | "right") { Orient::Lr } else { Orient::Tb };
         let mut at = self.leaf_index(self.active).and_then(|i| self.nodes[i].parent);
         while let Some(i) = at {
-            let node = &mut self.nodes[i];
-            if let Kind::Split { orient, ratio, rect, .. } = &mut node.kind
+            let node = &self.nodes[i];
+            if let Kind::Split { orient, rect, .. } = &node.kind
                 && *orient == want
             {
                 let len = if want == Orient::Lr { rect.w } else { rect.h };
                 let avail = len.saturating_sub(1);
-                if avail > 0 {
-                    let d = cells / f64::from(avail);
-                    let back = matches!(direction, "left" | "up");
-                    *ratio = clamp_ratio(if back { *ratio - d } else { *ratio + d });
-                }
-                return;
+                return (avail > 0).then_some((i, avail));
             }
             at = node.parent;
         }
+        None
     }
 
     // ── 프리셋 ──────────────────────────────────────────────────────────

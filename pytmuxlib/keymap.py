@@ -226,6 +226,55 @@ def claude_edit_ctrl_a_value(value) -> str:
     return v if v in CLAUDE_EDIT_CTRL_A_VALUES else "line"
 
 
+def config_file_for_read(path: str | None = None, *, migrate: bool = True) -> str | None:
+    """`load_config` 가 읽을 설정 파일(없으면 None) — 탐색 차례의 한 자리.
+
+    런처가 서버를 띄우기 **전에** 읽는 설정(`server-impl` · pytmux-1044)도 이 함수로 같은
+    파일을 고른다. 차례를 두 곳에 적으면 클라와 런처가 서로 다른 파일을 읽는 날이 온다.
+
+    `migrate=False` 는 `<home>/config` 로의 1회 복사를 **하지 않고** 같은 파일을 고른다 — 복사가
+    옮기는 것이 곧 «다음 후보 중 첫 파일» 이라, 안 옮겨도 읽히는 글은 같다. 값 하나만 보려는
+    런처가 사용자의 홈에 파일을 만들지 않게 하려는 것이다.
+    """
+    candidates = []
+    if path:
+        candidates.append(path)
+    if os.environ.get("PYTMUX_CONFIG"):
+        candidates.append(os.environ["PYTMUX_CONFIG"])
+    # §10-E #1: PYTMUX_HOME 통합 시 <home>/config 가 XDG/~보다 우선(없으면 기존 config 를
+    # 1회 복사해 옴 — 원본 보존). 명시 path·PYTMUX_CONFIG 는 더 구체적이라 그대로 우선.
+    home_cfg = _migrate_config_to_home() if migrate else _home_config_path()
+    if home_cfg:
+        candidates.append(home_cfg)
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    candidates.append(os.path.join(xdg, "pytmux", "config"))
+    candidates.append(os.path.expanduser("~/.pytmux.conf"))
+    return next((c for c in candidates if c and os.path.isfile(c)), None)
+
+
+def read_set_option(name: str, path: str | None = None) -> str | None:
+    """설정 파일의 `set <name> <값>` 을 **그 줄만** 읽는다(없으면 None · 마지막 줄이 이긴다).
+
+    `load_config` 는 클라의 설정 딕셔너리를 통째로 짓는다. 런처가 서버를 띄우기 전에 값 하나만
+    볼 때는 이것을 쓴다 — 설정 표(`clientutil.SETTINGS`)에 없는 **런처 전용 줄**이 여기로 온다
+    (`load_config` 는 모르는 `set` 줄을 조용히 넘긴다). 밑줄 표기(`server_impl`)도 받는다.
+    """
+    cfgfile = config_file_for_read(path, migrate=False)
+    if not cfgfile:
+        return None
+    names = {name, name.replace("-", "_")}
+    found = None
+    try:
+        with open(cfgfile, encoding="utf-8") as f:
+            for raw in f:
+                parts = raw.strip().split()
+                if len(parts) >= 3 and parts[0] == "set" and parts[1] in names:
+                    found = " ".join(parts[2:])
+    except (OSError, UnicodeDecodeError):
+        return None
+    return found
+
+
 def load_config(path: str | None = None) -> dict:
     """설정 파일을 읽어 클라이언트 설정 딕셔너리를 만든다.
 
@@ -275,20 +324,7 @@ def load_config(path: str | None = None) -> dict:
            "hooks": {}, "status_bg": None, "status_fg": None,
            "mode_keys": "vi", "tab_bar_always": True, "default_path": "current",
            "ambiguous_width": "auto"}
-    candidates = []
-    if path:
-        candidates.append(path)
-    if os.environ.get("PYTMUX_CONFIG"):
-        candidates.append(os.environ["PYTMUX_CONFIG"])
-    # §10-E #1: PYTMUX_HOME 통합 시 <home>/config 가 XDG/~보다 우선(없으면 기존 config 를
-    # 1회 복사해 옴 — 원본 보존). 명시 path·PYTMUX_CONFIG 는 더 구체적이라 그대로 우선.
-    home_cfg = _migrate_config_to_home()
-    if home_cfg:
-        candidates.append(home_cfg)
-    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    candidates.append(os.path.join(xdg, "pytmux", "config"))
-    candidates.append(os.path.expanduser("~/.pytmux.conf"))
-    cfgfile = next((c for c in candidates if c and os.path.isfile(c)), None)
+    cfgfile = config_file_for_read(path)
     if not cfgfile:
         return cfg
     try:

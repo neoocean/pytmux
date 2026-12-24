@@ -170,10 +170,6 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
         specs: one!("고정프롬프트바", ONOFF),
     },
     CommandOptions {
-        command: "namesync-auto",
-        specs: one!("이름자동통일", ONOFF),
-    },
-    CommandOptions {
         command: "claude-restore",
         specs: one!("세션자동리줌", ONOFF),
     },
@@ -312,7 +308,6 @@ pub fn pick(options: &CommandOptions, selected: &[usize]) -> Option<OptionPick> 
         "exit-bang" => server(ServerOpt::ExitBang, on),
         "shell-integration" => server(ServerOpt::ShellIntegration, on),
         "prompt-history-bar" => server(ServerOpt::PromptHistoryBar, on),
-        "namesync-auto" => server(ServerOpt::NamesyncAuto, on),
         "claude-restore" => server(ServerOpt::ClaudeRestore, on),
         "win-mouse-motion" => server(ServerOpt::WinMouseMotion, on),
         // ── 우리 설정 파일이 주인인 것들 ────────────────────────────────────

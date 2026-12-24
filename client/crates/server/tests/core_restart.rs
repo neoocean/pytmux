@@ -115,6 +115,9 @@ fn output_during_a_restart_is_not_lost(host: bool) {
 /// 넓을 때 그린 화면을 좁힌 뒤 재시작해도, 셸이 이어 쓰는 줄이 제 줄이다. 번들 OpenConsole 은 폭이
 /// 바뀌어도 다시 칠하지 않고 제 버퍼의 줄만 접어 커서 줄이 옮겨 간다. 프롬프트 길이를 못 박아 시험이
 /// 도는 경로에 기대지 않는다.
+///
+/// 커서 위의 줄(배너, 경로 길이를 따르는 첫 명령 줄, 긴 프롬프트에 친 줄)도 호스트에서는 접힌다.
+/// 그래서 호스트의 커서 줄은 우리 것보다 **아래**다 — 이 시험은 그 줄로 내려 맞추는 것까지 잰다.
 #[cfg(windows)]
 #[test]
 fn a_narrowed_screen_keeps_its_lines_after_a_restart() {

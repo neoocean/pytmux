@@ -244,6 +244,7 @@ fn the_canonical_python_client_attaches() {
         .arg(&script)
         .arg(&repo)
         .arg(&home.0)
+        .arg(ENDPOINT)
         .env("PYTMUX_HOME", &home.0)
         .env("PYTMUX_CONFIG", home.0.join("config"))
         .env("PYTMUX_CLAUDE_USAGE_API", "0")
@@ -500,22 +501,33 @@ fn the_resume_gate_holds_attaches_but_not_kill_server() {
 /// host 연결이 늦으면 시한 뒤에 그냥 간다(목록 조회는 처음부터 안 기다린다).
 #[test]
 fn the_host_gate_gives_up_after_its_timeout() {
+    const GATE: Duration = Duration::from_millis(500);
     let home = Home::new();
+    // 콜백이 도는 동안 게이트는 닫혀 있다. 그 안에서 `core` 의 기록을 본다.
+    let seen: Arc<Mutex<Option<Arc<Core>>>> = Arc::default();
+    let slot = seen.clone();
     let core = Arc::new(Core {
-        on_host: Some(Box::new(|p| {
-            let began = Instant::now();
+        on_host: Some(Box::new(move |p| {
+            let core = slot.lock().unwrap().clone().unwrap();
+            // 목록 조회가 게이트에 섰다면 답하기 전에 시한을 넘겨 그 기록을 남긴다. 걸린 시간으로 재지
+            // 않는다 — 부하가 높으면 접속 한 번이 시한보다 길다.
             assert_eq!(ask(p, json!({"t": "list"})).unwrap()["t"], "list");
-            assert!(began.elapsed() < Duration::from_millis(400));
+            assert!(!core.logged("host_gate_timeout"), "목록 조회가 게이트를 기다렸다");
+            let began = Instant::now();
             let got = ask(p, json!({"t": "control", "line": "ls"})).unwrap();
             assert_eq!(got["t"], "ok");
-            assert!(began.elapsed() >= Duration::from_millis(500));
+            // 하한은 부하에 흔들리지 않는다: 서버는 이 요청을 받은 뒤부터 시한만큼 기다린다.
+            assert!(began.elapsed() >= GATE, "시한 전에 지나갔다: {:?}", began.elapsed());
+            assert!(core.logged("host_gate_timeout"), "포기한 기록이 없다");
         })),
         ..Default::default()
     });
+    *seen.lock().unwrap() = Some(core.clone());
     let mut cfg = home.config();
     cfg.hold_for_host = true;
-    cfg.limits.host_gate = Duration::from_millis(500);
+    cfg.limits.host_gate = GATE;
     let _server = start(cfg, &core);
+    seen.lock().unwrap().take();
     assert!(core.logged("host_gate_timeout"));
 }
 

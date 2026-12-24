@@ -31,6 +31,7 @@ crate	bit-vec	0.9.1	MIT	crates.io
 crate	bitflags	1.3.2	MIT	crates.io
 crate	bitflags	2.13.0	MIT	crates.io
 crate	block	0.1.6	MIT	crates.io
+crate	block-buffer	0.10.4	MIT	crates.io
 crate	block2	0.6.2	MIT	crates.io
 crate	blocking	1.6.2	MIT	crates.io
 crate	bounded-vec-deque	0.1.1	BSD-3-Clause	crates.io
@@ -64,11 +65,13 @@ crate	core-graphics-types	0.2.0	MIT	https://github.com/servo/core-foundation-rs?
 crate	core-text	21.1.0	MIT	https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1
 crate	core_maths	0.1.0	MIT	crates.io
 crate	cosmic-text	0.12.0	MIT	client/crates/cosmic-text ← https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068
+crate	cpufeatures	0.2.9	MIT	crates.io
 crate	crc32fast	1.5.0	MIT	crates.io
 crate	crossbeam-channel	0.5.8	MIT	crates.io
 crate	crossbeam-deque	0.8.3	MIT	crates.io
 crate	crossbeam-epoch	0.9.15	MIT	crates.io
 crate	crossbeam-utils	0.8.21	MIT	crates.io
+crate	crypto-common	0.1.6	MIT	crates.io
 crate	cstr	0.2.11	MIT	crates.io
 crate	ctrlc	3.4.7	MIT	crates.io
 crate	cursor-icon	1.1.0	MIT	crates.io
@@ -76,6 +79,7 @@ crate	dashmap	6.1.0	MIT	crates.io
 crate	data-url	0.3.1	MIT	crates.io
 crate	derivative	2.2.0	MIT	crates.io
 crate	derive_more	0.99.17	MIT	crates.io
+crate	digest	0.10.7	MIT	crates.io
 crate	dirs	6.0.0	MIT	crates.io
 crate	dirs-next	2.0.0	MIT	crates.io
 crate	dirs-sys	0.5.0	MIT	crates.io
@@ -133,6 +137,7 @@ crate	futures-macro	0.3.31	MIT	crates.io
 crate	futures-sink	0.3.31	MIT	crates.io
 crate	futures-task	0.3.31	MIT	crates.io
 crate	futures-util	0.3.31	MIT	crates.io
+crate	generic-array	0.14.7	MIT	crates.io
 crate	gethostname	1.1.0	Apache-2.0	crates.io
 crate	getrandom	0.2.16	MIT	crates.io
 crate	getrandom	0.3.4	MIT	crates.io
@@ -293,6 +298,7 @@ crate	serde_core	1.0.228	MIT	crates.io
 crate	serde_derive	1.0.228	MIT	crates.io
 crate	serde_json	1.0.150	MIT	crates.io
 crate	serde_repr	0.1.20	MIT	crates.io
+crate	sha2	0.10.9	MIT	crates.io
 crate	shlex	1.3.0	MIT	crates.io
 crate	signal-hook-registry	1.4.1	MIT	crates.io
 crate	simd-adler32	0.3.7	MIT	crates.io
@@ -343,6 +349,7 @@ crate	tracing-core	0.1.36	MIT	crates.io
 crate	trait-set	0.3.0	MIT	crates.io
 crate	tree_magic_mini	3.2.2	MIT	crates.io
 crate	ttf-parser	0.25.1	MIT	crates.io
+crate	typenum	1.20.0	MIT	crates.io
 crate	unicode-bidi	0.3.15	MIT	crates.io
 crate	unicode-bidi-mirroring	0.4.0	MIT	crates.io
 crate	unicode-ccc	0.4.0	MIT	crates.io
@@ -462,3 +469,4 @@ asset	libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링�
 asset	mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크)		BSD-2-Clause	bundled
 asset	OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크)		Apache-2.0	bundled
 asset	SQLite (macOS 내장 런타임의 libpython 에 정적 링크)		blessing	bundled
+asset	Microsoft Terminal (OpenConsole.exe · conpty.dll — `client/build/conpty/` 에 낱 파일로 동봉)		MIT	bundled

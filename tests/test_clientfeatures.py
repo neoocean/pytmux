@@ -183,9 +183,9 @@ def test_guards_swallow_feature_errors_where_the_registry_did():
 _MESSAGES = {
     "blocks": "pytmuxlib.blocks",
     # (`token_log` — 토큰 팝업 회신 — 은 pytmux-884 에서 그 팝업과 함께 걷었다.)
-    "namesync_config": "pytmuxlib.claude.namesync",
+    # (`namesync_config` — 이름 동기화 편집기 회신 — 은 pytmux-1056 에서 그 기능과 함께 걷었다.)
     "claude_sessions": "pytmuxlib.claude.resume",
-    "mdir_list": "pytmuxlib.mdir",
+    # (`mdir_list` — 파일 관리자 목록 회신 — 은 pytmux-1057 에서 그 기능과 함께 걷었다.)
     "nc_list": "pytmuxlib.ncd",
     "p4_changes": "pytmuxlib.p4changes",
 }
@@ -241,9 +241,12 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
     # pytmux-881: open_usage_view · pytmux-882: open_token_saver·_saver_display·_saver_action 은퇴 ·
     # pytmux-884: open_model_config·_apply_model_config·open_usage_panel·open_token_log·
     # open_claude_warn_info 은퇴, refresh_claude_usage(사용량 배지 · §13 Q2) 추가 ·
-    # pytmux-930: show_capture_info(REC 정보 판) 은퇴.
-    assert len(names) == 23, names
-    assert "show_capture_info" not in names
+    # pytmux-930: show_capture_info(REC 정보 판) 은퇴 ·
+    # pytmux-1057: request_mdir_list·_op·_view·_arc(파일 관리자) 은퇴 ·
+    # pytmux-1056: open_namesync(규칙 편집기) 은퇴.
+    assert len(names) == 18, names
+    assert not [n for n in names if "mdir" in n], names
+    assert "show_capture_info" not in names and "open_namesync" not in names
 
     async def body(app, pilot, srv):
         for n in names:
@@ -267,8 +270,8 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
 
 # ── 정적 게이트 ────────────────────────────────────────────────────────────────
 _ENTRY = ("toggle_clock|set_clock|toggle_calendar|set_calendar|calendar_nav|request_nc_list|"
-          "request_nc_find|request_mdir_list|request_mdir_op|request_mdir_view|request_mdir_arc|"
-          "request_p4_changes|request_p4_describe|open_namesync|"
+          "request_nc_find|"
+          "request_p4_changes|request_p4_describe|"
           "open_prompt_history|request_claude_sessions|"
           "_update_claude|interrupt_pane|_toggle_remote_control|"
           "open_remote_control|_footer_zone_at|open_perm_mode|refresh_claude_usage")

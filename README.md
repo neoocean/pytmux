@@ -15,7 +15,7 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
 >   연동·화면을 한 페이지로 둘러보기(설치~기능별 **[상세 가이드](https://pytmux.woojinkim.org/guide.html)** 포함).
 > - 🖼️ **[화면 갤러리 → 소개 사이트](https://pytmux.woojinkim.org/docs/screenshots)** — pytmux 의
 >   주요 화면을 한눈에(스크린샷 + 짧은 설명).
-> - 🧰 **[기능별 안내 → 소개 사이트](https://pytmux.woojinkim.org/guide/features)** — 시계·달력·ncd·mdir·Claude
+> - 🧰 **[기능별 안내 → 소개 사이트](https://pytmux.woojinkim.org/guide/features)** — 시계·달력·ncd·Claude
 >   연동·프롬프트 히스토리·셸 블록 등 기본 제공 기능을 하나씩.
 
 ## 왜 만들었나

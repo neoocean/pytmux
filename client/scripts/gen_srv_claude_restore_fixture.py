@@ -6,7 +6,7 @@
 """
 import argparse
 import asyncio
-import base64
+import contextlib
 import copy
 import json
 import os
@@ -62,42 +62,68 @@ class Clock:
         return self.now
 
 
+@contextlib.contextmanager
+def exact_world(root, body, dead=()):
+    """정본 엔진을 가짜 시계와 가짜 패널 셋 위에 세운다. `dead` 의 패널은 쓰기가 `OSError` 다."""
+    clock, timers, said = Clock(), [], []
+
+    def later(delay, fn, *args):
+        entry = [clock.now + delay, fn, args, True]
+        timers.append(entry)
+        return SimpleNamespace(cancel=lambda: entry.__setitem__(3, False))
+
+    async def send(to, msg):
+        said.append([to.id, copy.deepcopy(msg)])
+
+    def run(coro, *_):
+        try:
+            coro.send(None)
+        except StopIteration as done:
+            return done.value
+        raise AssertionError("멈추면 안 된다")
+
+    def write(pane):
+        def to(data):
+            if pane in dead:
+                raise OSError("닫힌 PTY")
+            said.append(["key", data.decode()])
+        return to
+
+    panes = [SimpleNamespace(id=i, pane_key=f"k{i}", pty=SimpleNamespace(write=write(i))) for i in (1, 2, 3)]
+    server = SimpleNamespace(claude_edit_exact=True, _exact_armed={"k1", "k2"}, _send_to=send, _spawn=run)
+    sess = SimpleNamespace(tabs=[SimpleNamespace(window=SimpleNamespace(panes=lambda: panes))])
+    clients = [SimpleNamespace(id=1, remote_view=None), SimpleNamespace(id=2, remote_view=None),
+               SimpleNamespace(id=3, remote_view="x")]
+    (root / "claude-prompt-1.md").write_bytes(body.encode())
+    real = ex.asyncio, ex.time
+    ex.asyncio = SimpleNamespace(get_running_loop=lambda: SimpleNamespace(call_later=later))
+    ex.time = clock
+    try:
+        yield SimpleNamespace(clock=clock, timers=timers, said=said, run=run, panes=panes, server=server, sess=sess,
+                              clients=clients)
+    finally:
+        ex.asyncio, ex.time = real
+
+
+def fire(w, now):
+    """시계를 `now` 로 옮기고 그때까지의 기한을 차례로 돌린다."""
+    w.clock.now = now
+    for t in sorted((t for t in w.timers if t[3] and t[0] <= now), key=lambda t: t[0]):
+        t[3] = False
+        t[1](*t[2])
+    w.said.sort(key=lambda s: json.dumps(s, sort_keys=True))
+
+
 def exact_scenes(root):
     """맡기기 · 가져가기 · 끝내기 · 기한을 섞어 돌리고 오간 것을 전부 적는다."""
     path = "{ROOT}/claude-prompt-1.md"
     bodies = ["buffer\n", "\ufeffx", "끝\n\n"]
     out = []
     for n in range(60):
-        clock, timers, said = Clock(), [], []
-
-        def later(delay, fn, *args):
-            entry = [clock.now + delay, fn, args, True]
-            timers.append(entry)
-            return SimpleNamespace(cancel=lambda: entry.__setitem__(3, False))
-
-        async def send(to, msg):
-            said.append([to.id, copy.deepcopy(msg)])
-
-        def run(coro, *_):
-            try:
-                coro.send(None)
-            except StopIteration as done:
-                return done.value
-            raise AssertionError("멈추면 안 된다")
-
-        panes = [SimpleNamespace(id=i, pane_key=f"k{i}", pty=SimpleNamespace(write=lambda data: said.append(["key", data.decode()])))
-                 for i in (1, 2, 3)]
-        server = SimpleNamespace(claude_edit_exact=True, _exact_armed={"k1", "k2"}, _send_to=send, _spawn=run)
-        sess = SimpleNamespace(tabs=[SimpleNamespace(window=SimpleNamespace(panes=lambda: panes))])
-        clients = [SimpleNamespace(id=1, remote_view=None), SimpleNamespace(id=2, remote_view=None),
-                   SimpleNamespace(id=3, remote_view="x")]
         body = bodies[n % len(bodies)]
-        (root / "claude-prompt-1.md").write_bytes(body.encode())
-        real = ex.asyncio, ex.time
-        ex.asyncio = SimpleNamespace(get_running_loop=lambda: SimpleNamespace(call_later=later))
-        ex.time = clock
         steps, token = [], {}
-        try:
+        with exact_world(root, body) as w:
+            clock, said, run, panes, server, clients, sess = w.clock, w.said, w.run, w.panes, w.server, w.clients, w.sess
             for _ in range(14):
                 said.clear()
                 op = rng.choice(["start", "start", "start", "claim", "claim", "claim", "done", "done", "tick", "gone", "key"])
@@ -131,11 +157,7 @@ def exact_scenes(root):
                     said.append(ex.handle_request(server, f"k{pane}", sent))
                     step = ["ask", pane, msg]
                 elif op == "tick":
-                    clock.now += rng.choice([0.5, 1.9, 2.0, 5.0, 31.0])
-                    for t in sorted((t for t in timers if t[3] and t[0] <= clock.now), key=lambda t: t[0]):
-                        t[3] = False
-                        t[1](*t[2])
-                    said.sort(key=lambda s: json.dumps(s, sort_keys=True))
+                    fire(w, clock.now + rng.choice([0.5, 1.9, 2.0, 5.0, 31.0]))
                     step = ["tick", clock.now]
                 elif op == "gone":
                     ex.forget_client(server, clients[0])
@@ -145,10 +167,33 @@ def exact_scenes(root):
                     ex.user_input(server, panes[pane - 1], data)
                     step = ["key", pane, data.decode()]
                 steps.append([step, copy.deepcopy(said)])
-        finally:
-            ex.asyncio, ex.time = real
         out.append({"file": body, "steps": steps})
     return out
+
+
+def exact_unwritten(root):
+    """`Ctrl+G` 를 못 쓰는 셸. 정본은 기한을 안 기다리고 거절하며 일도 흔적도 안 남긴다."""
+    path = "{ROOT}/claude-prompt-1.md"
+    plan = [["start", 1, {"op": "read", "req": 7, "pane": 1}], ["ask", 1, {"op": "claim", "path": path}],
+            ["start", 2, {"op": "write", "req": 8, "pane": 1, "text": "new", "expect": None}],
+            ["start", 1, {"op": "read", "req": 9, "pane": 2}], ["start", 1, {"op": "read", "req": 10, "pane": 1}],
+            ["tick", 1.0], ["ask", 2, {"op": "claim", "path": path}], ["tick", 2.5], ["ask", 1, {"op": "claim", "path": path}],
+            ["tick", 6.0], ["start", 2, {"op": "read", "req": 11, "pane": 1}]]
+    steps = []
+    with exact_world(root, "buffer\n", dead={1}) as w:
+        for step in plan:
+            w.said.clear()
+            if step[0] == "start":
+                w.run(ex.start(w.server, w.clients[step[1] - 1], w.sess, copy.deepcopy(step[2])))
+            elif step[0] == "ask":
+                w.said.append(ex.handle_request(w.server, f"k{step[1]}", {**step[2], "path": path.replace("{ROOT}", str(root))}))
+                job = w.said[-1].get("job")
+                if job and "job_token" in job:
+                    job["job_token"] = "TOKEN"
+            else:
+                fire(w, step[1])
+            steps.append([step, copy.deepcopy(w.said)])
+    return {"file": "buffer\n", "dead": [1], "steps": steps}
 
 
 # ---- 훅과 은퇴 정리 -----------------------------------------------------------
@@ -170,19 +215,8 @@ def retire(root):
     return out
 
 
-def titles():
-    def b64(s):
-        return base64.b64encode(s if isinstance(s, bytes) else s.encode()).decode()
-
-    params = ["pytmux;cc-title;k1;" + b64(t) for t in ["제목", " a b ", "", "a\x07b\n", b"\xff", " \x1b "]]
-    params += ["pytmux;cc-title;k2;" + b64("x"), "pytmux;cc-title;k1", "pytmux;cc-title;k1;eA==;y", "pytmux;cc-title;k1;e", "pytmux;other;k1;eA==",
-               "pytmux;cc-title;k1;@@"]
-    out = []
-    for p in params:
-        pane = SimpleNamespace(pane_key="k1", _cc_titled=None)
-        claude.pane_osc(pane, "777", p)
-        out.append([p, pane._cc_titled])
-    return out
+# (`titles()` — SessionStart 훅의 `OSC 777 pytmux;cc-title` 표식 판정 — 은 그것을 읽던 이름 동기화와
+#  함께 pytmux-1056 에서 걷었다.)
 
 
 # ---- 되살리기 ---------------------------------------------------------------
@@ -204,6 +238,44 @@ def argvs():
              ["/h/claude/versions/2.1.3a"], ["node", "/x/claude-code/cli.js"], ["node.exe", "C:\\x\\Claude-Code\\cli.js"], ["node"],
              ["node", "x.js", "/claude-code/"], ["bun", "/a/claude-code/b"], ["claudex"], ["bash", "claude"], ["claude/versions/1.2.3"]]
     return [[a, sr._claude_argv(a)] for a in cases]
+
+
+def lines(root):
+    """인자를 못 읽은 프로세스는 `ps` 가 보여 주는 한 줄로 가린다. 읽은 것은 그 줄을 안 본다."""
+    cases = [[[], "claude --model opus"], [[], "/h/.local/share/claude/versions/2.1.3 --resume x"], [[], "node /x/claude-code/cli.js"],
+             [[], "'/a b/claude' -r"], [[], '"C:\\x\\claude.exe" -r'], [[], "C:\\x\\claude.exe"], [[], "node.exe 'C:\\x\\Claude-Code\\cli.js'"],
+             [[], "claude\\ code"], [[], "claude\t-r\n"], [[], "bash claude"], [[], "-zsh"], [[], "claude 'x"], [[], 'node "/x/claude-code/'],
+             [[], ""], [[], "  "], [[], None], [["python", "x"], "claude"], [["claude"], None], [["bash"], "claude 'x"]]
+
+    def scan(n, argv, shown):
+        config = root / f"lines{n}"
+        (config / "sessions").mkdir(parents=True)
+        shells = {"k0": 10, "k1": 11}
+        parents = {20: 10, 21: 11, 22: 10, 23: 11}
+        births = dict.fromkeys(parents)
+        files = {f"{pid}.json": json.dumps({"pid": pid, "sessionId": f"s{pid}", "cwd": "/w", "startedAt": 5}) for pid in parents}
+        for name, body in files.items():
+            (config / "sessions" / name).write_text(body, encoding="utf-8")
+        sr.proc.command_line = shown.get
+        sources = sr.Sources(config, parents=lambda: parents, alive=births.__contains__, birth=births.get, argv=argv.__getitem__,
+                             cwd=lambda pid: f"/cwd/{pid}" if pid % 2 else None)
+        found, cwds = sr.Scanner(sources).scan(shells, False)
+        return {"files": files, "shells": shells, "parents": sorted(parents.items()), "births": sorted(births.items()),
+                "argv": sorted(argv.items()), "lines": sorted(shown.items()), "retained": False, "claude": found, "cwd": cwds}
+
+    real = sr.proc.command_line
+    try:
+        judged = []
+        for argv, line in cases:
+            sr.proc.command_line = lambda pid, line=line: line
+            judged.append([argv, line, sr._command_is_claude(1, argv)])
+        scans = [scan(0, {20: [], 21: [], 22: ["python", "x"], 23: []}, {20: "claude --model opus", 21: "bash claude", 22: "claude"}),
+                 scan(1, {20: [], 21: [], 22: [], 23: []},
+                      {20: "claude 'x", 21: "node /x/claude-code/cli.js --effort high", 22: "'/a b/claude' -r", 23: ""}),
+                 scan(2, {20: ["claude", "--model", "opus"], 21: [], 22: [], 23: []}, {})]
+    finally:
+        sr.proc.command_line = real
+    return {"judge": judged, "scan": scans}
 
 
 def records():
@@ -473,7 +545,8 @@ def remotes(root):
 
 with tempfile.TemporaryDirectory(prefix="gen-restore-") as tmp:
     tmp = Path(tmp).resolve()
-    data = {"words": exact_words(), "exact": exact_scenes(tmp), "retire": retire(tmp), "titles": titles(), "resume": resumes(), "argv": argvs(),
+    data = {"words": exact_words(), "exact": exact_scenes(tmp), "unwritten": exact_unwritten(tmp), "retire": retire(tmp),
+            "resume": resumes(), "argv": argvs(), "lines": lines(tmp),
             "records": records(), "scan": scans(tmp), "prepare": prepares(tmp), "books": books(), "remote": remotes(tmp)}
 dest = client / "crates/server/tests/fixtures/claude/restore.json"
 body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, ensure_ascii=False, separators=(',', ':'))}" for k, v in data.items())

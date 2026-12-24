@@ -20,6 +20,7 @@
     --check    ① 허용 목록에 없는 라이선스가 들어왔나
                ② 고지 파일이 지금 의존 그래프보다 낡았나
                ③ 이진에 박히는 자산 중 신고 안 된 것이 있나
+               ④ 이진 **옆에** 낱 파일로 싣는 남의 것 중 신고 안 된 것이 있나(pytmux-1044)
     --covers   방금 구운 이진의 크레이트가 **전부** 고지 안에 있나(굽는 자리가 부른다)
 
 ⛔ **`--check` 와 `--covers` 는 같은 질문을 두 번 묻는 것이 아니다.** 앞의 것은
@@ -76,6 +77,15 @@ for _s in (sys.stdout, sys.stderr):
     except (AttributeError, ValueError):
         pass
 
+
+# ── 배포하는 이진 ────────────────────────────────────────────────────────────
+#
+# `cargo tree -p <이것들>` 로 의존 그래프를 편다. 배포물이 둘이다(pytmux-1044): GUI
+# `pytmux-gui`(패키지 `gui`)와 Rust 서버 `pytmux-server`(패키지 `server`). 고지 파일은
+# **한 벌**이라 둘의 합집합을 담는다 — 트리플을 합치는 것과 같은 까닭이다(아래).
+# ⚠ 배포 이진을 늘리면 여기에 그 패키지를 더한다. 워크스페이스 전체로 넓히지 않는 것은
+#   이진에 없는 것(시험 도구 등)까지 고지에 실려 「무엇이 들어 있나」에 거짓으로 답하기 때문이다.
+PACKAGES = ("gui", "server")
 
 # ── 배포 대상 트리플 ─────────────────────────────────────────────────────────
 #
@@ -273,7 +283,28 @@ BUNDLED = [
         "license_file": os.path.join("runtime", "licenses", "pbs-sqlite-LICENSE.txt"),
         "embeds": ["runtime.bin"],
     },
+    # ↓ 이진 안이 아니라 **옆에** 낱 파일로 나가는 것(pytmux-1044). Windows 의 Rust 서버는
+    #   번들 ConPTY 가 있어야 제 동작·성능이 난다(시스템 conhost 는 `?1049h` 를 삼키고 출력을
+    #   15ms 단위로 낸다) — 그래서 `client/build/conpty/` 에 두 파일을 함께 싣는다. 모으는 것은
+    #   `client/scripts/bundle_conpty.py`(해시 고정)이고, 서버는 이진 옆의 `conpty/` 를 스스로 찾는다.
+    #   글은 내장 런타임이 싣는 같은 두 파일의 것과 같은 사본이다(상류 저장소의 LICENSE).
+    {
+        "what": "Microsoft Terminal (OpenConsole.exe · conpty.dll — `client/build/conpty/` 에 낱 파일로 동봉)",
+        "why": "Windows `pytmux-server` 의 ConPTY 호스트(pytmux-1044) — 이진 옆에 놓인다. `client/scripts/bundle_conpty.py` 가 pywinpty 휠의 것을 해시로 확인해 모은다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "microsoft-terminal-LICENSE.txt"),
+        "embeds": [],
+        "ships": [os.path.join("build", "conpty", "conpty.dll"),
+                  os.path.join("build", "conpty", "OpenConsole.exe")],
+    },
 ]
+
+# `client/build/` 에서 **우리 것**이라 신고 대상이 아닌 것. 이름으로 가른다 — 선빌드 이진은
+# `pytmux-<무엇>-<플랫폼>` 이고(`build/README.md` 의 표), `.app` 번들은 `make_app_bundle.sh` 가
+# 우리 이진·고지로 짓는다. 그 밖의 파일이 `build/` 에 놓였는데 위 BUNDLED 의 `ships` 에 없으면
+# `--check` 가 운다 — 남의 이진이 고지 없이 배포 디렉터리에 들어오는 자리를 막는다.
+OURS_SHIPPED_FILES = ("README.md", "THIRD-PARTY-NOTICES.md")
+OURS_SHIPPED_PREFIXES = ("pytmux-gui-", "pytmux-server-")
 
 # ── 트리 안에 벤더링한 서드파티 크레이트 ─────────────────────────────────────
 #
@@ -348,16 +379,18 @@ def _origin(extra):
 def dep_lines(cargo_bin, target):
     """한 트리플의 의존 그래프 → `{열쇠: (SPDX 선언, 출처)}`.
 
-    `-e no-dev` — dev-dependencies 는 이진에 안 들어간다. `-p gui` — 배포하는 이진이
-    그것 하나다(`build/README.md`). 워크스페이스 전체로 넓히면 이진에 없는 것까지 고지에
-    실려, 「이 이진에 무엇이 들어 있나」라는 질문에 거짓으로 답한다.
+    `-e no-dev` — dev-dependencies 는 이진에 안 들어간다. `-p gui -p server` — 배포하는
+    이진이 그 둘이다(`PACKAGES` · `build/README.md`). 워크스페이스 전체로 넓히면 이진에 없는
+    것까지 고지에 실려, 「이 이진에 무엇이 들어 있나」라는 질문에 거짓으로 답한다.
     """
     # ⛔ `--locked` — 이 명령이 **`Cargo.lock` 을 고치게 두지 않는다.** cargo 는 lock 이
     # 뒤처졌으면 조용히 다시 풀어 쓰는데, 이 자리는 릴리스를 굽는 도중에도 불린다
     # (`build_release.*`). 굽는 자리가 lock 을 움직이면 방금 구운 이진과 커밋되는 lock 이
     # 갈린다 — 뒤처졌으면 고쳐 주는 대신 **못 쟀다고 말하는** 편이 옳다.
-    argv = [cargo_bin, "tree", "--locked", "-p", "gui", "-e", "no-dev", "--prefix", "none",
-            "--format", "{p}|{l}"]
+    argv = [cargo_bin, "tree", "--locked"]
+    for pkg in PACKAGES:
+        argv += ["-p", pkg]
+    argv += ["-e", "no-dev", "--prefix", "none", "--format", "{p}|{l}"]
     if target:
         argv += ["--target", target]
     out = {}
@@ -665,13 +698,53 @@ def undeclared_assets():
     return bad
 
 
+# ── 이진 옆에 싣는 파일 ──────────────────────────────────────────────────────
+
+def shipped_files(build_dir=None):
+    """`client/build/` 에 놓인 파일 → `["build/…"]`(client/ 기준 · `/` 구분 · 이름순).
+
+    `.app` 번들 안은 안 내려간다 — 번들은 `make_app_bundle.sh` 가 우리 이진과 이 고지로 짓는
+    한 덩어리이고, 그 안의 파일을 낱낱이 신고하게 하면 서명 파일까지 목록에 오른다.
+    """
+    root = build_dir or os.path.join(HERE, "build")
+    out = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.endswith(".app") and not d.startswith("."))
+        for name in sorted(files):
+            if name.startswith("."):                 # `.DS_Store` — 배포물이 아니라 상자의 흔적이다
+                continue
+            rel = os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
+            out.append("build/" + rel)
+    return sorted(out)
+
+
+def undeclared_shipped(build_dir=None):
+    """`build/` 에 있는데 우리 것도 아니고 신고도 안 된 파일 → `["build/…"]`.
+
+    남의 이진(지금은 ConPTY 둘)이 배포 디렉터리에 놓이면 그 저작권 고지가 함께 가야 한다.
+    `include_bytes!` 훑기(`undeclared_assets`)는 이진 **안**만 보므로 이 자리가 따로 있다.
+    """
+    declared = {s.replace(os.sep, "/").lower()
+                for item in BUNDLED for s in item.get("ships", ())}
+    bad = []
+    for rel in shipped_files(build_dir):
+        leaf = rel[len("build/"):]
+        # `leaf` 에 폴더가 끼어 있으면 어느 쪽에도 안 걸린다 — 우리 이름은 `build/` 바로 아래만이다.
+        if leaf in OURS_SHIPPED_FILES or leaf.startswith(OURS_SHIPPED_PREFIXES):
+            continue
+        if rel.lower() in declared:
+            continue
+        bad.append(rel)
+    return bad
+
+
 # ── 렌더 ─────────────────────────────────────────────────────────────────────
 
 HEAD = """\
 # 서드파티 저작권 고지 (THIRD-PARTY NOTICES)
 
-`client/build/` 의 `pytmux-gui` 이진에 링크된 서드파티 크레이트와, 이진에 박힌 서드파티
-자산의 저작권 고지다. MIT·BSD·ISC·Zlib·Apache-2.0 은 **이진 재배포에도** 저작권 고지와
+`client/build/` 의 `pytmux-gui`·`pytmux-server` 이진에 링크된 서드파티 크레이트와, 이진에
+박히거나 이진 옆에 낱 파일로 함께 나가는 서드파티 자산의 저작권 고지다. MIT·BSD·ISC·Zlib·Apache-2.0 은 **이진 재배포에도** 저작권 고지와
 라이선스 전문의 재현을 요구한다 — 그래서 이 파일이 이진 옆에 함께 간다
 (`client/scripts/build_release.{{sh,ps1}}` 가 `build/` 로 복사한다).
 
@@ -684,8 +757,8 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 
 ## 무엇을 담나
 
-- **대상 이진**: `pytmux-gui` — `cargo tree -p gui -e no-dev`. 개발 의존은 이진에 안
-  들어가므로 뺐다.
+- **대상 이진**: `pytmux-gui` 와 `pytmux-server` — `cargo tree {packages} -e no-dev` 의
+  합집합. 개발 의존은 이진에 안 들어가므로 뺐다.
 - **트리플 {ntargets}개의 합집합**: {targets}.
   이진은 OS 마다 따로 굽지만 이 파일은 한 벌이라, 어느 상자에서 지어도 같은 바이트가
   나오도록 배포 대상 전부를 합쳤다.
@@ -709,6 +782,7 @@ def render(crates, assets, nlocal):
     """고지 파일 전문. **입력이 같으면 바이트가 같다** — 시각·경로·상자 이름을 안 쓴다."""
     lines = [HEAD.format(ntargets=len(TARGETS),
                          targets=" · ".join(f"`{t}`" for t in TARGETS),
+                         packages=" ".join(f"-p {p}" for p in PACKAGES),
                          nlocal=nlocal)]
 
     # 전문 dedup — 같은 글에 번호를 하나 준다. 번호는 **처음 쓰인 순서**(크레이트 이름순)
@@ -745,7 +819,7 @@ def render(crates, assets, nlocal):
     lines.append("|---|---:|")
     lines.append(f"| 서드파티 크레이트 | {len(crates)} |")
     lines.append(f"| 라이선스 전문(중복 제거) | {len(order)} |")
-    lines.append(f"| 이진에 박힌 서드파티 자산 | {len(assets)} |")
+    lines.append(f"| 이진에 박히거나 옆에 싣는 서드파티 자산 | {len(assets)} |")
     lines.append(f"| 전문을 안 싣는 크레이트 | {sum(1 for c in crates if not c['texts'])} |")
 
     lines.append("\n**우리가 고른 라이선스**(듀얼은 하나를 고른다):\n")
@@ -762,7 +836,7 @@ def render(crates, assets, nlocal):
 
     if assets:
         lines.append("\n## 1. 크레이트가 아닌 자산\n")
-        lines.append("`include_bytes!` 로 이진 안에 들어간 것들이다.\n")
+        lines.append("`include_bytes!` 로 이진 안에 들어갔거나, 이진 옆에 낱 파일로 함께 나가는 것들이다.\n")
         lines.append("| 자산 | 라이선스 | 왜 이진에 있나 | 전문 |")
         lines.append("|---|---|---|---|")
         for a in assets:
@@ -939,6 +1013,16 @@ def cmd_check(cargo_bin):
              "우리 것이면 OURS_EMBEDDED 에 **이유와 함께**, 남의 것이면 BUNDLED 에 더한다")
         for src, arg in undeclared:
             print(f"  - {src}: {arg}", file=sys.stderr)
+        rc = 1
+
+    # ②-2 이진 옆에 낱 파일로 싣는 남의 것(pytmux-1044).
+    stray = undeclared_shipped()
+    if stray:
+        fail(f"고지에 신고 안 된 배포 파일 {len(stray)}건이 client/build/ 에 있다",
+             "남의 것이면 BUNDLED 에 `ships` 와 라이선스 글을 함께 더한다",
+             "우리 선빌드면 이름을 `pytmux-<무엇>-<플랫폼>` 규칙에 맞춘다(OURS_SHIPPED_PREFIXES)")
+        for rel in stray:
+            print(f"  - {rel}", file=sys.stderr)
         rc = 1
 
     # ③ 고지 파일이 지금 그래프와 같나.

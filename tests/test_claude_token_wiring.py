@@ -138,7 +138,8 @@ async def _opts_namespace_body(reg, _S):
     # ③ serialize 는 현재 server 값을 돌려준다(코어가 plugin_opts 밑에 불투명 저장).
     out = reg.server_opts_serialize(s2)
     assert out["claude_auto_yes"] is False
-    # ph_max_lines(claude-prompt-history)·capture(rec)·namesync_rules(claude-name-sync)·
+    # ph_max_lines(claude-prompt-history)·capture(rec · 은퇴)·namesync_rules(claude-name-sync · 은퇴 —
+    # pytmux-1056 부터 직렬화가 내지 않는다. 코어의 `_plugin_opts_carry` 가 읽은 그대로 싣는다)·
     # ime_show(ime-indicator, pytmux-35 — 배지 표시 여부가 서버 옵션이 됐다)는
     # 다른 플러그인 소유 opt(별개) — claude-code 계약을 엄격히 검증하기 위해 그 키들만 빼고
     # 비교한다. 2026-07-07: prompt_clear_message·claude_auto_mode·claude_auto_launch·

@@ -662,12 +662,15 @@ class _ChooseScreensMixin:
         「닫기」면 `keys.enter` 액션을 `input="y"` 로 돌려주고, 취소면 아무것도 안 보낸다.
         종전에는 이 모양을 글 판(`InfoScreen`)으로 떨어뜨려 물음에 답할 길이 없었다
         (pytmux-1006 — 앱이 도는 패널·탭을 명령으로 닫을 때의 확인이 첫 손님이다)."""
+        from . import clientspec
         sid = str(msg.get("id") or "")
         keys = msg.get("keys") if isinstance(msg.get("keys"), dict) else {}
         act = keys.get("enter")
-        # 글은 서버가 지은 것을 그대로 쓴다 — 정본의 다른 스펙 판(목록·글)과 같다.
-        title = str(msg.get("title") or "")
-        note = str(msg.get("note") or "")
+        # 글은 서버가 지었지만 **이 클라의 로케일로** 읽는다 — 정본의 다른 스펙 판(목록·글)과
+        # 같은 한 길이다(`clientspec.say` · pytmux-1046 후속). 되돌릴 수 없는 것 앞의 물음이라
+        # 무엇을 닫는지가 그 사람의 말로 보여야 한다.
+        title = clientspec.say(msg, "title")
+        note = clientspec.say(msg, "note")
         text = title + ("\n" + note if note else "")
 
         def yes():
@@ -701,9 +704,12 @@ class _ChooseScreensMixin:
         안 받고, 대신 그 사실을 알림 한 줄로 말한다. 조용한 누락이 이 저장소의 상습
         결함이다(설계 §8-5 · 서버 쪽 `plugin_open` 회신이 같은 규율을 지킨다).
         """
+        from . import clientspec
         from .clientscreens import InfoScreen
         kind = str(msg.get("kind") or "")
-        title = str(msg.get("title") or "")
+        # 제목·본문·꼬리줄은 **이 클라의 로케일로** 읽는다(`clientspec.say*` · pytmux-1046 후속)
+        # — 서버는 늘 ko 로 짓는다. ko 클라에서는 서버가 지은 글 그대로다.
+        title = clientspec.say(msg, "title")
         if kind != "text":
             self.display_message(
                 i18n.t("pscreen.kind_not_drawn",
@@ -716,19 +722,21 @@ class _ChooseScreensMixin:
         # 멎는다. 사람이 읽을 판에 그보다 긴 글은 없다.
         if len(body) > _TIER_C_MAX_CHARS:
             body = body[:_TIER_C_MAX_CHARS]
-        lines = body.splitlines() or [str(msg.get("note") or "")]
+        # 자른 **뒤에** 옮긴다 — 앞에서부터 자르므로 줄 재료(`line<k>`)의 번호는 안 밀린다.
+        body = clientspec.say_text(msg, body)
+        lines = body.splitlines() or [clientspec.say(msg, "note")]
         if len(lines) > _TIER_C_MAX_LINES:
             lines = lines[:_TIER_C_MAX_LINES] + ["…"]
         # 힌트는 **마지막 줄**로 붙인다 — `InfoScreen` 에는 꼬리줄 칸이 따로 없고,
         # 그 판의 관례가 「아무 키나 닫기」라 안 붙이면 무엇을 누를지 화면이 안 말한다.
-        hint = str(msg.get("hint") or "")
+        hint = clientspec.say(msg, "hint")
         if hint:
             lines = list(lines) + ["", hint]
         # `scroll_hint` 는 **스크롤될 때만** 붙는 토막이다(pytmux-478 ⑵). 서버는 이 판이
         # 몇 줄로 그려지는지 모르므로 두 토막을 따로 싣고, 붙일지는 판이 제 뷰포트를 재서
         # 정한다 — 다 들어가는 판에서 「↑↓ 스크롤」은 **할 수 없는 조작을 광고하는 것**이다.
         scr = InfoScreen(lines, title=title,
-                         scroll_hint=str(msg.get("scroll_hint") or ""),
+                         scroll_hint=clientspec.say(msg, "scroll_hint"),
                          # 꼬리줄이 없으면 토막은 제 줄로(검수 T-4).
                          scroll_hint_own_line=not hint)
         scr._from_plugin_screen = True
@@ -950,8 +958,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.session_name = session_name
             self.reader = None
             self.writer = None
-            # 기능 패키지(blocks·시계·달력·Claude·mdir …)의 클라 상태를 세운다. 진입점
-            # (`toggle_clock`·`request_mdir_list` …)은 앱 클래스의 메서드다
+            # 기능 패키지(blocks·시계·달력·Claude·ncd …)의 클라 상태를 세운다. 진입점
+            # (`toggle_clock`·`request_nc_list` …)은 앱 클래스의 메서드다
             # (`clientfeatures.FeatureAppMixin` · pytmux-811 S12 — 종전 `attach_client`).
             # 그 전에 기능 패키지를 전부 읽는다(pytmux-812 S13 · SC9) — 깨진 기능은 여기서
             # 크게 넘어진다(⛔ 삼키지 않는다 · 서버 `Server.__init__` 과 같은 자리).
@@ -2016,7 +2024,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 for _k in ("coalesce_repaints", "nest_auto_attach", "vt_parser",
                            "window_size", "exit_empty", "exit_bang", "shell_integration",
                            "prompt_history_bar",
-                           "namesync_auto", "claude_restore", "history_limit", "auto_rename",
+                           "claude_restore", "history_limit", "auto_rename",
                            "border_status", "monitor_activity", "monitor_bell"):
                     if _k in msg:
                         self.server_opts[_k] = msg[_k]
@@ -2864,7 +2872,6 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     "exit-bang": "exit_bang",
                     "shell-integration": "shell_integration",
                     "prompt-history-bar": "prompt_history_bar",
-                    "namesync-auto": "namesync_auto",
                     "claude-restore": "claude_restore",
                     "history-limit": "history_limit",
                     "automatic-rename": "auto_rename",

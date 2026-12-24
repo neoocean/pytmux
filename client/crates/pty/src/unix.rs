@@ -771,6 +771,14 @@ pub(crate) fn process_command_line(pid: u32) -> Option<String> {
     Some(process_argv(pid)?.join(" "))
 }
 
+/// `ps` 가 보여 주는 명령줄(정본 `proc.command_line`). 커널이 인자를 안 내주는 프로세스도 `ps` 는 읽는다.
+pub(crate) fn shown_command_line(pid: u32) -> Option<String> {
+    let pid = pid_arg(pid)?.to_string();
+    let text = ps(&["-p", pid.as_str(), "-o", "args="], Duration::from_secs(10))?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// `ps` 한 번을 시한 안에서 돌린다.
 fn ps(args: &[&str], timeout: Duration) -> Option<String> {
     output("ps", args, timeout).and_then(|(ok, text)| ok.then_some(text))
@@ -1072,6 +1080,19 @@ mod tests {
         pty.kill();
         assert!(pty.wait(Duration::from_secs(10)).is_some());
         assert_eq!(by_pid(), None);
+    }
+
+    /// `ps` 의 한 줄은 띄운 인자를 이어 보여 준다. 끝난 프로세스는 없다.
+    #[test]
+    fn ps_shows_the_command_line_of_a_live_process() {
+        let argv = ["/bin/sh", "-c", "echo ready; read x; exit 0"].map(String::from);
+        let pty = Pty::spawn(&argv, 80, 24, None, None).unwrap();
+        let mut reader = pty.take_reader().unwrap();
+        assert!(reader.read(&mut [0u8; 64]).unwrap() > 0);
+        assert_eq!(shown_command_line(pty.pid()).as_deref(), Some("/bin/sh -c echo ready; read x; exit 0"));
+        pty.kill();
+        assert!(pty.wait(Duration::from_secs(10)).is_some());
+        assert_eq!(shown_command_line(pty.pid()), None);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
 <title>Claude Code 연동 — pytmux 가이드 8</title>
-<meta name="description" content="pytmux 의 Claude Code 통합: 상태 아이콘, 사용량 배지, 권한 모드, 자동 «예», 프롬프트 히스토리, 화면 안정성(모호폭·auto-redraw), 세션 이름 통일, 세션 재개.">
+<meta name="description" content="pytmux 의 Claude Code 통합: 상태 아이콘, 사용량 배지, 권한 모드, 자동 «예», 프롬프트 히스토리, 화면 안정성(모호폭·auto-redraw), 세션 재개.">
 <link rel="stylesheet" href="../styles.css">
 <script>
   var _paq = window._paq = window._paq || [];
@@ -32,7 +32,7 @@
         <p style="font-size:18px;">
           패널에서 <code>claude</code> CLI 를 돌리면 pytmux 가 그 상태를 읽어 탭과 상태줄에 보여 주고, 켜 둔
           보조 자동화(프롬프트 단위 클리어 · 자동 «예» · 화면 깨짐 완화)를 돌립니다. 대부분은
-          <code class="nb">claude-code</code> 기능이고 프롬프트 히스토리·이름 통일·세션 재개는 각자 별도
+          <code class="nb">claude-code</code> 기능이고 프롬프트 히스토리·세션 재개는 각자 별도
           기능입니다.
         </p>
       </header>
@@ -165,11 +165,8 @@
       </section>
 
       <section>
-        <h2>세션 이름 통일 · 세션 재개 · 피드백 문구</h2>
+        <h2>세션 재개 · 피드백 문구</h2>
         <ul>
-          <li><strong>이름 통일</strong> — <code>namesync</code>(<code class="nb">claude-name-sync</code> 기능)로
-            특정 디렉토리에서 Claude 를 돌리면 탭·패널·Claude 세션 이름을 키워드로 <strong>한 번</strong> 자동 통일합니다.
-            한 번 맞춘 뒤에는 그 탭·패널·Claude 세션인 한 다시 건드리지 않아, 그 뒤 손수 지은 이름이 그대로 유지됩니다(새 셸을 띄우면 다시 한 번 통일).</li>
           <li><strong>세션 재개</strong> — <code class="nb">claude-resume</code>(별칭 <code>cr</code>)로 이 머신의 Claude
             세션 목록을 보고 <kbd>Enter</kbd> 로 새 탭에서 재개합니다.</li>
           <li><strong>피드백 문구</strong> — Claude 의 시작 팁(<code>Use /feedback …</code>)과 세션 평가 배너는

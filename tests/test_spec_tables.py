@@ -65,12 +65,12 @@ async def test_notice_levels_canon_equals_spec():
 
 
 async def test_row_tags_canon_equals_spec():
-    """정본 화면 셋(mdir·ncd·claude)이 실제로 칠하는 색이 명세 `row_tags.json` 과 같다.
+    """정본 화면(ncd)이 실제로 칠하는 색이 명세 `row_tags.json` 과 같다.
 
     생성기(`gen_row_tags.py`)는 명세만 읽으므로, 정본 쪽 상수를 명세 밖에서 고치면 여기서 운다.
+    (줄 태그 열하나 — 태그·디렉터리·확장자 색 — 를 쓰던 파일 관리자 mdir 은 pytmux-1057 에서
+    은퇴했다. 남은 이름은 ncd 의 «지금 자리» `cwd` 하나다.)
     """
-    from pytmuxlib.mdir import rowtag
-    from pytmuxlib.mdir import screen as mdir
     from pytmuxlib.ncd import screen as ncd
     doc = _spec("row_tags.json")
     tags = doc["tags"]
@@ -78,17 +78,15 @@ async def test_row_tags_canon_equals_spec():
     def hx(style):
         return style.color.get_truecolor().hex
 
-    got = {t: hx(st) for t, st in mdir._TAG_STYLES.items()}
-    got["cwd"] = hx(ncd._CWD)
+    got = {"cwd": hx(ncd._CWD)}
     # (토큰 팝업 [세션] 탭의 «활성 세션» 색 `active` 는 pytmux-885 에서 걷었다 — 명세에도 GUI 표에도 없다.)
     assert "active" not in tags and "rich_names" not in doc, sorted(doc)
     assert got == tags, {k: (got.get(k), tags.get(k)) for k in set(got) | set(tags)
                          if got.get(k) != tags.get(k)}
-    # 서버가 싣는 판정 어휘(rowtag.TAGS · ncd 의 cwd 포함) 전부에 명세가 색을 갖는다.
-    assert set(rowtag.TAGS) <= set(tags), set(rowtag.TAGS) - set(tags)
-    # 확장자별 색(줄 태그 아님)도 명세의 태그 색에서 나온다.
-    assert mdir._EXT_COLORS["exe"] == tags["exe"] and mdir._EXT_COLORS["com"] == tags["com"]
-    assert {mdir._EXT_COLORS[e] for e in ("bat", "btm", "cmd", "sh")} == {tags["script"]}
+    # 서버가 싣는 판정 어휘(ncd 의 `cwd`)에 명세가 색을 갖는다 — 호출부까지 본다.
+    from pytmuxlib import ncd as ncd_pkg
+    import inspect
+    assert '"tag": "cwd"' in inspect.getsource(ncd_pkg), "ncd 가 `cwd` 태그를 더는 안 싣는다"
     assert _fx("row_tags.json") == {"tags": dict(sorted(tags.items()))}
 
 

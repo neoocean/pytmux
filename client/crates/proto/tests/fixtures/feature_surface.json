@@ -5,12 +5,10 @@
     "calendar",
     "claude-code",
     "claude-exit-bang",
-    "claude-name-sync",
     "claude-prompt-history",
     "claude-resume",
     "clock",
     "ime-indicator",
-    "mdir",
     "ncd",
     "p4-show-submitted-changelists"
   ],
@@ -93,11 +91,6 @@
     {
       "axis": "client",
       "key": "handle_command",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "client",
-      "key": "handle_command",
       "feature": "claude-prompt-history"
     },
     {
@@ -118,11 +111,6 @@
     {
       "axis": "client",
       "key": "handle_command",
-      "feature": "mdir"
-    },
-    {
-      "axis": "client",
-      "key": "handle_command",
       "feature": "ncd"
     },
     {
@@ -138,17 +126,7 @@
     {
       "axis": "client",
       "key": "handle_message",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "client",
-      "key": "handle_message",
       "feature": "claude-resume"
-    },
-    {
-      "axis": "client",
-      "key": "handle_message",
-      "feature": "mdir"
     },
     {
       "axis": "client",
@@ -188,11 +166,6 @@
     {
       "axis": "client",
       "key": "init_state",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "client",
-      "key": "init_state",
       "feature": "claude-prompt-history"
     },
     {
@@ -209,11 +182,6 @@
       "axis": "client",
       "key": "init_state",
       "feature": "ime-indicator"
-    },
-    {
-      "axis": "client",
-      "key": "init_state",
-      "feature": "mdir"
     },
     {
       "axis": "client",
@@ -417,11 +385,6 @@
     },
     {
       "axis": "entry",
-      "key": "open_namesync",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "entry",
       "key": "open_perm_mode",
       "feature": "claude-code"
     },
@@ -444,26 +407,6 @@
       "axis": "entry",
       "key": "request_claude_sessions",
       "feature": "claude-resume"
-    },
-    {
-      "axis": "entry",
-      "key": "request_mdir_arc",
-      "feature": "mdir"
-    },
-    {
-      "axis": "entry",
-      "key": "request_mdir_list",
-      "feature": "mdir"
-    },
-    {
-      "axis": "entry",
-      "key": "request_mdir_op",
-      "feature": "mdir"
-    },
-    {
-      "axis": "entry",
-      "key": "request_mdir_view",
-      "feature": "mdir"
     },
     {
       "axis": "entry",
@@ -5427,16 +5370,6 @@
     },
     {
       "axis": "io",
-      "key": "mdir_request",
-      "feature": "mdir"
-    },
-    {
-      "axis": "io",
-      "key": "namesync_request",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "io",
       "key": "ncd_request",
       "feature": "ncd"
     },
@@ -5498,6 +5431,16 @@
     {
       "axis": "io",
       "key": "retired_command",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "retired_request",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "retired_screen",
       "feature": "claude-code"
     },
     {
@@ -5587,11 +5530,6 @@
     },
     {
       "axis": "io",
-      "key": "server_scan",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "io",
       "key": "server_status",
       "feature": "blocks"
     },
@@ -5652,11 +5590,6 @@
     },
     {
       "axis": "life",
-      "key": "pane_osc",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "life",
       "key": "pane_reset",
       "feature": "claude-code"
     },
@@ -5668,22 +5601,12 @@
     {
       "axis": "life",
       "key": "pane_reset",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "life",
-      "key": "pane_reset",
       "feature": "claude-prompt-history"
     },
     {
       "axis": "life",
       "key": "pane_restore",
       "feature": "claude-code"
-    },
-    {
-      "axis": "life",
-      "key": "pane_restore",
-      "feature": "claude-name-sync"
     },
     {
       "axis": "life",
@@ -5699,11 +5622,6 @@
       "axis": "life",
       "key": "pane_serialize",
       "feature": "claude-code"
-    },
-    {
-      "axis": "life",
-      "key": "pane_serialize",
-      "feature": "claude-name-sync"
     },
     {
       "axis": "life",
@@ -5733,11 +5651,6 @@
     {
       "axis": "life",
       "key": "server_opts_init",
-      "feature": "claude-name-sync"
-    },
-    {
-      "axis": "life",
-      "key": "server_opts_init",
       "feature": "claude-prompt-history"
     },
     {
@@ -5754,11 +5667,6 @@
       "axis": "life",
       "key": "server_opts_serialize",
       "feature": "claude-code"
-    },
-    {
-      "axis": "life",
-      "key": "server_opts_serialize",
-      "feature": "claude-name-sync"
     },
     {
       "axis": "life",
@@ -5832,18 +5740,8 @@
     },
     {
       "axis": "route",
-      "key": "SCREEN_CLOSED",
-      "feature": "mdir"
-    },
-    {
-      "axis": "route",
       "key": "SCREEN_OWNERS",
       "feature": "claude-code"
-    },
-    {
-      "axis": "route",
-      "key": "SCREEN_OWNERS",
-      "feature": "claude-name-sync"
     },
     {
       "axis": "route",
@@ -5854,11 +5752,6 @@
       "axis": "route",
       "key": "SCREEN_OWNERS",
       "feature": "claude-resume"
-    },
-    {
-      "axis": "route",
-      "key": "SCREEN_OWNERS",
-      "feature": "mdir"
     },
     {
       "axis": "route",
@@ -5907,16 +5800,6 @@
     },
     {
       "axis": "screen",
-      "key": "claude-name-sync",
-      "feature": "namesync"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-name-sync",
-      "feature": "namesync-form"
-    },
-    {
-      "axis": "screen",
       "key": "claude-prompt-history",
       "feature": "prompt-history"
     },
@@ -5924,21 +5807,6 @@
       "axis": "screen",
       "key": "claude-resume",
       "feature": "claude-resume"
-    },
-    {
-      "axis": "screen",
-      "key": "mdir",
-      "feature": "mdir"
-    },
-    {
-      "axis": "screen",
-      "key": "mdir",
-      "feature": "mdir-arc"
-    },
-    {
-      "axis": "screen",
-      "key": "mdir",
-      "feature": "mdir-ow"
     },
     {
       "axis": "screen",
@@ -6002,11 +5870,6 @@
     },
     {
       "axis": "screens",
-      "key": "plugin_screen_closed",
-      "feature": "mdir"
-    },
-    {
-      "axis": "screens",
       "key": "plugin_triggers",
       "feature": "calendar"
     },
@@ -6031,7 +5894,6 @@
     "plugin_native",
     "plugin_overlay_action",
     "plugin_screen",
-    "plugin_screen_closed",
     "plugin_triggers"
   ]
 }

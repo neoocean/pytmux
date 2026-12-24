@@ -312,8 +312,7 @@ class _NcdView(Widget):
         # 상한 + 모양 정규화(검수 새 배터리 2026-07-25, F-G): 원격 보기에서 이 목록은
         # **신뢰불가 상류**가 실어 보낸 그대로 온다(릴레이 request_nc_list). 로컬 서버의
         # 상한은 상류를 구속하지 않으므로 여기서 자른다 — 무제한 목록은 트리 재구성으로
-        # 클라 UI 를 얼리고, 비-문자열 항목은 정렬·렌더에서 예외를 내 클라를 죽인다
-        # (mdir `_sane_entries` 와 같은 처방).
+        # 클라 UI 를 얼리고, 비-문자열 항목은 정렬·렌더에서 예외를 내 클라를 죽인다.
         key = self._key(path)
         self._children[key] = [d for d in (dirs or [])[:_MAX_DIRS]
                                if isinstance(d, str) and d]

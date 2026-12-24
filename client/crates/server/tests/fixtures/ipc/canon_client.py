@@ -1,6 +1,6 @@
 """정본 파이썬 클라 코드로 Rust 서버에 붙어 본다 — `ipc_server.rs` 가 띄운다.
 
-    python canon_client.py <저장소 뿌리> <격리 홈>
+    python canon_client.py <저장소 뿌리> <격리 홈> <엔드포인트>
 
 정본의 `ipc`·`protocol` 을 그대로 쓴다. 먼저 상태 디렉터리가 격리 홈 안인지 보고, 아니면 아무 데도
 붙지 않는다. 결과는 JSON 한 줄이다.
@@ -19,7 +19,9 @@ from pytmuxlib import ipc, protocol  # noqa: E402
 state = os.path.abspath(ipc.default_state_dir())
 if os.path.commonpath([state, home]) != home:
     sys.exit(f"격리되지 않았다: {state}")
-ENDPOINT = ipc.default_endpoint()
+# 서버가 선 그 엔드포인트로 붙는다. OS 기본값을 쓰면 Unix 에서는 소켓 파일을 찾는데, 시험의 서버는
+# 어디서나 TCP 로 선다.
+ENDPOINT = sys.argv[3]
 
 
 async def ask(msg, *, replies=1, raw=None):

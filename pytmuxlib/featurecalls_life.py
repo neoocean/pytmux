@@ -8,11 +8,10 @@
 # 차례
 
 함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
-(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → clock →
-ime → mdir → ncd → p4changes). 그 차례에 기대는 것이 있다:
+(blocks → calendar → claude → exitbang → prompthistory → resume → clock →
+ime → ncd → p4changes). 그 차례에 기대는 것이 있다:
 
 - `server_opts_serialize`·`pane_serialize` 는 dict 를 **차례대로 덮어** 합친다(뒤가 이긴다).
-- `pane_osc` 는 blocks 를 먼저, claude 를 다음에 부른다(둘 다 부른다 — 첫 처리자 채택이 아니다).
 - `upstream_caps` 는 합집합을 정렬해 내므로 차례가 값을 안 바꾼다.
 
 차례를 재는 시험: `tests/test_featurecalls_life.py`.
@@ -42,22 +41,24 @@ def _log(server, where):
 def server_opts_init(server, opts):
     """`Server.__init__` 에서 opts.json 로드 직후 1회 — 기능마다 자기 설정을 server 속성으로 깐다."""
     from . import blocks, claude, ime
-    from .claude import namesync, prompthistory
+    from .claude import prompthistory
     blocks.server_opts_init(server, opts)
     claude.server_opts_init(server, opts)
-    namesync.server_opts_init(server, opts)
     prompthistory.server_opts_init(server, opts)
     ime.server_opts_init(server, opts)
 
 
 def server_opts_serialize(server) -> dict:
-    """`_save_opts` 가 `plugin_opts` 밑에 담을 dict. 차례대로 덮어 합친다(키는 종전 그대로)."""
+    """`_save_opts` 가 `plugin_opts` 밑에 담을 dict. 차례대로 덮어 합친다(키는 종전 그대로).
+
+    (이름 동기화의 `namesync_rules` 는 pytmux-1056 에서 그 기능과 함께 여기서 빠졌다 — 서버는 그
+    규칙을 읽지 않는다. 다만 **사용자의 기록**이라 지우지 않는다: 읽어 온 `plugin_opts` 를 코어가
+    통째로 이어 쓰므로(`Server._plugin_opts_carry`) 저장을 거쳐도 그 칸은 읽은 그대로 남는다.)"""
     from . import blocks, claude, ime
-    from .claude import namesync, prompthistory
+    from .claude import prompthistory
     out = {}
     out.update(blocks.server_opts_serialize(server) or {})
     out.update(claude.server_opts_serialize(server) or {})
-    out.update(namesync.server_opts_serialize(server) or {})
     out.update(prompthistory.server_opts_serialize(server) or {})
     out.update(ime.server_opts_serialize(server) or {})
     return out
@@ -99,10 +100,9 @@ def pane_init(pane):
 def pane_reset(pane):
     """respawn(새 셸) 시 — 기능별 패널 필드 리셋."""
     from . import claude
-    from .claude import exitbang, namesync, prompthistory
+    from .claude import exitbang, prompthistory
     claude.pane_reset(pane)
     exitbang.pane_reset(pane)
-    namesync.pane_reset(pane)
     prompthistory.pane_reset(pane)
 
 
@@ -111,13 +111,15 @@ def pane_reset(pane):
 
 
 def pane_serialize(pane) -> dict:
-    """재시작 직렬화의 `plugin_state` — 평평한 dict 하나. 합치는 차례 claude → namesync →
-    prompthistory(뒤가 이긴다) 는 종전 그대로다."""
+    """재시작 직렬화의 `plugin_state` — 평평한 dict 하나. 합치는 차례 claude →
+    prompthistory(뒤가 이긴다) 는 종전 그대로다.
+
+    (이름 동기화의 가드 `_ns_synced`·`_ns_last_kw` 는 pytmux-1056 에서 그 기능과 함께 빠졌다 —
+    옛 판이 남긴 스냅숏에 그 칸이 있어도 복원 쪽이 모르는 칸이라 안 읽는다.)"""
     from . import claude
-    from .claude import namesync, prompthistory
+    from .claude import prompthistory
     out = {}
     out.update(claude.pane_serialize(pane) or {})
-    out.update(namesync.pane_serialize(pane) or {})
     out.update(prompthistory.pane_serialize(pane) or {})
     return out
 
@@ -125,9 +127,8 @@ def pane_serialize(pane) -> dict:
 def pane_restore(pane, data):
     """재시작 복원 — 같은 평평한 dict 를 기능마다 흡수한다."""
     from . import claude
-    from .claude import namesync, prompthistory
+    from .claude import prompthistory
     claude.pane_restore(pane, data)
-    namesync.pane_restore(pane, data)
     prompthistory.pane_restore(pane, data)
 
 
@@ -157,10 +158,10 @@ def shell_launch(server, argv, env):
 def pane_osc(pane, code, param):
     """패널이 받은 타이틀 밖 OSC 의 관찰자(`Pane.osc_handler` 로 꽂힌다).
 
-    blocks(133·7·633 → 블록 경계·cwd) 다음 claude(777 cc-title 표식). 둘 다 부른다."""
-    from . import blocks, claude
+    blocks(133·7·633 → 블록 경계·cwd) 하나다. (claude 의 777 cc-title 표식 관찰자는 그것을 읽던
+    이름 동기화와 함께 pytmux-1056 에서 걷었다.)"""
+    from . import blocks
     blocks.pane_osc(pane, code, param)
-    claude.pane_osc(pane, code, param)
 
 
 def pane_erased(pane, history=False):

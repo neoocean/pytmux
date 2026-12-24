@@ -6,6 +6,10 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::diag::ErrorLog;
 
 /// 응답 본문의 상한.
 const BODY_MAX: u64 = 1 << 20;
@@ -29,14 +33,42 @@ pub enum Fail {
     Network(&'static str),
 }
 
-/// PATH 를 안 믿는다 — 토큰을 받는 프로그램이다.
-pub fn program() -> Option<PathBuf> {
-    let path = if cfg!(windows) {
-        PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("curl.exe")
+/// curl 이 있어야 하는 자리. PATH 를 안 믿는다 — 토큰을 받는 프로그램이다.
+fn place() -> Option<PathBuf> {
+    if cfg!(windows) {
+        Some(PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("curl.exe"))
     } else {
-        PathBuf::from("/usr/bin/curl")
-    };
-    path.is_file().then_some(path)
+        Some(PathBuf::from("/usr/bin/curl"))
+    }
+}
+
+pub fn program() -> Option<PathBuf> {
+    place().filter(|p| p.is_file())
+}
+
+/// curl 이 없어 못 보낸 사유를 적을 곳. 서버가 사는 동안 한 번만 적는다 — 부르는 쪽은 몇 초마다 다시 부른다.
+#[derive(Default)]
+struct Absent {
+    log: OnceLock<ErrorLog>,
+    told: AtomicBool,
+}
+
+static ABSENT: Absent = Absent { log: OnceLock::new(), told: AtomicBool::new(false) };
+
+/// curl 이 없으면 그 사유를 `log` 에 남기게 한다. 서버가 뜰 때 한 번 부른다.
+pub fn report_to(log: ErrorLog) {
+    let _ = ABSENT.log.set(log);
+}
+
+impl Absent {
+    /// 오류가 아니라 진단으로 적는다 — 이 상자의 사정이지 서버의 결함이 아니다.
+    fn note(&self) {
+        let Some(log) = self.log.get() else { return };
+        if !self.told.swap(true, Ordering::Relaxed) {
+            let at = place().map_or("%SystemRoot% 가 없다".to_owned(), |p| p.display().to_string());
+            log.note("curl", &format!("curl 이 없어 사용량 API 와 이슈 원격 지시를 못 부른다: {at}"));
+        }
+    }
 }
 
 /// curl 설정 파일의 따옴표 글.
@@ -54,7 +86,14 @@ fn config(c: &Call<'_>) -> Option<String> {
 
 /// `(상태 코드, 본문)` 을 받는다.
 pub fn send(call: &Call<'_>) -> Result<(u16, Vec<u8>), Fail> {
-    let exe = program().ok_or(Fail::Missing)?;
+    send_with(program(), call, &ABSENT)
+}
+
+fn send_with(exe: Option<PathBuf>, call: &Call<'_>, absent: &Absent) -> Result<(u16, Vec<u8>), Fail> {
+    let Some(exe) = exe else {
+        absent.note();
+        return Err(Fail::Missing);
+    };
     let conf = config(call).ok_or(Fail::Value)?;
     let mut c = Command::new(exe);
     c.args(["-q", "--silent", "--max-time", &call.timeout.to_string()])
@@ -133,6 +172,26 @@ pub mod tests {
         let sent = t.join().unwrap();
         assert!(sent[0].starts_with("POST ") && sent[0].contains("Authorization: Bearer a\"\\b\r\n"), "{}", sent[0]);
         assert!(sent[0].ends_with(r#"{"k":"@a\\b \"c\""}"#), "{}", sent[0]);
+    }
+
+    #[test]
+    fn a_missing_curl_is_noted_once_and_not_as_an_error() {
+        let file = std::env::temp_dir().join(format!("pytmux-curl-absent-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let call = Call { url: "http://127.0.0.1:1/", headers: &[], body: None, timeout: 1.0 };
+        let absent = Absent::default();
+        assert_eq!(send_with(None, &call, &absent), Err(Fail::Missing));
+        assert!(!file.exists() && !absent.told.load(Ordering::Relaxed), "적을 곳이 없을 때 쓴 것은 세지 않는다");
+        absent.log.set(ErrorLog::new(file.clone())).unwrap();
+        for _ in 0..3 {
+            assert_eq!(send_with(None, &call, &absent), Err(Fail::Missing));
+        }
+        let said = std::fs::read_to_string(&file).unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(said.matches("\n==== ").count(), 1, "{said}");
+        assert!(said.contains(" [curl] ====\ncurl 이 없어 ") && said.contains("curl"), "{said}");
+        // 시험의 오류 판정이 세는 꼴이 아니다.
+        assert!(!said.contains(crate::diag::errlog::TRACEBACK_HEAD) && said.lines().count() == 3, "{said}");
     }
 
     #[test]

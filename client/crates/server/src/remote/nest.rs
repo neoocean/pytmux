@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use super::federation::Federation;
-use super::sshwrap::parse_dest_jump;
+use super::sshwrap::{parse_dest_jump, report_argv};
 use super::text::strip;
 use crate::ipc::wire::constant_time_eq;
 
@@ -164,15 +164,15 @@ impl NestPane {
     /// 래퍼가 적은 목적지. 첫 줄이 우리 토큰일 때만 받는다. 토큰이 없는 것은 `cat` 이나 원격 출력이
     /// 지어낸 것이다.
     ///
-    /// 정본처럼 토큰 뒤의 첫 줄을 프로그램 이름으로 보고 건너뛴다.
+    /// 토큰 뒤의 줄들이 argv 다. 첫 줄은 래퍼가 실은 프로그램 이름이고, 옛 래퍼는 그것을 안 실었다
+    /// ([`report_argv`] 가 가른다).
     pub fn record(&mut self, report: &str, own_token: &str) {
         let mut lines = report.split('\n');
         let token = lines.next().unwrap_or("");
         if own_token.is_empty() || !constant_time_eq(token, own_token) {
             return;
         }
-        let argv: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
-        let found = parse_dest_jump(&argv);
+        let found = parse_dest_jump(&report_argv(lines));
         if !found.dest.is_empty() {
             self.dest = Some(found);
         }

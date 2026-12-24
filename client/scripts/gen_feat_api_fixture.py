@@ -146,7 +146,7 @@ def main():
     short = {k: v.removeprefix("pytmuxlib.") for k, v in fs._MODULES.items()}
     owners = [short[r[0]] for r in fs.SCREEN_OWNERS]
     routed = {"SCREEN_BY_NAME": owners, "SCREEN_BY_ID": owners}
-    for table in ("SCREEN_CLOSED", "CELLS", "DIM", "NATIVE", "TRIGGERS", "OVERLAY_ACTION", "BADGES"):
+    for table in ("CELLS", "DIM", "NATIVE", "TRIGGERS", "OVERLAY_ACTION", "BADGES"):
         routed[table] = [short[n] for n in getattr(fs, table)]
 
     sites = {}

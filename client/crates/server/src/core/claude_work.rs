@@ -16,7 +16,6 @@ use vt::pane::Pane;
 
 use super::state::{CoreHandle, Event};
 use crate::cmd::ClientId;
-use crate::cmd::options::NameRule;
 use crate::features::claude::fullscreen::Off;
 use crate::features::claude::promptblocks::{self, Input, Row};
 use crate::features::claude::scan::{Facts, Snap};
@@ -24,7 +23,7 @@ use crate::features::claude::state::{State, busy_signal};
 use crate::features::claude::turns::TurnFile;
 use crate::features::claude::turnspanel::{Found, read_tail, signature};
 use crate::features::claude::usageapi::UsageError;
-use crate::features::claude::{namesync, transcript};
+use crate::features::claude::transcript;
 use crate::diag::perf::Phase;
 use crate::pipeline::PaneIo;
 use crate::tree::PaneId;
@@ -94,7 +93,6 @@ pub enum ScanJob {
 pub enum IoJob {
     /// 기록 파일을 찾고 이어 읽는다. `generation` 이 바뀌면 처음부터 찾는다.
     Anchor { key: Key, pid: Option<u32>, generation: u64, tail: bool },
-    Name { key: Key, pid: Option<u32>, rules: Vec<NameRule> },
     Exited { key: Key, io: Arc<PaneIo> },
     Forget(PaneId),
 }
@@ -121,7 +119,6 @@ pub enum Report {
     /// 스캔 스레드가 한 일을 잃었다(패닉). 까닭은 패닉 훅이 적었다.
     Lost { blocks: bool },
     Anchor(Anchor),
-    Name { key: Key, cwd: Option<String>, keyword: Option<String>, named: bool },
     Exited { key: Key, gone: bool },
     /// 부르지 않기로 했으면 `None`.
     Usage(Option<Result<Value, UsageError>>),
@@ -356,18 +353,6 @@ impl Watched {
     }
 }
 
-fn name(key: Key, pid: Option<u32>, rules: &[NameRule]) -> Report {
-    let cwd = cwd_of(pid);
-    let here = cwd.as_deref().unwrap_or_default();
-    let keyword = namesync::keyword(rules, here, &namesync::host(), namesync::os());
-    let named = keyword.is_some() && {
-        let root = projects();
-        let dir = root.as_deref().and_then(std::path::Path::parent).map(|d| d.join("sessions"));
-        dir.is_some_and(|d| namesync::named(here, &d, pty::proc::is_alive))
-    };
-    Report::Name { key, cwd, keyword, named }
-}
-
 /// 셸 이름만 남았나. 전경 이름이 아직 옛것일 수 있어 자식도 함께 본다.
 fn returned(io: &PaneIo) -> bool {
     let shell = io.foreground().is_some_and(|f| pty::shell::is_shell_name(&f));
@@ -383,7 +368,6 @@ fn files(core: &CoreHandle, rx: &Receiver<IoJob>) {
                 let w = watched.entry(key.0).or_default();
                 Some(Report::Anchor(w.look(key, pid, generation, tail)))
             }
-            IoJob::Name { key, pid, rules } => Some(name(key, pid, &rules)),
             IoJob::Exited { key, io } => Some(Report::Exited { key, gone: returned(&io) }),
             IoJob::Forget(p) => {
                 watched.remove(&p);

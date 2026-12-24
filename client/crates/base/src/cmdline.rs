@@ -112,7 +112,7 @@ pub enum Line {
     StripBoxDrawing(Option<bool>),
     /// `inactive-dim-ratio [값]` — 이번 판만. `None` 은 지금 값을 알리기만.
     InactiveDimRatio(Option<String>),
-    /// REC 은퇴 명령. GUI에서 안내를 표시한다.
+    /// 은퇴한 명령(REC · 파일 관리자 mdir · 이름 동기화). GUI에서 안내를 표시한다.
     Retired(String),
 }
 
@@ -123,11 +123,40 @@ pub const RETIRED_REC_COMMANDS: &[&str] = &["capture-output", "capture-toggle", 
 pub const RETIRED_REC_NOTICE: &str =
     "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.";
 
-/// REC 은퇴 명령이면 답할 안내(한국어 원문 — 뷰가 `i18n::t` 로 로케일에 맞춘다), 아니면 `None`.
+/// 파일 관리자(mdir) 은퇴 이름(pytmux-1057). 정본 `cmdmap.RETIRED_MDIR_COMMANDS`와 같다.
+pub const RETIRED_MDIR_COMMANDS: &[&str] = &["m", "mdir"];
+
+/// Mdir III 풍 파일 관리자 은퇴 안내 — 정본 `ccmsg.retired_mdir`(pytmux-1057).
+pub const RETIRED_MDIR_NOTICE: &str =
+    "파일 관리자(mdir)는 은퇴했습니다. 디렉터리 트리는 ncd 로 엽니다.";
+
+/// 이름 동기화(namesync) 은퇴 이름. 정본 `cmdmap.RETIRED_NAMESYNC_COMMANDS`와 같다(pytmux-1056).
+pub const RETIRED_NAMESYNC_COMMANDS: &[&str] = &["namesync", "namesync-auto", "nsync"];
+
+/// 디렉토리별 이름 동기화 은퇴 안내 — 정본 `ccmsg.retired_namesync`(pytmux-1056).
+#[rustfmt::skip] // 한 줄 리터럴이어야 한다 — 정본 대조(`canon_phrase_conformance` · `test_claude_name_sync`)가 소스에서 이 글을 찾는다.
+pub const RETIRED_NAMESYNC_NOTICE: &str =
+    "디렉토리별 이름 동기화(namesync)는 은퇴했습니다. 탭·패널·Claude 세션 이름을 자동으로 바꾸지 않습니다(저장해 둔 규칙은 지우지 않았습니다).";
+
+/// 은퇴한 기능마다 (이름들, 안내) — 은퇴가 늘면 여기에 줄을 더한다(정본 `cmdmap.RETIRED_COMMANDS`).
+const RETIRED: &[(&[&str], &str)] = &[
+    (RETIRED_REC_COMMANDS, RETIRED_REC_NOTICE),
+    (RETIRED_MDIR_COMMANDS, RETIRED_MDIR_NOTICE),
+    (RETIRED_NAMESYNC_COMMANDS, RETIRED_NAMESYNC_NOTICE),
+];
+
+/// 은퇴한 이름 전부(정렬) — 정본 `cmdmap.RETIRED_COMMANDS` 의 열쇠와 같다.
+pub fn retired_commands() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = RETIRED.iter().flat_map(|(names, _)| names.iter().copied()).collect();
+    all.sort_unstable();
+    all
+}
+
+/// 은퇴한 명령이면 답할 안내(한국어 원문 — 뷰가 `i18n::t` 로 로케일에 맞춘다), 아니면 `None`.
 /// 정본 `cmdmap.retired(name)` 의 짝이다(그쪽은 i18n 열쇠를, 이쪽은 그 열쇠의 ko 글을 돌려준다).
 pub fn retired_notice(name: &str) -> Option<&'static str> {
     let name = name.trim().to_lowercase();
-    RETIRED_REC_COMMANDS.contains(&name.as_str()).then_some(RETIRED_REC_NOTICE)
+    RETIRED.iter().find(|(names, _)| names.contains(&name.as_str())).map(|(_, notice)| *notice)
 }
 
 /// 은퇴한 기능 명령인가 — 옛 서버(은퇴 전 판)가 기능 표면(`plugin_surface`)에 실어 보내는 줄을
@@ -345,7 +374,7 @@ fn shlex(text: &str) -> Option<Vec<String>> {
 
 /// 이름 하나(별칭을 이미 푼, 소문자)와 그 뒤 원문.
 fn resolve(name: &str, rest: &str) -> Option<Run> {
-    if RETIRED_REC_COMMANDS.contains(&name) {
+    if retired_notice(name).is_some() {
         return Some(Run::Line(Line::Retired(name.to_owned())));
     }
     let words = shell_words(rest);
@@ -660,8 +689,14 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn retired_commands_resolve_to_a_retired_line_not_silence() {
-    // pytmux-930: 모르는 이름(`None` = 조용히 무시)으로 접히면 친 사람이 안내를 못 받는다.
-    for name in RETIRED_REC_COMMANDS {
+    // pytmux-930 · pytmux-1057 · pytmux-1056: 모르는 이름(`None` = 조용히 무시)으로 접히면 친 사람이
+    // 안내를 못 받는다. 한 글자 별칭 `m`(파일 관리자)도 여기 든다 — 다른 명령의 접두로 풀리지 않고
+    // 은퇴 안내가 이긴다. 은퇴마다 답하는 글은 다르다.
+    assert_ne!(retired_notice("namesync"), retired_notice("replay"));
+    assert_ne!(retired_notice("namesync"), retired_notice("mdir"));
+    assert_eq!(retired_notice(" NSync "), Some(RETIRED_NAMESYNC_NOTICE));
+    assert_eq!(retired_commands().len(), 9);
+    for name in &retired_commands() {
         let want = Some(Run::Line(Line::Retired((*name).to_owned())));
         assert_eq!(run_line(name, &Aliases::default()), want);
         assert_eq!(run_line(&format!("{name} on"), &Aliases::default()), want, "인자가 있어도 같다");

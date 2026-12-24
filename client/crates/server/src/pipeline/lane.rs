@@ -18,6 +18,8 @@ use super::pane::PaneIo;
 pub struct Typed {
     pub pane: i64,
     pub mouse: bool,
+    /// 마우스 추적을 켠 앱이 사라져 보고를 버리고 추적을 껐다. 코어가 배치를 다시 보낸다.
+    pub reaped: bool,
 }
 
 /// 클라 하나의 길.
@@ -58,12 +60,13 @@ impl Lane {
         }
         let data = decode(msg.get("data"))?;
         let mouse = msg.get("mouse").is_some_and(crate::cmd::args::truthy);
+        let mut reaped = false;
         if !mouse {
             io.type_keys(&data, now);
-        } else if io.mouse_on() {
-            io.write(&data);
+        } else {
+            reaped = io.pass_mouse(&data);
         }
-        Some(Typed { pane: io.id, mouse })
+        Some(Typed { pane: io.id, mouse, reaped })
     }
 }
 

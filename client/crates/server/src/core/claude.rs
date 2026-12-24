@@ -23,7 +23,6 @@ use crate::cmd::ClientId;
 use crate::features::claude::exitbang::ExitBang;
 use crate::features::claude::footerzones::{self, ZoneEffect, ZoneKind};
 use crate::features::claude::fullscreen;
-use crate::features::claude::namesync::{self, NameState};
 use crate::features::claude::promptedit::PromptPane;
 use crate::features::claude::prompthistory::History;
 use crate::features::claude::scan::{Due, Env, Facts, Track};
@@ -48,7 +47,6 @@ const LOST: f64 = 30.0;
 pub struct PaneClaude {
     pub t: Track,
     pub bang: ExitBang,
-    pub name: NameState,
     pub hist: History,
     pub edit: PromptPane,
     /// 직접 편집이 거절하면 대신 보낼 `input`.
@@ -178,7 +176,6 @@ impl Claude {
         let Some(p) = self.panes.get_mut(&pane) else { return };
         p.t.reset();
         p.bang.reset();
-        p.name.reset();
         p.hist.input(b"\x03", now);
         (p.edit, p.fallback) = (PromptPane::default(), None);
         p.forget_file();
@@ -195,7 +192,8 @@ impl Claude {
             *state = json!({});
         }
         let Value::Object(state) = state else { return };
-        for part in [p.t.s.to_saved(), p.name.to_saved(), p.hist.to_saved()] {
+        // (이름 동기화의 `_ns_synced`·`_ns_last_kw` 는 pytmux-1056 에서 은퇴했다 — 적지도 읽지도 않는다.)
+        for part in [p.t.s.to_saved(), p.hist.to_saved()] {
             if let Value::Object(part) = part {
                 state.extend(part);
             }
@@ -209,7 +207,6 @@ impl Claude {
         p.t.clear_queue = queue.filter_map(|v| Some(v.as_str()?.to_owned())).collect();
         if let Some(state) = carry.get("plugin_state") {
             p.t.s.restore(state);
-            p.name.restore(state);
             p.hist.restore(state);
         }
         // 새로 뜨는 세션이 되살린 번호를 다시 쓰지 않게 한다.
@@ -362,9 +359,6 @@ impl Core {
                 let io = slot.io.clone();
                 self.hub.claude.io_job(&core, IoJob::Exited { key, io });
             }
-            if p.front {
-                self.sync_name(key, &core);
-            }
         }
         let next = self.build_blocks(&places, now, &core);
         let c = &mut self.hub.claude;
@@ -435,7 +429,6 @@ impl Core {
                 c.last_scan = now;
             }
             Report::Anchor(a) => self.on_anchor(a),
-            Report::Name { key, cwd, keyword, named } => self.on_name(key, cwd, keyword, named),
             Report::Exited { key, gone } => {
                 let send = self.hub.claude_at(key).filter(|_| gone).and_then(|p| p.bang.exited());
                 if send.is_some() {
@@ -636,56 +629,6 @@ impl Core {
         }
     }
 
-    /// 규칙에 걸린 폴더에서 Claude 가 처음 뜨면 이름을 맞춘다. 패널마다 한 번뿐이다.
-    fn sync_name(&mut self, key: Key, core: &CoreHandle) {
-        let rules = &self.options.namesync_rules;
-        if !self.options.namesync_auto || rules.is_empty() {
-            return;
-        }
-        let Some(c) = self.hub.claude.panes.get_mut(&key.0) else { return };
-        if c.t.s.claude.is_none() || std::mem::replace(&mut c.name.synced, true) {
-            return;
-        }
-        let pid = self.hub.panes.get(&key.0).and_then(|p| p.io.pid());
-        self.hub.claude.io_job(core, IoJob::Name { key, pid, rules: rules.clone() });
-    }
-
-    fn on_name(&mut self, key: Key, cwd: Option<String>, keyword: Option<String>, named: bool) {
-        let mark = self.hub.panes.get(&key.0).and_then(|p| p.io.screen().cc_title.clone());
-        let titled = mark.zip(self.hub.keys.get(&key.0)).and_then(|(m, k)| namesync::titled(&m, k));
-        let Some(c) = self.hub.claude_at(key) else { return };
-        if cwd.is_some() {
-            c.name.cwd = cwd;
-        }
-        let Some(kw) = keyword else { return };
-        let repeat = c.name.last.replace(kw.clone()).as_ref() == Some(&kw);
-        if let Some(t) = titled {
-            c.t.s.cc_titled = Some(t);
-        }
-        // 셸이 이미 제목을 붙여 띄운 Claude 다. 또 치면 사용자의 입력에 섞인다.
-        if !repeat && !named && c.t.s.cc_titled.is_none() {
-            c.t.pending_rename = Some(kw.clone());
-            c.t.force();
-        }
-        let Some((s, Some(wid))) = self.tree.locate(key.0) else { return };
-        let mut changed = false;
-        if let Some(t) = self.tree.session_mut(s).and_then(|x| x.tabs_mut().iter_mut().find(|t| t.wid() == wid))
-            && t.name != kw
-        {
-            t.name.clone_from(&kw);
-            t.window.auto_rename = false;
-            changed = true;
-        }
-        if let Some(p) = self.hub.panes.get_mut(&key.0).filter(|p| p.title != kw) {
-            p.title = kw;
-            changed = true;
-        }
-        self.hub.claude.poke(self.hub.core.now());
-        if changed {
-            self.status_all(s, false);
-        }
-    }
-
     // ── 사용량 ───────────────────────────────────────────────────────────
 
     /// 사용량 API 를 부른다. `force` 가 아니면 Claude 를 쓰고 있을 때만 부른다.
@@ -870,10 +813,10 @@ mod tests {
         (p.t.s.claude, p.t.s.session_id) = (Some(State::Idle), 41);
         p.t.s.last_prompt = "fix it".into();
         p.t.clear_queue = vec!["next".into()];
-        (p.name.synced, p.name.last) = (true, Some("app".into()));
         p.hist.input(b"one\rtwo\r", 1.0);
         let mut carry = Map::new();
-        carry.insert("plugin_state".into(), json!({"other": 1}));
+        // 옛 판의 스냅숏에 남은 이름 동기화 칸(pytmux-1056 에서 은퇴)은 모르는 칸으로 그대로 지나간다.
+        carry.insert("plugin_state".into(), json!({"other": 1, "_ns_synced": true, "_ns_last_kw": "app"}));
         old.save_into(3, &mut carry);
         assert_eq!(carry["plugin_state"]["other"], 1);
 
@@ -881,7 +824,7 @@ mod tests {
         new.restored(9, &carry, 0.0);
         let q = &new.panes[&9];
         assert_eq!((q.t.s.claude, q.t.s.last_prompt.as_str()), (Some(State::Idle), "fix it"));
-        assert_eq!((&q.t.clear_queue, q.name.synced, q.name.last.as_deref()), (&vec!["next".to_owned()], true, Some("app")));
+        assert_eq!(q.t.clear_queue, ["next".to_owned()]);
         assert_eq!(q.hist.pairs(), old.panes[&3].hist.pairs());
         assert_eq!(new.session_seq, 41);
         // 깨진 저장은 기본값으로 간다.

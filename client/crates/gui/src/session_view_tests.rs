@@ -9119,7 +9119,7 @@ fn a_host_that_answered_but_held_some_back_still_says_so() {
 /// 실으면 아무 일도 안 하는 왕복만 서버에 한 번 더 가게 된다.
 fn machines_spec_with_letter_keys() -> ServerMessage {
     serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-token-machines", "kind": "table",
+        "t": "plugin_screen", "id": "claude-token-machines", "kind": "list",
         "title": "토큰 사용량 · 머신별",
         "hint": "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
         "rows": [
@@ -9158,7 +9158,7 @@ fn a_letter_key_on_a_token_panel_sends_the_action_the_canonical_popup_would() {
 /// pytmux-881(토큰 은퇴 B2)에서 걷혔다 — 혼합 버전에서 그 칸이 와도 무시되는지를 재는 데 쓴다.
 fn limits_spec_with_deadline(until: i64) -> ServerMessage {
     serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-usage-panel", "kind": "table",
+        "t": "plugin_screen", "id": "claude-usage-panel", "kind": "list",
         "title": "Claude 사용 한도 (/usage)", "hint": "↑↓ 스크롤 · Esc 닫기",
         "rows": [
             {"key": "세션", "label": "세션", "cols": ["42% 사용"], "bar": 420,
@@ -9214,7 +9214,7 @@ fn the_clock_never_repaints_for_a_reset_deadline() {
 /// 걷었다.
 fn old_token_row_hints_spec() -> ServerMessage {
     serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-usage-panel", "kind": "table",
+        "t": "plugin_screen", "id": "claude-usage-panel", "kind": "list",
         "title": "t", "hint": "h",
         "rows": [
             {"key": "mc:model", "label": "모델", "cols": ["opus-5"], "w": "choose"},
@@ -9247,96 +9247,17 @@ fn an_old_servers_token_row_hints_draw_nothing_extra() {
     assert_eq!(of("opus-5"), vec![palette::DIM], "판의 칸이 안 그려졌다: {painted:?}");
 }
 
-/// 정본 토큰 팝업의 `[기간]` 탭이 내려오는 모양 — **계층 트리를 실은 `table`**.
-///
-/// 서버(`screenspec._tree_rows`)는 줄마다 `depth`(월→주→일→시각)와 `expand`
-/// (`open`/`shut`/빈 것 = 잎)를 **싣는다**. 잎에 화살표를 안 붙이는 것도 서버의 뜻이다.
-fn period_tree_spec() -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-token-period", "kind": "table",
-        "title": "토큰 사용량(추정) · 기간별", "hint": "↑↓ 이동 · Enter/←→ 펼침·접힘 · Esc 닫기",
-        "rows": [
-            {"key": "month:2026-08", "label": "2026-08", "cols": ["4,167"],
-             "depth": 0, "expand": "open"},
-            {"key": "day:2026-08-31", "label": "08-31(월)", "cols": ["608"],
-             "depth": 1, "expand": "open", "bar": 1000},
-            {"key": "", "label": "23시", "cols": ["39"], "depth": 2, "expand": "",
-             "bar": 400},
-            {"key": "day:2026-08-30", "label": "08-30(일)", "cols": ["376"],
-             "depth": 1, "expand": "shut", "bar": 600},
-        ],
-        "text": "", "note": "", "selected": 0
-    }))
-    .unwrap()
-}
-
-#[test]
-fn a_table_that_carries_a_tree_is_drawn_as_a_tree_not_flat() {
-    // ★ pytmux-419 ③ — 정본 `[기간]` 탭은 월→주→일→시각을 **한 트리**로 보인다.
-    //   서버는 `depth`·`expand` 를 싣고 있는데 `"table"` 갈래가 그 둘을 **안 읽어서**
-    //   판이 통째로 평면이었다. 같은 자료를 받는 `"list"` 갈래는 오래전부터 읽는다
-    //   (pytmux-11 B) — 갈래 하나가 뒤처진 것이지 계약이 없던 것이 아니다.
-    //
-    //   ⛔ 들여쓰기를 서버가 글자로 넣지 않는 이유는 `"list"` 와 같다: 그러면 `label` 이
-    //      더는 자료가 아니게 되고 찾기·복사가 그 공백을 물고 간다.
-    let painted = painted_after(vec![layout_one_pane(), period_tree_spec()], &[]);
-    let joined = painted.join("\n");
-    assert!(
-        joined.contains('▾'),
-        "펼친 줄에 여는 화살표가 없다 — 표가 트리를 평면으로 그렸다:\n{joined}"
-    );
-    assert!(
-        joined.contains('▸'),
-        "접힌 줄에 닫힌 화살표가 없다:\n{joined}"
-    );
-    // 깊이가 다른 두 줄은 **들여쓰기가 다르다**(그래야 계층이 읽힌다).
-    // 월(0) = `"▾ "` · 일(1) = `"  ▾ "` — 앞의 공백 수가 곧 깊이다.
-    let prefixes: Vec<&String> = painted
-        .iter()
-        .filter(|t| t.ends_with("▾ ") || t.ends_with("▸ "))
-        .collect();
-    assert_eq!(prefixes.len(), 3, "펼침 표시가 셋이 아니다: {painted:?}");
-    let indents: Vec<usize> = prefixes
-        .iter()
-        .map(|t| t.len() - t.trim_start_matches(' ').len())
-        .collect();
-    assert!(
-        indents.contains(&0) && indents.contains(&2),
-        "깊이가 들여쓰기로 안 나온다(전부 같은 자리에 붙었다): {prefixes:?}"
-    );
-    // 시각 행(깊이 2 · 잎)은 화살표가 없어도 **그만큼 들여써져** 있다 — 안 그러면
-    // 잎이 부모와 같은 열에 서서 계층이 끊긴다.
-    assert!(
-        painted.iter().any(|t| t == "    "),
-        "잎이 깊이만큼 안 들여써졌다: {painted:?}"
-    );
-}
-
-#[test]
-fn a_leaf_row_in_a_table_gets_no_arrow_that_would_lie() {
-    // ⛔ 대조군 — 잎(시각 행)은 눌러도 안 열린다. 거기에 화살표를 붙이면 그 화살표가
-    //    거짓말이고, 화살표를 **늘** 붙이면 위 시험은 아무 일도 안 해도 통과한다.
-    let plain: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
-        "rows": [{"key": "a", "label": "leafrow", "cols": ["1"], "depth": 0,
-                  "expand": ""}],
-        "text": "", "note": "", "selected": 0
-    }))
-    .unwrap();
-    let painted = painted_after(vec![layout_one_pane(), plain], &[]);
-    let joined = painted.join("\n");
-    assert!(
-        !joined.contains('▾') && !joined.contains('▸'),
-        "잎에 화살표를 붙였다 — 눌러도 안 열리는 줄이 열리는 것처럼 보인다:\n{joined}"
-    );
-}
+// (`a_table_that_carries_a_tree_is_drawn_as_a_tree_not_flat` ·
+//  `on_off_form_values_draw_as_a_native_toggle_not_the_raw_glyph` 는 표 `table`·폼 `form`
+//  갈래만 재던 시험이라(첫째의 대조군 `a_leaf_row_in_a_table_gets_no_arrow_that_would_lie` 까지) 그 갈래와 함께 걷었다(pytmux-1056 — 그 두 모양을 내던 마지막 화면이 이름 동기화
+//  규칙 편집기였다). 이 파일의 다른 `table`·`form` 스펙은 목록 `list` 로 옮겨 같은 것을 목록 갈래에 잰다.)
 
 #[test]
 fn a_column_without_a_meaning_stays_the_plain_colour() {
-    // 표의 칸은 흐리게 그린다(mdir·세션 목록 …). 비율처럼 보이는 글자라고 색을 짐작해
+    // 표의 칸은 흐리게 그린다(세션 목록 …). 비율처럼 보이는 글자라고 색을 짐작해
     // 칠하지 않는다 — 칸마다의 뜻(`coltags`)은 pytmux-885 에서 걷었다.
     let plain: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
+        "t": "plugin_screen", "id": "x", "kind": "list", "title": "t", "hint": "h",
         "rows": [{"key": "a", "label": "row", "cols": ["9%", "63%", "94%"],
                   "depth": 0, "expand": ""}],
         "text": "", "note": "", "selected": 0
@@ -9360,8 +9281,11 @@ fn a_panel_head_is_drawn_above_the_rows_and_costs_a_row_of_budget() {
     //   (`5h 29% · wk 22% · Σ… · 91ddca94 85% · this machine 15% · unattributed 45%`).
     //   GUI 는 판이 여럿이라 판마다 같은 줄이 `spec.head` 로 실려 온다. 종전에는
     //   `"table"` 갈래가 그 칸을 아예 안 읽어서 **그 값이 화면에 없었다**.
+    //   ★ 그 줄은 갈래에 들기 **전에** 그린다 — 표 `table` 갈래를 걷은 뒤에도(pytmux-1056)
+    //     목록 `list` 판이 같은 줄을 쓴다(턴 목록 `claude/turnspanel.py` 의 `head`). 그래서 이
+    //     시험은 걷지 않고 목록 갈래로 옮겼다.
     let with_head: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-token-period", "kind": "table",
+        "t": "plugin_screen", "id": "claude-turns", "kind": "list",
         "title": "토큰 사용량", "hint": "h",
         "head": "5h 29% · 주 22% · Σ22641.9M 실측 · 이 머신 15%",
         "rows": [{"key": "a", "label": "행하나", "cols": ["1"]}],
@@ -9375,9 +9299,9 @@ fn a_panel_head_is_drawn_above_the_rows_and_costs_a_row_of_budget() {
     );
 
     // ⛔ 대조군 — `head` 가 비면 **아무 줄도 안 는다**. 늘 그리면 위 단언은 아무 일도 안
-    //    해도 통과하고, 종전 화면(mdir·ncd)에 없던 줄이 생기는 것은 회귀다.
+    //    해도 통과하고, 종전 화면(ncd·p4changes)에 없던 줄이 생기는 것은 회귀다.
     let no_head: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
+        "t": "plugin_screen", "id": "x", "kind": "list", "title": "t", "hint": "h",
         "rows": [{"key": "a", "label": "행하나", "cols": ["1"]}],
         "text": "", "note": "", "selected": 0
     }))
@@ -9385,7 +9309,7 @@ fn a_panel_head_is_drawn_above_the_rows_and_costs_a_row_of_budget() {
     let bare = painted_after(vec![layout_one_pane(), no_head], &[]);
     let headed = painted_after(vec![layout_one_pane(), {
         let m: ServerMessage = serde_json::from_value(serde_json::json!({
-            "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
+            "t": "plugin_screen", "id": "x", "kind": "list", "title": "t", "hint": "h",
             "head": "머리줄",
             "rows": [{"key": "a", "label": "행하나", "cols": ["1"]}],
             "text": "", "note": "", "selected": 0
@@ -9412,15 +9336,25 @@ fn a_panel_head_is_drawn_above_the_rows_and_costs_a_row_of_budget() {
                                         "label": format!("행{i:03}"), "cols": []}))
             .collect();
         serde_json::from_value(serde_json::json!({
-            "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
+            "t": "plugin_screen", "id": "x", "kind": "list", "title": "t", "hint": "h",
             "head": head, "rows": rows, "text": "", "note": "", "selected": 0
         }))
         .unwrap()
     };
-    let long_bare = painted_after(vec![layout_one_pane(), many("")], &[]).len();
-    let long_head = painted_after(vec![layout_one_pane(), many("머리줄")], &[]).len();
+    // ★ **줄 수**로 잰다(그린 글자 조각 수가 아니다) — 목록 갈래는 줄마다 들여쓰기 조각을 따로
+    //   그려 한 줄이 조각 둘이다. 조각 수로 재면 머리줄 한 조각이 줄 하나(조각 둘)를 밀어낸 것이
+    //   «한 조각 모자람» 으로 보여 맞는 그림이 틀린 것으로 읽힌다(표 갈래는 줄이 한 조각이었다).
+    let rows_of = |head: &str| -> usize {
+        painted_after(vec![layout_one_pane(), many(head)], &[])
+            .iter()
+            .filter(|t| t.starts_with("행"))
+            .count()
+    };
+    let (long_bare, long_head) = (rows_of(""), rows_of("머리줄"));
+    assert!(long_bare > 1 && long_bare < 200, "예산을 넘기는 판이 아니다 — 아무것도 못 잰다: {long_bare}줄");
     assert_eq!(
-        long_head, long_bare,
+        long_head + 1,
+        long_bare,
         "머리줄이 예산을 안 먹었다 — 목록이 그만큼 아래로 넘친다 \
          (머리줄 없음 {long_bare}줄 · 있음 {long_head}줄)"
     );
@@ -9977,9 +9911,9 @@ fn status_with_plugin_surface() -> ServerMessage {
         "t": "status",
         "windows": [{"index": 0, "name": "하나", "active": true}],
         "plugin_surface": {
-            "commands": [{"name": "mdir", "desc": "파일 관리자", "cat": "설정/기타"}],
-            "noarg": ["mdir"],
-            "menu_items": [{"key": "mdir", "label": "파일 관리자 ▤"}],
+            "commands": [{"name": "ncd", "desc": "디렉토리 트리", "cat": "설정/기타"}],
+            "noarg": ["ncd"],
+            "menu_items": [{"key": "ncd", "label": "디렉토리 트리 ▤"}],
             "settings": [],
             "setting_cats": []
         }
@@ -9991,8 +9925,8 @@ fn status_with_plugin_surface() -> ServerMessage {
 fn plugin_commands_show_up_in_the_palette() {
     // 이 명령은 코어 표(`base::PALETTE`)에 **없다** — 서버가 준 것이라야 뜬다.
     assert!(
-        !base::PALETTE.iter().any(|e| e.name == "mdir"),
-        "코어 표에 mdir 이 있으면 이 오라클은 아무것도 안 잰다"
+        !base::PALETTE.iter().any(|e| e.name == "ncd"),
+        "코어 표에 ncd 가 있으면 이 오라클은 아무것도 안 잰다"
     );
     // 이름을 쳐서 좁힌다 — 코어 명령이 87개라 안 좁히면 판 높이 예산에 밀려 안 보인다
     // (그건 이 오라클이 재려는 것이 아니다).
@@ -10001,18 +9935,17 @@ fn plugin_commands_show_up_in_the_palette() {
         &[
             (Key::Escape, Mods::NONE),
             (Key::Char(':'), Mods::NONE),
-            (Key::Char('m'), Mods::NONE),
+            (Key::Char('n'), Mods::NONE),
+            (Key::Char('c'), Mods::NONE),
             (Key::Char('d'), Mods::NONE),
-            (Key::Char('i'), Mods::NONE),
-            (Key::Char('r'), Mods::NONE),
         ],
     );
     assert!(
-        painted_contains(&painted, "mdir"),
+        painted_contains(&painted, "ncd"),
         "플러그인 명령이 팔레트에 안 떴다: {painted:?}"
     );
     assert!(
-        painted_contains(&painted, "파일 관리자"),
+        painted_contains(&painted, "디렉토리 트리"),
         "설명이 서버가 준 글과 다르다: {painted:?}"
     );
 }
@@ -10022,10 +9955,10 @@ fn a_server_tool_description_is_english_in_the_english_palette() {
     // pytmux-971 — 서버는 한국어 설명을 보낸다. 영어 화면에 그 글이 그대로 나오면 안 된다.
     let _en = base::i18n::locale_guard("en");
     let mut keys = vec![(Key::Escape, Mods::NONE)];
-    keys.extend(":mdir".chars().map(|c| (Key::Char(c), Mods::NONE)));
+    keys.extend(":ncd".chars().map(|c| (Key::Char(c), Mods::NONE)));
     let painted = painted_after(vec![layout_one_pane(), status_with_plugin_surface()], &keys);
-    assert!(painted_contains(&painted, "style file manager"), "{painted:?}");
-    assert!(!painted_contains(&painted, "파일 관리자"), "{painted:?}");
+    assert!(painted_contains(&painted, "Norton Change Directory style"), "{painted:?}");
+    assert!(!painted_contains(&painted, "디렉토리 트리"), "{painted:?}");
 }
 
 /// 영어 팔레트의 설명과 탭 이름에 한글이 남지 않는다(pytmux-971).
@@ -10059,7 +9992,6 @@ fn server_tool_descriptions_follow_the_palette_locale() {
     let commands = fixture["plugin_commands"].as_array().unwrap();
     for (name, english_start, description_query) in [
         ("ncd", "Directory tree", "norton"),
-        ("mdir", "Mdir III style file manager", "multi-column"),
         ("ime-autoswitch", "IME auto-switch", "keyboard"),
         ("custom-tool", "서버의 사용자 도구", "custom-tool"),
     ] {
@@ -10114,9 +10046,11 @@ fn status_from_an_old_server() -> ServerMessage {
                 {"name": "usage-view", "desc": "Claude 사용 한도 + 다음 리셋 카운트다운 화면", "cat": "Claude"},
                 {"name": "claude-detail", "desc": "Claude 플랜 전문·거부 사유 판", "cat": "Claude"},
                 {"name": "capture-output", "desc": "패널 출력 캡처 토글 [on|off]", "cat": "모니터"},
-                {"name": "mdir", "desc": "파일 관리자", "cat": "탐색"}
+                {"name": "namesync", "desc": "디렉토리별 이름 동기화 규칙(별칭 nsync)", "cat": "Claude"},
+                {"name": "mdir", "desc": "파일 관리자", "cat": "탐색"},
+                {"name": "ncd", "desc": "디렉토리 트리", "cat": "탐색"}
             ],
-            "noarg": ["claude-token-log", "claude-detail", "capture-output", "usage-view", "mdir"],
+            "noarg": ["claude-token-log", "claude-detail", "capture-output", "usage-view", "namesync", "nsync", "mdir", "ncd"],
             "menu_items": [{"key": "clock-mode", "label": "시계 모드 토글"}],
             "settings": [
                 {"key": "claude-settings", "cat": "Claude", "type": "link", "link": "claude-settings"},
@@ -10135,7 +10069,7 @@ fn status_from_an_old_server() -> ServerMessage {
     .unwrap()
 }
 
-/// 입력 세 경로에서 토큰 명령은 미등록이고 REC는 로컬 안내를 표시한다.
+/// 입력 세 경로에서 토큰 명령은 미등록이고 REC·파일 관리자(mdir)·이름 동기화(pytmux-1056)는 로컬 안내를 표시한다.
 #[test]
 fn removed_token_names_and_rec_keep_their_command_line_behavior() {
     type Road = fn(&mut SessionView, &str);
@@ -10152,7 +10086,7 @@ fn removed_token_names_and_rec_keep_their_command_line_behavior() {
             v.handle_key(Key::Enter, Mods::NONE);
         }),
         ("명령 줄", |v, line| {
-            assert_eq!(v.run_command_line(line), line == "capture-output on");
+            assert_eq!(v.run_command_line(line), base::cmdline::is_retired(line));
         }),
         ("bind F8", |v, line| {
             v.config.binds = base::Config::parse(&format!("bind -n F8 {line}")).binds;
@@ -10163,7 +10097,15 @@ fn removed_token_names_and_rec_keep_their_command_line_behavior() {
         ("claude-token-log", None),
         ("claude-token-sync status", None),
         ("capture-output on", Some(base::cmdline::RETIRED_REC_NOTICE)),
+        // pytmux-1057 — 파일 관리자와 그 한 글자 별칭. 옛 서버는 아직 그 판을 연다.
+        ("mdir", Some(base::cmdline::RETIRED_MDIR_NOTICE)),
+        ("m", Some(base::cmdline::RETIRED_MDIR_NOTICE)),
+        ("M /tmp", Some(base::cmdline::RETIRED_MDIR_NOTICE)),
         ("model", None),
+        // pytmux-1056 — 규칙 편집기(`namesync`·`nsync`)와 자동 통일 토글. 옛 서버는 이 이름을 아직 안다.
+        ("namesync", Some(base::cmdline::RETIRED_NAMESYNC_NOTICE)),
+        ("nsync", Some(base::cmdline::RETIRED_NAMESYNC_NOTICE)),
+        ("namesync-auto off", Some(base::cmdline::RETIRED_NAMESYNC_NOTICE)),
     ];
     for (road_name, road) in roads {
         for (line, notice) in cases {
@@ -10206,7 +10148,8 @@ fn removed_token_names_and_rec_keep_their_command_line_behavior() {
 
 /// 옛 서버가 기능 표면에 실은 은퇴한 이름은 **팔레트·선택지·`:settings` 링크에서 빠진다**
 /// (pytmux-934) — 정본 클라는 제 판의 기능 표를 읽으니 옛 서버에 붙어도 그 줄을 안 싣는다.
-/// 양성 대조군: 같은 표면의 산 이름(`claude-detail`·`mdir`·`claude-auto-yes`)은 남는다.
+/// 양성 대조군: 같은 표면의 산 이름(`claude-detail`·`ncd`·`claude-auto-yes`)은 남는다.
+/// (파일 관리자 `mdir` 은 pytmux-1057 에서 은퇴해 빠지는 쪽으로 넘어갔다.)
 ///
 /// 뮤테이션: `session.rs` 의 `drop_retired` 를 건너뛰면(원표면 그대로) 떨어진다.
 #[test]
@@ -10218,8 +10161,8 @@ fn an_old_server_s_retired_feature_commands_leave_the_palette() {
     view.pump_headless();
     let surface = view.state.plugin_surface();
     let names: Vec<&str> = surface.commands.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["claude-detail", "mdir"], "팔레트에 남는 기능 명령");
-    assert_eq!(surface.noarg, ["claude-detail", "mdir"]);
+    assert_eq!(names, ["claude-detail", "ncd"], "팔레트에 남는 기능 명령");
+    assert_eq!(surface.noarg, ["claude-detail", "ncd"]);
     let options: Vec<&str> = surface.command_options.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(options, ["claude-auto-yes"], "선택지 명령");
     assert!(surface.settings.is_empty(), "은퇴한 화면으로 가는 링크 줄: {:?}", surface.settings);
@@ -10417,13 +10360,13 @@ fn plugin_menu_rows_come_from_the_server() {
     let messages = || vec![layout_one_pane(), status_with_plugin_surface()];
     let painted = painted_after(messages(), &keys);
     assert!(painted.iter().any(|text| text == "도구"), "{painted:?}");
-    assert!(!painted_contains(&painted, "파일 관리자 ▤"));
+    assert!(!painted_contains(&painted, "디렉토리 트리 ▤"));
 
     // 패널 → 레이아웃 → 탭 → 도구(옛 «플러그인» · D6). 목록을 펴면 서버가 준 문구가 보인다.
     keys.extend([(Key::Right, Mods::NONE); 3]);
     keys.push((Key::Down, Mods::NONE));
     let inside = painted_after(messages(), &keys);
-    assert!(painted_contains(&inside, "파일 관리자 ▤"), "{inside:?}");
+    assert!(painted_contains(&inside, "디렉토리 트리 ▤"), "{inside:?}");
 
     let (mut view, tx, sent) = harness();
     for msg in messages() {
@@ -10436,7 +10379,7 @@ fn plugin_menu_rows_come_from_the_server() {
     view.pump_headless();
     assert_eq!(view.screens.top(), None);
     assert!(sent.lock().unwrap().iter().any(|o| matches!(
-        o, Outgoing::Command(Command::PluginOpen { name, args }) if name == "mdir" && args.is_empty()
+        o, Outgoing::Command(Command::PluginOpen { name, args }) if name == "ncd" && args.is_empty()
     )));
 }
 
@@ -10737,16 +10680,15 @@ fn a_plugin_command_goes_to_the_server_by_name_not_by_our_guess() {
     //
     //   이제 **이름만 보낸다**(`plugin_cmd`). 어느 갈래인지는 플러그인이 알고, 그 표를
     //   우리가 들면 서버와 갈린다 — 갈린 순간 명령은 조용히 죽는다.
-    //   화면인 이름(`mdir`)도 같은 길로 간다: 서버가 화면 경로로 넘어간다.
+    //   화면인 이름(`ncd`)도 같은 길로 간다: 서버가 화면 경로로 넘어간다.
     let sent = sent_after(
         vec![layout_one_pane(), status_with_plugin_surface()],
         &[
             (Key::Escape, Mods::NONE),
             (Key::Char(':'), Mods::NONE),
-            (Key::Char('m'), Mods::NONE),
+            (Key::Char('n'), Mods::NONE),
+            (Key::Char('c'), Mods::NONE),
             (Key::Char('d'), Mods::NONE),
-            (Key::Char('i'), Mods::NONE),
-            (Key::Char('r'), Mods::NONE),
             (Key::Enter, Mods::NONE),
         ],
     );
@@ -10755,7 +10697,7 @@ fn a_plugin_command_goes_to_the_server_by_name_not_by_our_guess() {
         .iter()
         .find(|f| f["action"] == "plugin_cmd")
         .unwrap_or_else(|| panic!("plugin_cmd 가 안 나갔다: {frames:?}"));
-    assert_eq!(open["name"], "mdir");
+    assert_eq!(open["name"], "ncd");
     // ⚠ **우리가 갈래를 정하지 않는다**는 것이 이 오라클의 요점이다 — 화면인 이름에도
     //    `plugin_open` 을 직접 치지 않는다(치면 상태형 이름에서 다시 죽는다).
     assert!(
@@ -11026,7 +10968,7 @@ fn a_stacked_panel_closes_back_onto_the_panel_it_was_opened_from() {
     // 그 판이 온다 — 그 안에서 커서를 옮겨 둔다.
     view.handle_key(Key::Char('s'), Mods::NONE);
     let detail: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "p4-describe", "kind": "form", "title": "상세",
+        "t": "plugin_screen", "id": "p4-describe", "kind": "list", "title": "상세",
         "hint": "Esc 닫기", "keys": {"enter": "toggle"},
         "rows": [
             {"key": "a", "label": "하나", "cols": ["●"]},
@@ -11094,7 +11036,7 @@ fn a_panel_stacked_by_a_spec_key_closes_back_onto_the_cursor_it_was_opened_from(
         "스펙 키가 고른 줄로 액션을 안 냈다"
     );
     let detail: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "p4-describe", "kind": "form", "title": "상세",
+        "t": "plugin_screen", "id": "p4-describe", "kind": "list", "title": "상세",
         "hint": "Esc 닫기", "keys": {"enter": "toggle"},
         "rows": [
             {"key": "a", "label": "하나", "cols": ["●"]},
@@ -11347,7 +11289,7 @@ fn a_text_panel_that_fits_does_not_advertise_scrolling() {
     //    통과한다(부정 단언만 있는 오라클의 함정 — 이 저장소가 두 번 겪었다).
     let spec = |lines: usize| -> ServerMessage {
         serde_json::from_value(serde_json::json!({
-            "t": "plugin_screen", "id": "mdir", "kind": "text", "title": "파일",
+            "t": "plugin_screen", "id": "p4changes", "kind": "text", "title": "파일",
             "hint": "Esc 닫기", "scroll_hint": "↑↓ 스크롤",
             "text": (1..=lines).map(|n| format!("줄{n}\n")).collect::<String>(),
             "note": "", "keys": {}
@@ -11446,7 +11388,7 @@ fn a_kind_we_cannot_draw_says_so_instead_of_showing_an_empty_panel() {
     //   지금은 스펙에 없는 모양(`tree`)으로 잰다 — 재는 것은 특정 모양이 아니라
     //   "모르는 모양을 말하는가"다.
     let unknown: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "tree",
+        "t": "plugin_screen", "id": "ncd", "kind": "tree",
         "title": "트리", "hint": "", "rows": [], "text": "", "note": "", "keys": {}
     }))
     .unwrap();
@@ -11567,39 +11509,6 @@ fn the_arrow_keys_fold_and_unfold_instead_of_moving_the_cursor() {
     assert_eq!(action["input"], "/home/me");
 }
 
-fn claude_settings_form_screen() -> ServerMessage {
-    // 서버가 켬/끔을 로케일 불문 고정 기호로 낸다(`screenspec.py` `pscreen.spec_on_mark`
-    // /`_off_mark` = "●"/"○") — 순환값(예: 반복 알림 초)은 숫자 그대로 남는다.
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-settings", "kind": "form",
-        "title": "Claude settings", "hint": "",
-        "rows": [
-            {"key": "autoresume", "label": "자동재개", "cols": ["●"]},
-            {"key": "prompt_clear", "label": "프롬프트 자동비움", "cols": ["○"]},
-            {"key": "repeat_alert", "label": "반복 알림", "cols": ["5"]}
-        ],
-        "selected": 0, "note": "", "keys": {"enter": "toggle"}
-    }))
-    .unwrap()
-}
-
-#[test]
-fn on_off_form_values_draw_as_a_native_toggle_not_the_raw_glyph() {
-    // pytmux-182 ⑵ — 값이 그냥 글자로 찍히던 자리를 네이티브 토글 그림으로 바꿨다.
-    // 켜짐/꺼짐 둘 다 "●"/"○" 원문 글자로는 더 이상 안 그려져야 한다(그림으로 바뀌었다는
-    // 뜻) — 반면 순환값("5")은 종전대로 글자로 남는다.
-    let painted = painted_after(vec![layout_one_pane(), claude_settings_form_screen()], &[]);
-    assert!(painted_contains(&painted, "자동재개"), "이름조차 안 그려졌다: {painted:?}");
-    assert!(
-        !painted_contains(&painted, "●") && !painted_contains(&painted, "○"),
-        "켬/끔이 그림이 아니라 아직 글자로 그려진다: {painted:?}"
-    );
-    assert!(
-        painted_contains(&painted, "5"),
-        "순환값(글자여야 한다)이 사라졌다: {painted:?}"
-    );
-}
-
 #[test]
 fn a_letter_the_spec_does_not_declare_is_ignored_not_a_close() {
     // ⚠ 종전엔 표에 없는 글자가 판을 닫았다(`press_list` 의 `_ => close_top()`) — 정본
@@ -11616,9 +11525,9 @@ fn a_letter_the_spec_does_not_declare_is_ignored_not_a_close() {
 }
 
 #[test]
-fn a_table_spec_draws_its_columns() {
+fn a_list_spec_draws_its_columns() {
     let table: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "x", "kind": "table", "title": "표", "hint": "",
+        "t": "plugin_screen", "id": "x", "kind": "list", "title": "표", "hint": "",
         "rows": [{"key": "a", "label": "이름", "cols": ["10KB", "2026/08/01"]}],
         "text": "", "note": "", "selected": 0, "keys": {}
     }))
@@ -11630,14 +11539,14 @@ fn a_table_spec_draws_its_columns() {
 
 /// 줄의 **칸**은 우리 로케일로 그린다 — 이름은 그대로 둔다(2026-08-02p).
 ///
-/// `mdir` 을 카탈로그로 옮기고 나서도 여기가 빠져 있으면 영어 사용자에게 `<상위>` 가
+/// 기능의 글을 카탈로그로 옮기고 나서도 여기가 빠져 있으면 영어 사용자에게 `<상위>` 가
 /// 한국어로 뜬다: 서버는 **자기** 로케일로 스펙을 짓기 때문이다(`title`·`hint`·`note`
 /// 만 `say_*` 를 거치고 있었다). 배선을 되돌리는 변이(`say_cols()` → `cols`)를 이
 /// 오라클이 잡는다.
 #[test]
 fn a_rows_columns_are_drawn_in_our_locale_but_its_name_is_not() {
     let table: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "table",
+        "t": "plugin_screen", "id": "p4changes", "kind": "list",
         "title": "표", "hint": "",
         // 이름이 하필 카탈로그의 말과 같아도 그대로 그린다 — 그런 이름의 파일이 있다.
         "rows": [{"key": "..", "label": "빈 디렉터리입니다", "cols": ["<상위>"]}],
@@ -11657,60 +11566,9 @@ fn a_rows_columns_are_drawn_in_our_locale_but_its_name_is_not() {
     );
 }
 
-#[test]
-fn a_prompt_spec_uses_the_native_ask_and_sends_the_typed_answer() {
-    // 물음은 이 클라가 이미 잘하는 일이다 — 플러그인이 물었다고 화면을 한 벌 더 만들면
-    // 되돌릴 수 없는 것 앞의 규칙이 두 곳에 생긴다.
-    // ⚠ `text` 는 **입력칸 초기값**이다(아래 오라클) — 빈 칸에서 시작하는 물음이라
-    //    여기서는 비워 둔다.
-    let ask: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "prompt",
-        "title": "새 이름", "hint": "", "rows": [], "text": "", "note": "",
-        "selected": 0, "keys": {"enter": "rename"}
-    }))
-    .unwrap();
-    let sent = sent_after(
-        vec![layout_one_pane(), ask],
-        &[
-            (Key::Char('h'), Mods::NONE),
-            (Key::Char('i'), Mods::NONE),
-            (Key::Enter, Mods::NONE),
-        ],
-    );
-    let frames: Vec<serde_json::Value> = sent.iter().map(|o| o.to_frame()).collect();
-    let action = frames
-        .iter()
-        .find(|f| f["action"] == "plugin_action")
-        .unwrap_or_else(|| panic!("답이 안 돌아갔다: {frames:?}"));
-    assert_eq!(action["do"], "rename");
-    assert_eq!(action["input"], "hi");
-}
-
-#[test]
-fn a_prompt_spec_seeds_the_input_with_what_the_plugin_sent() {
-    // pytmux-35: **고치는 화면**의 물음은 지금 값에서 시작해야 한다. 안 그러면 규칙
-    // 하나를 손보려고 전체를 다시 쳐야 하고, 그건 '편집'이 아니라 '덮어쓰기'다
-    // (`namesync` 의 경로·키워드가 그 부류다).
-    let ask: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "namesync", "kind": "prompt",
-        "title": "이름 동기화", "hint": "", "rows": [],
-        "text": "한국어로 답할 것", "note": "", "selected": 0,
-        "keys": {"enter": "save"}
-    }))
-    .unwrap();
-    // 초기값 뒤에 한 글자를 더 치고 확정한다 — 초기값이 안 실렸으면 답은 `!` 뿐이다.
-    let sent = sent_after(
-        vec![layout_one_pane(), ask],
-        &[(Key::Char('!'), Mods::NONE), (Key::Enter, Mods::NONE)],
-    );
-    let frames: Vec<serde_json::Value> = sent.iter().map(|o| o.to_frame()).collect();
-    let action = frames
-        .iter()
-        .find(|f| f["action"] == "plugin_action")
-        .unwrap_or_else(|| panic!("답이 안 돌아갔다: {frames:?}"));
-    assert_eq!(action["do"], "save");
-    assert_eq!(action["input"], "한국어로 답할 것!");
-}
+// (글을 받는 물음 `prompt` 의 시험 둘 — 답이 그 화면의 액션으로 돌아간다 · 입력칸이 스펙의 초기값에서
+//  시작한다(pytmux-35) — 은 pytmux-1056 에서 그 갈래와 함께 걷었다. 그 모양을 내던 마지막 화면이 이름
+//  동기화 규칙 편집기였다.)
 
 // ── P3 — 오버레이는 클라만 아는 사실이고, 그림은 서버가 준다 ────────────────────
 
@@ -11968,10 +11826,10 @@ fn the_status_badge_still_toggles_after_the_panel_can_close_it() {
 
 // ── P6 — 스펙이 물음 문구와 커서 자리를 정한다 ──────────────────────────────────
 
-fn mdir_table_screen(selected: usize) -> ServerMessage {
+fn spec_table_screen(selected: usize) -> ServerMessage {
     serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "table",
-        "title": "파일 관리자 — /tmp/x", "hint": "(Enter 열기)",
+        "t": "plugin_screen", "id": "p4changes", "kind": "list",
+        "title": "목록 — /tmp/x", "hint": "(Enter 열기)",
         "rows": [
             {"key": "/tmp", "label": "   ..", "cols": ["<상위>"]},
             {"key": "/tmp/x/sub", "label": "  sub/", "cols": ["<DIR>", "2026/08/02 01:00"]},
@@ -11988,7 +11846,7 @@ fn a_plugin_ask_shows_the_question_the_plugin_wrote() {
     // 되돌릴 수 없는 것 앞에서 "플러그인이 물었다:" 한 줄만 보이면, 사람은 **무엇이
     // 사라지는지 모른 채** 누른다. 문구의 주인은 스펙이다(`title` → 물음 · `note` → 상세).
     let ask: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "confirm",
+        "t": "plugin_screen", "id": "p4changes", "kind": "confirm",
         "title": "2개를 지웁니다 — 되돌릴 수 없습니다", "hint": "", "rows": [],
         "text": "", "note": "a.txt, b.txt", "selected": 0, "keys": {"enter": "apply"}
     }))
@@ -12014,7 +11872,7 @@ fn a_plugin_screen_puts_the_cursor_where_the_spec_says() {
     // 어디에 커서를 놓아야 하는지는 **만든 쪽**이 알고, 그 칸이 `selected` 다.
     // 이 배선이 없던 동안 그 칸은 아무도 안 읽는 죽은 칸이었다.
     let sent = sent_after(
-        vec![layout_one_pane(), mdir_table_screen(2)],
+        vec![layout_one_pane(), spec_table_screen(2)],
         &[(Key::Char('t'), Mods::NONE)],
     );
     let frames: Vec<serde_json::Value> = sent.iter().map(|o| o.to_frame()).collect();
@@ -12034,13 +11892,13 @@ fn a_detail_screen_does_not_steal_the_place_you_were_at() {
     // 글 화면(상세)은 고르는 화면이 아니다 — 거기서 커서를 건드리면 `Esc` 로 목록에
     // 돌아왔을 때 자리를 잃는다(`selected` 를 무턱대고 따르면 생기는 반대쪽 결함).
     let detail: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "text",
+        "t": "plugin_screen", "id": "p4changes", "kind": "text",
         "title": "a.txt", "hint": "", "rows": [], "text": "가나다",
         "note": "", "selected": 0, "keys": {}
     }))
     .unwrap();
     let sent = sent_after(
-        vec![layout_one_pane(), mdir_table_screen(2), detail],
+        vec![layout_one_pane(), spec_table_screen(2), detail],
         &[(Key::Escape, Mods::NONE), (Key::Char('d'), Mods::NONE)],
     );
     let frames: Vec<serde_json::Value> = sent.iter().map(|o| o.to_frame()).collect();
@@ -12058,7 +11916,7 @@ fn a_detail_screen_does_not_steal_the_place_you_were_at() {
 fn cancelling_a_plugin_confirm_does_nothing_at_all() {
     // 기본이 '아니오'인 화면이다 — 취소가 곧 "아무 일도 안 일어남"이라야 한다.
     let ask: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "confirm",
+        "t": "plugin_screen", "id": "p4changes", "kind": "confirm",
         "title": "삭제", "hint": "", "rows": [], "text": "정말 지울까?", "note": "",
         "selected": 0, "keys": {"enter": "delete"}
     }))
@@ -13585,27 +13443,27 @@ fn palette_tab_completes_a_rendered_server_command_in_its_category() {
     tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
     tx.send(LinkEvent::Message(Box::new(status_with_plugin_surface()))).unwrap();
     view.pump_headless();
-    palette_typed(&mut view, "mdi");
+    palette_typed(&mut view, "ncd");
     let category = "설정/기타";
     let cat = view.screens.surface().palette_cats().iter().position(|&cat| cat == category).unwrap();
     for _ in 0..=cat {
         view.handle_key(Key::Right, Mods::NONE);
     }
     assert_eq!(view.screens.palette_cat(), Some(category));
-    assert!(panel_text(&view, Screen::Commands).contains("mdir"));
-    let hits = view.palette_hits(Some(category), "mdi");
+    assert!(panel_text(&view, Screen::Commands).contains("ncd"));
+    let hits = view.palette_hits(Some(category), "ncd");
     let highlighted = hits[view.screens.selected()];
     assert!(matches!(highlighted, PaletteHit::Feature(_)));
     view.handle_key(Key::Tab, Mods::NONE);
-    assert_eq!(view.screens.typed(), "mdir ");
+    assert_eq!(view.screens.typed(), "ncd ");
     assert_eq!(view.screens.palette_cat(), Some(category));
-    assert!(panel_text(&view, Screen::Commands).contains("> mdir _"));
-    let hits = view.palette_hits(Some(category), "mdir");
+    assert!(panel_text(&view, Screen::Commands).contains("> ncd _"));
+    let hits = view.palette_hits(Some(category), "ncd");
     assert_eq!(hits[view.screens.selected()], highlighted);
     view.handle_key(Key::Enter, Mods::NONE);
     view.pump_headless();
     assert!(sent.lock().unwrap().iter().any(|o| {
-        matches!(o, Outgoing::Command(Command::PluginCmd { name, args }) if name == "mdir" && args.is_empty())
+        matches!(o, Outgoing::Command(Command::PluginCmd { name, args }) if name == "ncd" && args.is_empty())
     }));
 }
 
@@ -16871,44 +16729,8 @@ fn the_panel_is_still_handed_to_the_box_that_pins_it() {
     );
 }
 
-// ── 다열 판의 한 칸(설계 §4.3 `panel` · pytmux-126) ───────────────────────────
-
-#[test]
-fn a_panel_cell_pins_the_extra_column_to_the_right_edge() {
-    // 크기를 오른자리에 세우는 것이 요점이다 — 왼쪽에 붙이면 이름 길이에 따라 숫자가
-    // 들쭉날쭉해 **열끼리 비교가 안 된다**(정본 `_item_segment` 와 같은 짜임).
-    let cell = SessionView::panel_cell("a.txt", "3B", 16);
-    assert_eq!(proto::footer::width(&cell), 16, "칸이 폭에 안 맞는다: {cell:?}");
-    assert!(cell.starts_with("a.txt"), "{cell:?}");
-    assert!(cell.ends_with("3B"), "{cell:?}");
-}
-
-#[test]
-fn a_panel_cell_cuts_the_name_not_the_number() {
-    // 크기를 자르면 그 숫자가 **거짓**이 되지만, 이름은 잘려도 `…` 가 그 사실을 말한다.
-    let cell = SessionView::panel_cell("아주아주긴이름.txt", "12.3M", 14);
-    assert!(cell.ends_with("12.3M"), "숫자를 잘랐다: {cell:?}");
-    assert!(cell.contains('…'), "이름을 자르고도 표식이 없다: {cell:?}");
-    assert!(proto::footer::width(&cell) <= 14, "{cell:?}");
-}
-
-#[test]
-fn a_panel_cell_that_cannot_hold_both_keeps_the_name() {
-    // 자리가 없으면 **이름이 남는다** — 골라야 하는 화면에서 이름이 사라지면 그 줄은
-    // 아무것도 아니게 된다(크기는 커서 줄의 다른 자리에서도 볼 수 있다).
-    let cell = SessionView::panel_cell("a.txt", "1.5G", 5);
-    assert!(proto::footer::width(&cell) <= 5, "{cell:?}");
-    assert!(!cell.contains("1.5G"), "{cell:?}");
-}
-
-#[test]
-fn a_panel_cell_without_an_extra_column_is_just_the_name() {
-    // `..` 줄처럼 칸이 없는 것도 있다 — 그때 오른쪽에 빈 공백만 남기면 그만이다.
-    let cell = SessionView::panel_cell("..", "", 8);
-    assert_eq!(proto::footer::width(&cell), 8, "{cell:?}");
-    assert!(cell.starts_with(".."), "{cell:?}");
-}
-
+// (다열 판 `panel` 의 한 칸 짜기(`panel_cell`) 시험 넷은 pytmux-1057 에서 그 모양과 함께 걷었다 —
+//  그 모양을 내던 화면이 은퇴한 파일 관리자 하나였다.)
 
 /// 판 바닥 안내줄은 **잘리는 대신 접힌다**(pytmux-371 ⓐ).
 ///
@@ -17076,10 +16898,10 @@ fn home_then_enter_picks_the_first_row() {
 // 여전히 그 줄을 보이므로 스크린샷 대조도 「있다」로 읽고, 단위 오라클은 값이 옳은지만
 // 잰다 — 같은 값을 **두 번** 그리는 것은 둘 다 초록이다.
 //
-// 실제로 그랬다: `mdir` 판의 볼륨 머리줄을 `"panel"` 갈래가 고정폭·시안으로 그리고
-// 있었는데(CL 73249), 토큰 판의 공유 머리줄(pytmux-419 ②)이 **공통 크롬**으로 서면서
-// (CL 74528) 그 판정을 안 봐 같은 줄이 UI 글꼴·DIM 으로 한 번 더 떴다. 정본 mdir 은
-// 그 줄을 판 안에 한 줄만 그리므로 ⓖ3(전면 1:1 대조)의 갈림이기도 하다.
+// 실제로 그랬다: 파일 관리자(`mdir` · pytmux-1057 에서 은퇴) 판의 볼륨 머리줄을 `"panel"` 갈래가
+// 고정폭·시안으로 그리고 있었는데(CL 73249), 토큰 판의 공유 머리줄(pytmux-419 ②)이 **공통
+// 크롬**으로 서면서 (CL 74528) 그 판정을 안 봐 같은 줄이 UI 글꼴·DIM 으로 한 번 더 떴다. 그
+// 갈래는 걷혔지만 자는 남긴다 — 다음에 제 머리줄을 그리는 갈래가 생기면 같은 자리를 밟는다.
 //
 // ⚠ 재는 것은 **배선**이다(이 크레이트에는 그린 것을 되읽는 하네스가 없다 — 위
 // §원문 가드의 사정 그대로). 그래서 "같은 스펙 칸을 두 자리가 그리나"까지만 잰다.
@@ -17192,9 +17014,7 @@ fn a_shared_chrome_line_is_not_drawn_again_by_a_kind_arm() {
                 "`{field}` 를 공통 크롬과 `\"{kind}\"` 갈래가 **둘 다** 그린다 — \
                  그 화면에서는 같은 줄이 두 번 뜬다.\n\
                  둘 중 하나를 지우거나, 공통 쪽 조건에 `spec.kind != \"{kind}\"` 를 넣을 것.\n\
-                 (갈래가 제 서식으로 그려야 하는 줄이면 공통 쪽이 빠지는 것이 맞다 — \
-                 판의 머리줄은 열 폭에 맞춰 고정폭으로 잘라야 격자와 자리가 맞고, \
-                 판의 기하는 `panel_grid()` 가 그 줄을 이미 세고 있다.)\n\
+                 (갈래가 제 서식으로 그려야 하는 줄이면 공통 쪽이 빠지는 것이 맞다.)\n\
                  공통 크롬의 조건: {cond}"
             );
         }
@@ -17208,21 +17028,22 @@ fn a_shared_chrome_line_is_not_drawn_again_by_a_kind_arm() {
 fn the_duplicate_line_oracle_actually_sees_the_kind_arms() {
     let (_, arms) = plugin_view_parts();
     let names: Vec<&str> = arms.iter().map(|(k, _)| k.as_str()).collect();
-    for want in ["list", "text", "table", "panel", "form"] {
+    for want in ["list", "text"] {
         assert!(
             names.contains(&want),
             "모양 갈래 `{want}` 를 원문에서 못 갈랐다 — 위 오라클이 헛돈다: {names:?}"
         );
     }
     // 갈래 몸통이 **머리만** 잡혔으면(자르기가 깨졌으면) 역시 헛돈다.
-    let panel = arms.iter().find(|(k, _)| k == "panel").map(|(_, b)| b.len()).unwrap_or(0);
-    assert!(panel > 500, "`\"panel\"` 갈래의 몸통이 {panel}자다 — 자르기가 깨졌다");
+    // (표본은 `list` 다 — 종전 표본 `table`·`panel` 갈래는 pytmux-1056 · 1057 에서 걷었다.)
+    let list = arms.iter().find(|(k, _)| k == "list").map(|(_, b)| b.len()).unwrap_or(0);
+    assert!(list > 500, "`\"list\"` 갈래의 몸통이 {list}자다 — 자르기가 깨졌다");
 }
 
 // ── 띠 없는 판의 **높이**는 줄 수를 따른다 · pytmux-518 ─────────────────────────────
 //
 // 토큰 팝업의 탭 가족 판(줄 수와 무관하게 예산 높이 — `pad_family_rows`)은 pytmux-885 ·
-// 토큰 은퇴 B6 에서 걷혔다. 남는 판(mdir·ncd·p4changes)은 종전대로 내용만큼이다.
+// 토큰 은퇴 B6 에서 걷혔다. 남는 판(ncd·p4changes)은 종전대로 내용만큼이다.
 //
 // 재는 것은 **판이 실제로 칠한 면**의 세로다(pytmux-373 의 오라클과 같은 자 —
 // 줄 수만 세면 「줄 수는 같은데 픽셀이 다르다」를 통과시킨다). 가로는 시험 글꼴이 0폭이라
@@ -17269,7 +17090,7 @@ fn plugin_panel_height(spec: ServerMessage) -> f32 {
 
 #[test]
 fn a_panel_without_tabs_still_follows_its_row_count() {
-    // 목록 판(mdir·ncd·p4changes)은 내용만큼이다 — 걷은 가족 판의 예산 채움이 남아 있으면
+    // 목록 판(ncd·p4changes)은 내용만큼이다 — 걷은 가족 판의 예산 채움이 남아 있으면
     // 그 판들의 모양이 조용히 바뀐다.
     let tall = plugin_panel_height(family_spec("list", 6));
     let short = plugin_panel_height(family_spec("list", 2));
@@ -18273,7 +18094,7 @@ fn an_ime_commit_goes_as_typed_input_not_as_a_paste_known_divergence() {
 
 fn canon_keys_spec() -> ServerMessage {
     serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "mdir", "kind": "list", "title": "파일 관리자",
+        "t": "plugin_screen", "id": "ncd", "kind": "list", "title": "디렉토리 트리",
         "hint": "F10=트리", "text": "", "note": "",
         "keys": {"enter": "into", "space": "tag", "insert": "copy", "delete": "delete",
                  "backspace": "up", "shift-enter": "newpane", "ctrl-o": "newpane",
@@ -18401,7 +18222,7 @@ fn a_typeahead_miss_asks_the_server_once_with_the_query() {
 #[test]
 fn escaping_a_panel_with_on_close_tells_the_server() {
     let spec: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "namesync", "kind": "table", "title": "규칙",
+        "t": "plugin_screen", "id": "rules", "kind": "list", "title": "규칙",
         "hint": "", "text": "", "note": "", "keys": {"enter": "addcwd"},
         "on_close": "save", "rows": [{"key": "0", "label": "a/b", "cols": []}]
     }))

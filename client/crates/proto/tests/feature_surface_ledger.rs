@@ -29,16 +29,25 @@ const AXIS_FLOOR: &[(&str, usize)] = &[
     // pytmux-884(토큰 은퇴 B5): 토큰 팝업·한도 판·모델 고르개·경고 탭의 입구 다섯이 빠지고
     // 사용량 다시 부르기 하나가 들어 24 — 하한은 «생성기가 헛돌았나» 를 재는 바닥이다.
     // pytmux-930: REC 정보 판의 입구(`show_capture_info`)가 빠져 23.
-    ("entry", 23),
+    // pytmux-1057: 파일 관리자(mdir)의 요청 입구 넷(`request_mdir_list/_op/_view/_arc`)이 빠져 19.
+    // pytmux-1056: 이름 동기화 규칙 편집기의 입구(`open_namesync`)가 빠져 18.
+    ("entry", 18),
     // pytmux-930: REC 의 수명 칸(종료 때 캡처 닫기 `server_shutdown` 등)이 빠져 32.
-    ("life", 32),
+    // pytmux-1056: 이름 동기화의 수명 칸 다섯(패널 초기화·직렬화·복원 · 옵션 읽기·쓰기)과 Claude 의
+    // `pane_osc`(cc-title 표식 — 이름 동기화만 쓰던 것)가 빠져 28.
+    ("life", 28),
     ("io", 33),
     // pytmux-930: 상태줄 배지 표(`featurecalls_screens.BADGES`)에서 rec 가 빠져 13.
-    ("screens", 13),
+    // pytmux-1057: «판이 닫혔다» 를 듣는 길(`plugin_screen_closed` · 듣는 기능이 mdir 하나였다)이 빠져 12.
+    ("screens", 12),
     // pytmux-930: 이름/id 라우팅 표(`featurecalls_screens._MODULES`)에서 rec 가 빠져 19.
-    ("route", 19),
+    // pytmux-1057: mdir 의 판 담당 줄(`SCREEN_OWNERS`)과 `SCREEN_CLOSED` 표가 빠져 17.
+    // pytmux-1056: 화면 주인 표(`SCREEN_OWNERS`)에서 이름 동기화가 빠져 16.
+    ("route", 16),
     // pytmux-884: 토큰 판 일곱(일별·기간·세션·머신·한도·경고 이력·모델)이 빠져 14.
-    ("screen", 14),
+    // pytmux-1057: mdir 의 판 셋(`mdir`·`mdir-arc`·`mdir-ow`)이 빠져 11.
+    // pytmux-1056: 이름 동기화의 판 둘(규칙 표 `namesync` · 규칙 폼 `namesync-form`)이 빠져 9.
+    ("screen", 9),
     ("golden", 900),
 ];
 

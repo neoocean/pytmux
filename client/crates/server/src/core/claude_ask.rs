@@ -8,13 +8,12 @@ use super::claude_work::{self as work, Key, Report, TurnsDone};
 use super::hub::Timer;
 use super::state::Core;
 use crate::cmd::args::{int_or, py_str, text};
-use crate::cmd::claude::echo;
 use crate::cmd::search::notice;
 use crate::cmd::{ClientId, Host, SpawnReq};
 use crate::features::claude::prompthistory as ph;
 use crate::features::claude::screenspec::{self as spec, Action, Panel};
 use crate::features::claude::turnspanel::{self as turns, Found, read_tail};
-use crate::features::claude::{marks, namesync, resume};
+use crate::features::claude::{marks, resume};
 use crate::tree::{Leaf, PaneId, SessionId};
 
 type Msg = Map<String, Value>;
@@ -28,7 +27,6 @@ const COPY_MAX: usize = turns::CLIP_MAX;
 pub struct Screens {
     /// 판을 열 때 받은 패널(`claude_perm_pane` · `claude_rc_pane` · `claude_turns_pane`).
     state: Msg,
-    editor: namesync::Editor,
     /// 세션 목록에서 id → (폴더, 제목).
     sessions: Vec<Value>,
     turns: Option<TurnsAsk>,
@@ -58,11 +56,11 @@ enum Want {
 pub fn owns(req: &Value) -> bool {
     if req["do"] == "open" {
         let Some(name) = req["name"].as_str() else { return false };
-        let lists: [&[&str]; 4] = [&turns::NAMES, &ph::NAMES, &namesync::NAMES, &resume::NAMES];
+        let lists: [&[&str]; 3] = [&turns::NAMES, &ph::NAMES, &resume::NAMES];
         return Panel::by_name(name).is_some() || lists.iter().any(|l| l.contains(&name));
     }
     let Some(id) = req["id"].as_str() else { return false };
-    [turns::LIST, turns::DETAIL, ph::SCREEN, namesync::SCREEN, namesync::FORM, resume::SCREEN].contains(&id)
+    [turns::LIST, turns::DETAIL, ph::SCREEN, resume::SCREEN].contains(&id)
         || Panel::by_name(id).is_some_and(|p| p.id() == id)
 }
 
@@ -112,10 +110,6 @@ impl Core {
                     let m = self.jump_failed(pane);
                     self.hub.send_now(id, &m);
                 }
-            }
-            "namesync_get" => {
-                let r = self.name_config(s);
-                self.hub.send_now(id, &echo(msg, r));
             }
             "claude_list_sessions" => self.list_sessions(id, Some(msg.get("_req_token").cloned())),
             "claude_resume_session" => {
@@ -209,14 +203,6 @@ impl Core {
         notice("warn", key, base::i18n::t(ko), &[])
     }
 
-    fn name_config(&self, s: SessionId) -> Value {
-        let cwd = self.pane_in(s, None).and_then(|p| self.hub.claude.panes.get(&p)?.name.cwd.clone());
-        json!({
-            "t": "namesync_config", "rules": self.options.get("namesync_rules"),
-            "host": namesync::host(), "os": namesync::os(), "cwd": cwd.unwrap_or_default(),
-        })
-    }
-
     /// `token` 이 있으면 `claude_sessions` 로, 없으면 판으로 답한다.
     fn list_sessions(&mut self, client: ClientId, token: Option<Option<Value>>) {
         work::once(&self.hub.core, "claude-sessions", move || {
@@ -270,8 +256,6 @@ impl Core {
             self.turns_screen(id, s, req, order)
         } else if has(&ph::NAMES, &[ph::SCREEN]) {
             self.history_screen(id, s, req)
-        } else if has(&namesync::NAMES, &[namesync::SCREEN, namesync::FORM]) {
-            self.names_screen(id, s, req)
         } else if has(&resume::NAMES, &[resume::SCREEN]) {
             self.resume_screen(id, s, req)
         } else {
@@ -368,23 +352,6 @@ impl Core {
             }
             _ => None,
         }
-    }
-
-    fn names_screen(&mut self, id: ClientId, s: SessionId, req: &Value) -> Option<Vec<Value>> {
-        let cwd = self.pane_in(s, None).and_then(|p| self.hub.claude.panes.get(&p)?.name.cwd.clone());
-        let editor = &mut self.hub.claude.clients.entry(id).or_default().editor;
-        let rules = &self.options.namesync_rules;
-        if req["do"] == "open" {
-            return Some(vec![editor.open(rules)]);
-        }
-        let done = editor.action(req, rules, &cwd.unwrap_or_default())?;
-        let mut out = done.replies;
-        if let Some(rules) = done.save {
-            self.options.namesync_rules = rules;
-            self.hub.save_options(&self.options.to_json());
-            out.extend(namesync::saved(self.options.namesync_rules.len()));
-        }
-        Some(out)
     }
 
     // ── 프롬프트 기록 ────────────────────────────────────────────────────
@@ -590,10 +557,14 @@ mod tests {
 
     #[test]
     fn claude_screens_are_told_apart_from_the_others() {
-        for n in ["claude-turns", "ph", "nsync", "cr", "pc-queue"] {
+        for n in ["claude-turns", "ph", "cr", "pc-queue"] {
             assert!(owns(&json!({"do": "open", "name": n})), "{n}");
         }
-        assert!(owns(&json!({"do": "close", "id": "namesync-form"})));
+        assert!(owns(&json!({"do": "close", "id": "prompt-history"})));
+        // 이름 동기화의 규칙 판은 은퇴했다(pytmux-1056). 이름은 그보다 앞에서 은퇴 안내로 답한다.
+        for gone in [json!({"do": "open", "name": "nsync"}), json!({"do": "close", "id": "namesync-form"})] {
+            assert!(!owns(&gone), "{gone}");
+        }
         assert!(!owns(&json!({"do": "open", "name": "ncd"})));
         assert!(!owns(&json!({"do": "close", "id": "close-busy"})));
     }

@@ -124,7 +124,6 @@ $scenes = [ordered]@{
 
   # ── 플러그인 화면(정본에만 있는 것들) ─────────────────────────────────────────
   "ncd"           = @("^b:", "ncd{ENTER}", "~4")
-  "mdir"          = @("^b:", "mdir{ENTER}", "~4")
   "p4changes"     = @("^b:", "p4-show-submitted-changelists{ENTER}", "~8")
 }
 

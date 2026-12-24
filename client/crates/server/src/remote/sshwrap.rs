@@ -41,13 +41,15 @@ fi
 # 패널 ssh 목적지 in-band 기록(NESTED_ATTACH §4 NEST_DEST): provenance 토큰(머리줄,
 # 서버가 패널 env 로 심은 PYTMUX_SSHWRAP_TOK)에 이어 argv 전체를 줄단위 b64 로 실어 DCS 로
 # 바깥 서버에 알린다(목적지 파싱은 서버 파이썬 parse_dest — 래퍼는 ssh 옵션 문법을
-# 모른다). 토큰은 서버가 자기 것과 일치할 때만 기록을 받아들이므로(NEW-1) `cat`·
+# 모른다). argv 의 첫 칸은 프로그램 이름($cmd)이다 — 받는 쪽은 첫 칸을 건너뛰고
+# 읽으므로, 빼고 보내면 인자가 한 칸씩 밀려 목적지가 틀린다(pytmux-1045).
+# 토큰은 서버가 자기 것과 일치할 때만 기록을 받아들이므로(NEW-1) `cat`·
 # 스크롤백 등 패널 env 를 못 읽는 위조 출력은 무시된다. stdout 파이프/리다이렉트를
 # 오염하지 않게 /dev/tty 로만 쓴다 — 실패/부재 시 조용히 생략(기록이 없으면 중첩 자동
 # 승격만 비활성, 거부 폴백은 그대로). 줄단위라 개행 포함 인자는 못 싣는다(병적 — 무시).
 if [ -w /dev/tty ]; then
   _b64=$(printf '%s
-' "$PYTMUX_SSHWRAP_TOK" "$@" | base64 2>/dev/null | tr -d '"#,
+' "$PYTMUX_SSHWRAP_TOK" "$cmd" "$@" | base64 2>/dev/null | tr -d '"#,
     "\r",
     r#"
 ')
@@ -154,6 +156,20 @@ pub fn panel_env(state_dir: &Path, path: Option<&OsStr>) -> Vec<(&'static str, O
         out.push(("PATH", value));
     }
     out
+}
+
+/// 래퍼 기록(토큰 줄 뒤)의 줄들을 [`parse_dest_jump`] 가 읽는 argv 로 만든다 — 정본 `report_argv`.
+///
+/// 래퍼는 자기 이름(`ssh`·`autossh`)을 첫 줄로 싣는다. 옛 래퍼는 인자만 실었고, 그것을 그대로 읽으면
+/// 첫 인자가 프로그램 이름으로 건너뛰어져 목적지가 틀린다(pytmux-1045). 래퍼 파일은 패널을 새로 띄울
+/// 때만 다시 쓰이므로 떠 있는 패널은 옛 파일을 계속 부른다. 그래서 첫 줄이 래퍼 이름이 아니면 `ssh` 를
+/// 앞에 세운다. 옛 래퍼에서 첫 인자가 글자 그대로 `ssh`·`autossh` 인 것은 못 가른다(종전과 같은 결과다).
+pub fn report_argv<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut argv: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
+    if !argv.first().is_some_and(|a| WRAPPED.contains(a)) {
+        argv.insert(0, WRAPPED[0]);
+    }
+    argv
 }
 
 /// ssh 명령줄에서 목적지와 `-J` 값을 뽑는다. 목적지는 첫 비옵션 인자이고, 사용자가 친 글 그대로다.

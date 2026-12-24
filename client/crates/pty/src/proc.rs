@@ -54,6 +54,20 @@ pub fn command_line(pid: u32) -> Option<String> {
     os::process_command_line(pid)
 }
 
+/// `ps` 가 보여 주는 명령줄 한 줄(POSIX). 인자의 경계가 없다 — [`process_argv`] 를 못 읽을 때만 쓴다.
+/// Windows 에서는 늘 `None` 이다([`process_argv`] 가 같은 줄에서 나온다).
+pub fn shown_command_line(pid: u32) -> Option<String> {
+    #[cfg(unix)]
+    {
+        os::shown_command_line(pid)
+    }
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// 명령줄을 인자로 쪼갠 것.
 pub fn process_argv(pid: u32) -> Option<Vec<String>> {
     #[cfg(windows)]

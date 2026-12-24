@@ -1,6 +1,9 @@
 name: release-binaries
 
-# 배포용 GUI 이진 둘(macOS·Windows — 리눅스 선빌드는 2026-12-04 에 없앴다 · pytmux-738)을 러너에서 굽고 `client/build/` 에 커밋한다.
+# 배포용 이진(GUI `pytmux-gui` 와 Rust 서버 `pytmux-server` · macOS·Windows — 리눅스 선빌드는 2026-12-04 에 없앴다 · pytmux-738)을 러너에서 굽고 `client/build/` 에 커밋한다.
+# 서버는 pytmux-1044 에서 더했다 — OS 마다 이진이 둘이라 아티팩트 하나에 파일이 둘씩 실린다.
+# Windows 서버의 번들 ConPTY(`client/build/conpty/`)는 **굽지 않는다** — 해시로 고정한 남의 바이트라
+# 트리에 실린 것을 그대로 쓰고(`bundle_conpty.py` 가 «이미 맞다» 로 지나간다) publish 가 다시 잰다.
 # 사용자 지시 2026-08-01: "깃헙 액션을 통해 build 디렉토리 하위에 맥OS·리눅스·윈도우
 # 버전 바이너리를 각각 만들어 올리도록".
 #
@@ -53,10 +56,15 @@ jobs:
         include:
           # 맥 선빌드는 `.app` 번들이다(pytmux-849). 디렉터리를 아티팩트로 올리면 맨 위 이름과
           # 실행 권한을 잃으므로 `ditto` zip 한 장으로 올리고 publish 가 풀어 놓는다.
+          # 서버는 어느 OS 에서나 맨 이진이다(번들에 넣지 않는 까닭 = client/build/README.md).
           - os: macos-latest
-            upload: _app/pytmux-gui-macos-arm64.app.zip
+            upload: |
+              _app/pytmux-gui-macos-arm64.app.zip
+              client/build/pytmux-server-macos-arm64
           - os: windows-latest
-            upload: client/build/pytmux-gui-windows-x64.exe
+            upload: |
+              client/build/pytmux-gui-windows-x64.exe
+              client/build/pytmux-server-windows-x64.exe
     runs-on: ${{ matrix.os }}
     # 릴리스 빌드는 워크스페이스 전체 최적화라 디버그보다 훨씬 길다. 캐시가 비는 첫
     # run 몫까지 두되, 매달리면 여기서 끊는다.
@@ -102,7 +110,9 @@ jobs:
         if: runner.os == 'macOS'
         run: sh client/scripts/make_app_bundle.sh zip client/build/pytmux-gui-macos-arm64.app _app
 
-      - name: Upload binary
+      # 경로가 둘이면 아티팩트 안의 자리가 공통 조상 기준으로 바뀐다 — publish 는 그래서
+      # 자리가 아니라 **파일 이름**으로 옮긴다.
+      - name: Upload binaries
         uses: actions/upload-artifact@v7
         with:
           name: gui-${{ matrix.os }}
@@ -142,18 +152,30 @@ jobs:
             found=$((found + 1))
           done
           rm -rf _gui_artifacts
-          # 둘 다 와야 한다(macOS · Windows). 하나가 조용히 빠지면 그 OS 사용자는 **낡은 이진**을 계속
-          # 받게 되고, 커밋은 성공했으므로 아무도 눈치채지 못한다.
-          if [ "$found" -ne 2 ]; then
-            echo "이진이 2개가 아니라 ${found}개 왔다 — build 잡 중 하나가 넘어졌다" >&2
+          # 넷 다 와야 한다(macOS · Windows × GUI · 서버). 하나가 조용히 빠지면 그 OS 사용자는
+          # **낡은 이진**을 계속 받게 되고, 커밋은 성공했으므로 아무도 눈치채지 못한다.
+          if [ "$found" -ne 4 ]; then
+            echo "이진이 4개가 아니라 ${found}개 왔다 — build 잡 중 하나가 넘어졌다" >&2
             exit 1
           fi
+          # 수만 세면 «같은 것이 두 번» 도 통과한다 — 이름으로 한 번 더 본다.
+          for want in pytmux-gui-macos-arm64.app/Contents/MacOS/pytmux-gui pytmux-gui-windows-x64.exe \
+                      pytmux-server-macos-arm64 pytmux-server-windows-x64.exe; do
+            [ -f "client/build/$want" ] || { echo "client/build/$want 가 없다" >&2; exit 1; }
+          done
 
       # ⚠ upload-artifact 는 zip 을 거치며 **실행 권한을 잃는다.** 여기서 다시 세우지
       # 않으면 git 이 100644 로 싣고, 받은 사람은 `chmod +x` 를 손으로 해야 한다 —
       # 미러에 이진을 싣는 이유가 "받을 길"인데 받아서 못 돌리면 뜻이 없다.
       - name: Restore exec bit
-        run: chmod +x client/build/pytmux-gui-macos-arm64.app/Contents/MacOS/pytmux-gui
+        run: |
+          chmod +x client/build/pytmux-gui-macos-arm64.app/Contents/MacOS/pytmux-gui
+          chmod +x client/build/pytmux-server-macos-arm64
+
+      # Windows 서버가 이진 옆에서 찾는 번들 ConPTY 가 **고정한 바이트**로 트리에 있나(pytmux-1044).
+      # 없거나 다른 판이면 서버 이진만 새로 나가고 호스트는 낡은 채 남는다 — 여기서 멈춘다.
+      - name: Bundled ConPTY is the pinned build
+        run: python client/scripts/bundle_conpty.py --check
 
       # 고지를 이진 옆에 맞춰 둔다(pytmux-193). 굽는 잡도 `build_release.*` 안에서 같은
       # 복사를 하지만 **그 결과는 아티팩트에 안 실린다**(아티팩트 경로가 이진 하나다) —
@@ -171,7 +193,11 @@ jobs:
         run: |
           python scripts/check_mirror.py --scan \
             client/build/pytmux-gui-macos-arm64.app/Contents/MacOS/pytmux-gui \
-            client/build/pytmux-gui-windows-x64.exe
+            client/build/pytmux-gui-windows-x64.exe \
+            client/build/pytmux-server-macos-arm64 \
+            client/build/pytmux-server-windows-x64.exe \
+            client/build/conpty/conpty.dll \
+            client/build/conpty/OpenConsole.exe
 
       - name: Commit & push
         run: |
@@ -181,7 +207,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "이진이 그대로다 — 커밋 생략"; exit 0
           fi
-          git commit -m "build: GUI 이진 재빌드 (${{ github.event.inputs.reason || github.ref_name }}, run ${{ github.run_id }}) [skip ci]"
+          git commit -m "build: 배포 이진(GUI·서버) 재빌드 (${{ github.event.inputs.reason || github.ref_name }}, run ${{ github.run_id }}) [skip ci]"
           for i in 1 2 3; do
             git pull --rebase --autostash origin main && git push origin HEAD:main && exit 0
             echo "재시도 $i…"; sleep 3

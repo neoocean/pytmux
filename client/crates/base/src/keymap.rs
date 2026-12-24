@@ -1413,8 +1413,6 @@ pub enum ServerOpt {
     ShellIntegration,
     /// Claude 패널 고정 프롬프트 바(pytmux-801).
     PromptHistoryBar,
-    /// 디렉터리별 이름 자동 통일(pytmux-801).
-    NamesyncAuto,
     /// 재시작 뒤 Claude 세션 자동 리줌(pytmux-974).
     ClaudeRestore,
     NestAutoAttach,
@@ -1431,7 +1429,6 @@ impl ServerOpt {
             ServerOpt::ExitBang => "exit! 처리",
             ServerOpt::ShellIntegration => "셸 통합",
             ServerOpt::PromptHistoryBar => "고정 프롬프트 바",
-            ServerOpt::NamesyncAuto => "이름 자동 통일",
             ServerOpt::ClaudeRestore => "재시작 뒤 Claude 세션 자동 리줌",
             ServerOpt::NestAutoAttach => "중첩 자동 attach",
             ServerOpt::WinMouseMotion => "Windows 마우스 이동",
@@ -1543,7 +1540,6 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("exit-bang", "설정/기타", Action::ShowCommandOptions("exit-bang")),
     pe("shell-integration", "설정/기타", Action::ShowCommandOptions("shell-integration")),
     pe("prompt-history-bar", "설정/기타", Action::ShowCommandOptions("prompt-history-bar")),
-    pe("namesync-auto", "설정/기타", Action::ShowCommandOptions("namesync-auto")),
     pe("claude-restore", "설정/기타", Action::ShowCommandOptions("claude-restore")),
     pe("nest-auto-attach", "설정/기타", Action::ShowCommandOptions("nest-auto-attach")),
     pe("win-mouse-motion", "설정/기타", Action::ShowCommandOptions("win-mouse-motion")),
