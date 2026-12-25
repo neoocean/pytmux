@@ -350,6 +350,42 @@ async def scrollback(app, pilot):
     await pilot.pause(0.5)
 
 
+class _ShotMouse:
+    """캔버스 마우스 핸들러에 넘기는 최소 이벤트(좌표·버튼·수식키·stop)."""
+
+    def __init__(self, x, y, button=1):
+        self.x, self.y, self.button = x, y, button
+        self.ctrl = self.shift = False
+
+    def stop(self):
+        pass
+
+
+async def drag_select_scrollback(app, pilot):
+    """한 화면을 넘는 드래그 선택 — 누른 채 위로 굴려 스크롤백까지 이어진 선택.
+
+    패널 맨 아래 출력 줄에서 눌러 맨 윗줄까지 끌고(선택 시작), 버튼을 누른 채 휠을
+    위로 굴린다(`_scroll_during_drag` — 선택은 절대 행에 묶여 있어 굴린 만큼 늘어난다).
+    놓기 전에 찍는다: 놓으면 복사가 일어나고 강조가 걷힌다."""
+    for ch in "for i in $(seq 1 60); do echo \"line $i  드래그 선택 데모 abcdefghij\"; done":
+        await pilot.press("space" if ch == " " else ch)
+    await pilot.press("enter")
+    await pilot.pause(0.7)
+    v = app.view
+    p = next(q for q in app.layout["panes"] if q["id"] == _aid(app))
+    px, py, pw, ph = p["x"], p["y"], p["w"], p["h"]
+    v.on_mouse_down(_ShotMouse(px + 38, py + ph - 2))     # 마지막 출력 줄의 글 끝
+    v.on_mouse_move(_ShotMouse(px, py))                   # 맨 윗줄 첫 칸까지 끈다
+    # 맨 윗줄은 경계라 자동 스크롤 타이머가 선다 — 두면 이력 맨 위까지 올라가 명령 줄이
+    # 찍힌다. 장면은 «이력 중간»을 보여야 하니 타이머를 세우고 손으로 굴린다.
+    v._autoscroll_stop()
+    await pilot.pause(0.3)
+    for _ in range(4):                                    # 누른 채 휠 위로 — 12줄
+        v._scroll_during_drag(3)
+        await pilot.pause(0.25)
+    await pilot.pause(0.5)
+
+
 async def degraded(app, pilot):
     app.send_cmd("split", orient="lr")
     await _settle(pilot, app, want_panes=2)
@@ -758,6 +794,25 @@ async def ncd(app, pilot):
 CLAUDE_OUTPUTS = ["11-claude", "13-perm-mode", "22-claude-real"]
 
 
+class _live_usage_badge:
+    """라이브 Claude 컷 구간에서만 사용량 API 를 연다(pytmux-1091).
+
+    하니스는 시험 서버가 실 계정의 조회 몫을 깎지 않게 `PYTMUX_CLAUDE_USAGE_API=0` 을
+    세운다(pytmux-1019). 그대로 찍으면 상태줄 배지가 `?%/5h 사용`(못 읽음)으로 굽힌다 —
+    이 컷이 보여 주려는 것이 바로 그 배지다. 촬영 한 번의 조회는 감수하고, 구간을 나오면
+    되돌린다."""
+
+    def __enter__(self):
+        self._old = os.environ.get("PYTMUX_CLAUDE_USAGE_API")
+        os.environ["PYTMUX_CLAUDE_USAGE_API"] = "1"
+
+    def __exit__(self, *exc):
+        if self._old is None:
+            os.environ.pop("PYTMUX_CLAUDE_USAGE_API", None)
+        else:
+            os.environ["PYTMUX_CLAUDE_USAGE_API"] = self._old
+
+
 async def _claude_suite_once():
     """진짜 `claude` 한 세션을 운전해 §11 세부 컷 3장을 모두 캡처한다.
 
@@ -784,7 +839,9 @@ async def _claude_suite_once():
             await _launch_claude(pilot, app)
             aid = _aid(app)
             # ── 프롬프트 1 → 응답완료(idle)
-            await _send_prompt(pilot, app, "pytmux 가 무엇인지 두 문장으로 설명해줘")
+            # 첫 질문은 22 한 장 모드와 같은 일반 개념 질문이다(pytmux-935 · 1091) — pytmux 를
+            # 물으면 답이 저장소 글을 읽어 은퇴한 기능 이름을 늘어놓는다.
+            await _send_prompt(pilot, app, CLAUDE_REAL_PROMPT)
             await _wait_claude(pilot, app, "idle")
             await pilot.pause(0.6)
             await shot(pilot, "22-claude-real")            # 실제 실행(응답완료)
@@ -843,7 +900,8 @@ async def claude_real():
         return 1
     print(f"실제 Claude Code 캡처(22 한 장 · 질문 한 번) → {OUT_DIR}")
     try:
-        await _claude_real_once()
+        with _live_usage_badge():
+            await _claude_real_once()
         return 0
     except Exception as e:  # noqa: BLE001
         print(f"  ✗ 22-claude-real 실패({type(e).__name__}: {e}) — 재시도하지 않는다")
@@ -859,7 +917,8 @@ async def claude_suite(retries=4):
     print(f"실제 Claude Code 캡처(라이브) → {OUT_DIR}")
     for attempt in range(1, retries + 1):
         try:
-            await _claude_suite_once()
+            with _live_usage_badge():
+                await _claude_suite_once()
             return 0
         except Exception as e:  # noqa: BLE001  일시 오류는 통째로 재시도
             print(f"  … claude-suite 오류({type(e).__name__}: {e}), "
@@ -890,6 +949,8 @@ SCENES = [
     ("10-confirm-tab", "탭 닫기 확인 박스(탭 2개 이상)", confirm_tab),
     ("14-info-popup", "통합 정보 팝업(서버)", info_popup),
     ("15-scrollback", "스크롤백(복사) 모드 — 지난 출력", scrollback),
+    ("51-drag-select-scrollback", "한 화면을 넘는 드래그 선택 — 누른 채 굴려 스크롤백까지 이어진 선택",
+     drag_select_scrollback),
     ("16-degraded", "네트워크 degraded — 패널 외곽선 빨강", degraded),
     ("17-command-popup", "명령 목록 팝업(? / help) — 카테고리 탭·검색·스크롤", command_popup),
     ("18-clock", "시계 모드 — 큰 블록 시계", clock),
@@ -989,6 +1050,41 @@ _SESSION_ID_FILL = "01ExampleSessionIdXXXXXXXXXXXXXXXXXXXXXXXX"
 def _mask_session_id(m):
     real = m.group(2)
     return m.group(1) + (_SESSION_ID_FILL * 2)[:len(real)]
+
+
+# 라이브 Claude 컷 전용 — **계정 상태 알림 줄 가림**(pytmux-1091 · 2026-12-26 발견).
+# Claude Code 는 대화 맨 위에 그 계정의 상태를 띄운다:
+#   `⚠ Your login expires in 1 day · run /login to renew`
+#   `✉ You've got mail · a letter from the Claude Code team · /letter to open`
+# 찍는 날의 계정 사정이지 pytmux 의 화면이 아니고, 공개 그림에 실을 것도 아니다. 그 줄의
+# 글자를 같은 칸 수의 공백으로 바꾼다(줄 수·칸은 그대로 — 패널 외곽선 글자는 남긴다).
+# 굽기(_bake_glyphs) **이전**의 <text> 단계라야 한다(구운 뒤에는 글자가 path 다).
+_ACCOUNT_NOTICE_RE = _re.compile(r"Your login expires|You.ve got mail")
+_SVG_LINE_TEXT_RE = _re.compile(
+    r'(<text\b[^>]*clip-path="url\(#[^)]*-line-(\d+)\)"[^>]*>)([^<]*)(</text>)')
+
+
+def _blank_account_notices(svg):
+    rows = {}
+    for m in _SVG_LINE_TEXT_RE.finditer(svg):
+        rows.setdefault(m.group(2), []).append(_html.unescape(m.group(3)))
+    hit = {n for n, parts in rows.items()
+           if _ACCOUNT_NOTICE_RE.search("".join(parts).replace("\xa0", " "))}
+    if not hit:
+        return svg
+
+    def blank(m):
+        if m.group(2) not in hit:
+            return m.group(0)
+        out = []
+        for ch in _html.unescape(m.group(3)):
+            if "\u2500" <= ch <= "\u257f":          # 패널 외곽선은 그대로
+                out.append(ch)
+            else:
+                out.append("&#160;" * max(1, _cell_len(ch)))
+        return m.group(1) + "".join(out) + m.group(4)
+
+    return _SVG_LINE_TEXT_RE.sub(blank, svg)
 
 # 실제 로그인 사용자명·호스트명(셸 프롬프트 `user@host`·상태줄 `ssh:host`·`/Users/<user>`
 # 경로)이 공개 이미지에 베이킹돼 내부 환경이 노출되지 않도록 마스킹한다. 현재 실행 환경에서
@@ -1443,6 +1539,7 @@ def _redact_svg(path):
     new = _EMAIL_RE.sub("user@example.com", svg)
     new = _WELCOME_RE.sub(">Welcome&#160;back!</text>", new)
     new = _SESSION_ID_RE.sub(_mask_session_id, new)   # /remote-control 실 세션 링크
+    new = _blank_account_notices(new)                 # 로그인 만료·우편 알림 줄
     # 실제 사용자명/호스트명 마스킹(셸 프롬프트·상태줄·홈경로). full 호스트→short 순서로
     # 치환해 잔여 `.local` 이 남지 않게 한다.
     for _real, _repl in ((_REAL_HOST, "host"), (_REAL_HOST_SHORT, "host"),

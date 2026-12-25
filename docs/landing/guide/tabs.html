@@ -46,7 +46,7 @@
           <thead><tr><th>동작</th><th>키 / 명령 / 마우스</th></tr></thead>
           <tbody>
             <tr><td>새 탭</td><td><code>[+]</code> 클릭 · <code>new-tab</code> · <kbd>prefix</kbd> <kbd>c</kbd> · ESC 모드 <kbd>n</kbd></td></tr>
-            <tr><td>번호로 전환</td><td>ESC 모드 <kbd>1–9</kbd> · <kbd>Alt</kbd>(맥 <kbd>⌥</kbd>) <kbd>1–9</kbd> (보이는 번호 기준 — 맥에서 ⌥+숫자가 <code>¡™£…</code> 글자로 오는 터미널도 그대로 탭 전환이 되고, 그 글자는 패널에 입력되지 않습니다) · <kbd>prefix</kbd> <kbd>1–9</kbd> (같은 보이는 번호 기준 — 없는 번호는 무시)</td></tr>
+            <tr><td>번호로 전환</td><td>ESC 모드 <kbd>1–9</kbd>(고정하지 않은 탭) · ESC 모드 <kbd>Shift</kbd>+<kbd>1–9</kbd>(고정 탭) · <kbd>Alt</kbd>(맥 <kbd>⌥</kbd>) <kbd>1–9</kbd> (탭에 보이는 번호 기준 · 고정하지 않은 탭 — 맥에서 ⌥+숫자가 <code>¡™£…</code> 글자로 오는 터미널도 그대로 탭 전환이 되고, 그 글자는 패널에 입력되지 않습니다) · <kbd>prefix</kbd> <kbd>1–9</kbd> (같은 보이는 번호 기준 — 없는 번호는 무시)</td></tr>
             <tr><td>다음 / 이전</td><td><kbd>prefix</kbd> <kbd>n</kbd> / <kbd>p</kbd> · <code>next-tab</code> / <code>previous-tab</code></td></tr>
             <tr><td>목록에서 고르기<br>(탭 스위처)</td><td>ESC 모드 <kbd>Tab</kbd> — 목록이 뜨고 <kbd>Tab</kbd> 다음 · <kbd>Shift+Tab</kbd> 이전으로 <strong>선택만</strong> 하다 <kbd>Enter</kbd> 로 전환(<kbd>Esc</kbd> 취소). 열면 <strong>다음 탭</strong>이 선택돼 있어 <kbd>ESC</kbd> <kbd>Tab</kbd> <kbd>Enter</kbd> = 다음 탭으로 전환.
               목록에서 <strong>원격(⇄) 탭은 분홍</strong>·활성 탭은 굵게·고정 탭의 <code>*</code> 는 경고색으로 구분되고, 패널이 <strong>2개 이상인 탭</strong> 밑엔
@@ -55,7 +55,7 @@
             <tr><td>최근 탭</td><td><kbd>prefix</kbd> <kbd>l</kbd> · <code>last-tab</code></td></tr>
             <tr><td>이름 변경</td><td><code>rename-tab</code> · <kbd>prefix</kbd> <kbd>,</kbd></td></tr>
             <tr><td>자동 이름</td><td><code>automatic-rename on</code> — 실행 중 프로그램으로 자동 명명</td></tr>
-            <tr><td>닫기</td><td>활성 패널 우측 상단 <code>[x]</code> · <kbd>prefix</kbd> <kbd>&amp;</kbd> · 메뉴 (셋 다 확인을 받고, 고정 탭이면 경고로 묻습니다) · <code>kill-tab</code>(확인 없이 바로 닫음) · <code>close-tab</code>(확인 없이, 탭 안에서 돌던 앱과 그 자식 프로세스까지 끝내고 닫음 · 원격 탭에서는 거부)</td></tr>
+            <tr><td>닫기</td><td>활성 패널 우측 상단 <code>[x]</code> · <kbd>prefix</kbd> <kbd>&amp;</kbd> · 메뉴 (셋 다 확인을 받고, 고정 탭이면 경고로 묻습니다) · <code>kill-tab</code>(셸뿐인 탭은 바로 닫고, 앱이 돌고 있으면 확인) · <code>close-tab</code>(탭 안에서 돌던 앱과 그 자식 프로세스까지 끝내고 닫음 — 셸뿐이면 바로, 앱이 돌고 있으면 확인 · 원격 탭에서는 거부)</td></tr>
           </tbody>
         </table>
         <figure>
@@ -81,8 +81,9 @@
         <ul>
           <li>핀 토글 — <kbd>prefix</kbd> <kbd>P</kbd> · ESC 모드 <kbd>P</kbd> · <code class="nb">pin-tab</code> / <code class="nb">unpin-tab</code> / <code class="nb">pin-toggle</code></li>
           <li>고정된 탭은 앞에 <strong>*</strong> 표시가 붙고, 탭바 오른쪽 구역( <strong>‖</strong> 구분자 뒤)으로 모여 그려집니다.</li>
-          <li>탭 <strong>번호는 왼쪽부터 보이는 순서 그대로</strong> 매겨집니다 — 고정으로 오른쪽에 밀린 탭도
-            보이는 위치의 번호로 <kbd>ESC</kbd> <kbd>1–9</kbd> 이동이 맞습니다.</li>
+          <li>탭 <strong>번호는 왼쪽부터 보이는 순서 그대로</strong> 매겨지되, <strong>고정 탭은 고정 탭끼리 다시 1 부터</strong> 셉니다.
+            <kbd>ESC</kbd> <kbd>1–9</kbd> · <kbd>Alt</kbd> <kbd>1–9</kbd> · <kbd>prefix</kbd> <kbd>1–9</kbd> 는 고정하지 않은 탭을,
+            <kbd>ESC</kbd> <kbd>Shift</kbd>+<kbd>1–9</kbd> 는 고정 탭을 그 번호로 고릅니다.</li>
         </ul>
       </section>
 

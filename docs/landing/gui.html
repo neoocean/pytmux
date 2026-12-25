@@ -209,7 +209,7 @@
         <a href="/download/pytmux-gui-macos-arm64.zip" download>macOS 낱 실행 파일</a>
         (<a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a>). zip 마다 실행 파일과 서드파티 저작권 고지 · 라이선스가 들어 있습니다
         (앱은 <code>pytmux-gui.app/Contents/Resources/</code> 안).
-        실행 파일 안에 <strong>서버용 파이썬 런타임</strong>이 들어 있어, 파이썬을 깔지 않은 컴퓨터에서도 GUI 를 열면 서버를 띄우고 붙습니다.
+        실행 파일 안에 <strong>서버가 함께</strong> 들어 있어(macOS 는 파이썬 런타임 · Windows 는 Rust 로 쓴 서버), 파이썬을 깔지 않은 컴퓨터에서도 GUI 를 열면 서버를 띄우고 붙습니다.
         리눅스용은 없으니 아래처럼 직접 빌드합니다.
         이 파일들은 굽는 스크립트가 <strong>빌드한 컴퓨터의 소스 경로를 지우고</strong>, 실행 파일에 그 경로가 남지 않았는지 검사한 뒤에만 넣습니다.
       </p>
@@ -221,7 +221,7 @@
       <div class="code">unzip pytmux-gui-macos-arm64.app.zip && mv pytmux-gui.app /Applications/
 xattr -dr com.apple.quarantine /Applications/pytmux-gui.app   # 서명·공증 없는 앱 — 처음 한 번
 open /Applications/pytmux-gui.app                              # 떠 있는 서버에 붙는다(없으면 띄우고 붙는다)</div>
-      <p>쓰는 법(화면 구성 · 키 · 메뉴 · 팔레트 · GUI 전용 설정 · 문제 해결)은 상세 가이드의 <a href="/guide/gui">16. GUI 클라이언트</a> 장에 있습니다.</p>
+      <p>쓰는 법(화면 구성 · 키 · 메뉴 · 팔레트 · GUI 전용 설정 · 문제 해결)은 상세 가이드의 <a href="/guide/gui">15. GUI 클라이언트</a> 장에 있습니다.</p>
       <p>직접 빌드하시려면:</p>
       <div class="code">cd client
 cargo build --release -p gui               # → client/target/release/pytmux-gui</div>

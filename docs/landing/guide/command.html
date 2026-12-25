@@ -94,7 +94,7 @@
             <tr><td>레이아웃</td><td><code>save-layout</code> · <code>restore-layout</code> · <code>layout-save</code> · <code>layout-load</code> · <code>layout-list</code></td></tr>
             <tr><td>세션·서버</td><td><code>detach-client</code> · <code>kill-server</code> · <code>restart-server</code> · <code>restart-all</code> · <code>restart-cold</code> · <code>restart-check</code> · <code>reconnect</code></td></tr>
             <tr><td>원격</td><td><code>remote-attach</code> · <code>remote-new-tab</code> · <code>remote-detach</code> · <code>merge-remote-tab</code></td></tr>
-            <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>lang</code> · <code>version</code> · <code>about</code></td></tr>
+            <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>lang</code> · <code>history-limit</code> · <code>version</code> · <code>about</code> · <code>release-note</code> · <code>debug-stats</code></td></tr>
           </tbody>
         </table>
         <figure>
@@ -103,7 +103,7 @@
         </figure>
         <p>
           <code>restart-cold</code>를 승인하면 연결된 로컬 서버와 PTY 호스트를 내립니다.
-          실행 중인 셰과 작업이 모두 종료됩니다. 기본 선택은 취소이며 원격 탭에서는 실행이 차단됩니다.
+          실행 중인 셸과 작업이 모두 종료됩니다. 기본 선택은 취소이며 원격 탭에서는 실행이 차단됩니다.
           새 서버의 인증을 확인한 뒤 새 클라이언트를 띄웁니다.
         </p>
         <p>
@@ -170,7 +170,7 @@
           <thead><tr><th>키</th><th>동작</th></tr></thead>
           <tbody>
             <tr><td><kbd>←↑↓→</kbd></td><td>패널 포커스 이동</td></tr>
-            <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>번호로 탭 전환</td></tr>
+            <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>번호로 탭 전환(고정하지 않은 탭) · <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> 는 고정 탭</td></tr>
             <tr><td><kbd>Tab</kbd></td><td>탭 스위처 — 목록에서 <kbd>Tab</kbd> 다음 · <kbd>Shift+Tab</kbd> 이전으로 고르고 <kbd>Enter</kbd> 전환(<kbd>Esc</kbd> 취소). 원격 탭=분홍·핀=<code>*</code> 경고색, 패널 2개 이상 탭엔 패널 줄(<kbd>Enter</kbd> 로 그 패널로), <kbd>Home</kbd>/<kbd>End</kbd>/<kbd>PgUp</kbd>/<kbd>PgDn</kbd>·<kbd>↑↓</kbd> 순환 지원</td></tr>
             <tr><td><kbd>n</kbd> / <kbd>p</kbd> / <kbd>P</kbd></td><td>새 탭 / 상하 분할 / 탭 핀 토글</td></tr>
             <tr><td><kbd>c</kbd></td><td>지금 디렉토리에서 <strong>Claude Code 가 도는 새 탭</strong>(실행할 명령은 <code class="nb">claude-command</code> 설정)</td></tr>
@@ -210,7 +210,7 @@
           키 권장 — 매칭된 키는 셸로 전달되지 않음. <kbd>F10</kbd>(메뉴)·<kbd>F12</kbd>(명령 프롬프트)는 내장 키가 먼저 받아 묶어도 듣지 않습니다). 해제는 <code class="nb">unbind-key</code>(<code class="nb">-a</code> 전부).
           현재 바인딩과 마우스 제스처는 <code class="nb">list-keys</code>(별칭 <code>lsk</code>) 팝업에서 봅니다.
           설정 파일에도 <code>bind | split-window -h</code> 처럼 적어 둘 수 있습니다(자세한 내용은
-          <a href="/guide/config">14. 설정 파일</a>).
+          <a href="/guide/config">13. 설정 파일</a>).
         </p>
       </section>
 
@@ -241,7 +241,7 @@
         <p>
           <code class="nb">set-hook &lt;이벤트&gt; &lt;명령&gt;</code> 으로 그 순간에 돌 명령을 걸어 둡니다.
           해제는 <code class="nb">set-hook -u &lt;이벤트&gt;</code>, 지금 걸린 것 전부 보기는 <code class="nb">show-hooks</code> 팝업입니다.
-          설정 파일에는 <code>hook &lt;이벤트&gt; &lt;명령&gt;</code> 한 줄로 적어 둡니다(<a href="/guide/config">14. 설정 파일</a>).
+          설정 파일에는 <code>hook &lt;이벤트&gt; &lt;명령&gt;</code> 한 줄로 적어 둡니다(<a href="/guide/config">13. 설정 파일</a>).
         </p>
         <table>
           <thead><tr><th>이벤트</th><th>언제</th></tr></thead>

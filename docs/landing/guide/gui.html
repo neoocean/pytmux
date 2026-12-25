@@ -87,14 +87,19 @@ pytmux-gui demo                            <span class="c"># 서버 없이 블�
             없으면 플랫폼 기본 자리를 봅니다. 그래서 TUI 와 GUI 를 같은 환경에서 띄우면 같은 세션이 보입니다.</li>
           <li><strong>서버가 없으면 띄웁니다</strong> — <code>pytmux start-server</code> 와 같은 길로 띄운 뒤 붙고, GUI 창을 닫아도 서버와 셸은 남습니다(디태치).
             <code>pytmux-gui attach</code> 도 같은 뜻입니다. <code>--socket</code> 으로 지목한 자리는 다른 서버로 넘어가지 않습니다 — 그 자리에 서버를 띄우거나, 못 붙으면 실패로 끝납니다.</li>
-          <li><strong>서버는 파이썬으로 돕니다 — 미리 빌드한 실행 파일은 그 파이썬을 품고 있습니다.</strong> 설치된 pytmux(<code>PYTMUX_BIN</code> · PATH 의 <code>pytmux</code>)가 있으면 그것으로 서버를 띄우고,
-            없으면 실행 파일 안의 런타임을 처음 한 번 사용자 데이터 자리(macOS <code>~/Library/Application Support/pytmux/runtime/</code> ·
-            Windows <code>%LOCALAPPDATA%\pytmux\runtime\</code>)에 풀어 그 파이썬으로 띄웁니다. 그래서 파이썬을 깔지 않은 컴퓨터에서도 됩니다.
-            소스로 직접 빌드한 실행 파일에는 런타임이 없으니, 그때는 파이썬과 pytmux 가 있어야 합니다(파이썬이 표준 자리에 없으면 <code>PYTMUX_PYTHON</code>).</li>
+          <li><strong>미리 빌드한 실행 파일은 서버를 품고 있습니다.</strong> 그래서 파이썬을 깔지 않은 컴퓨터에서도 됩니다. 품은 것은 처음 한 번 사용자 데이터 자리
+            (macOS <code>~/Library/Application Support/pytmux/runtime/</code> · Windows <code>%LOCALAPPDATA%\pytmux\runtime\</code>)에 풀립니다.
+            <ul>
+              <li><strong>macOS</strong> — 서버는 파이썬으로 돕니다. 설치된 pytmux(<code>PYTMUX_BIN</code> · PATH 의 <code>pytmux</code>)가 있으면 그것으로 서버를 띄우고, 없으면 실행 파일이 품은 파이썬 런타임으로 띄웁니다.</li>
+              <li><strong>Windows</strong> — 실행 파일이 Rust 로 쓴 서버(<code>pytmux-server.exe</code>)와 번들 ConPTY 를 품고 있어, 서버를 새로 띄울 때 파이썬 없이 그 서버를 바로 띄웁니다.
+                파이썬 서버로 띄우려면 설정 파일에 <code>set server-impl python</code> 을 적습니다(<code>PYTMUX_BIN</code> 을 세워도 같습니다).</li>
+              <li>어느 쪽이든 <strong>이미 도는 서버가 있으면 그 서버에 붙습니다</strong> — 서버가 파이썬이든 Rust 든 같은 프로토콜이라 TUI 와 GUI 가 함께 붙습니다.</li>
+            </ul>
+            소스로 직접 빌드한 실행 파일에는 품은 것이 없으니, 그때는 파이썬과 pytmux 가 있어야 합니다(파이썬이 표준 자리에 없으면 <code>PYTMUX_PYTHON</code>).</li>
           <li><strong>끊기면 스스로 다시 붙습니다.</strong> 서버가 재시작하거나 연결이 끊기면 TUI 처럼 다시 붙고, 재시작 중 · 서버 종료 · 재접속 실패를 알립니다.</li>
         </ul>
         <div class="callout">
-          <strong>설정·언어·이력은 TUI 와 같은 파일입니다.</strong> 설정 파일(<a href="/guide/config">14장</a>), UI 언어,
+          <strong>설정·언어·이력은 TUI 와 같은 파일입니다.</strong> 설정 파일(<a href="/guide/config">13장</a>), UI 언어,
           명령 인자 이력을 두 클라이언트가 함께 씁니다. 한쪽에서 바꾸면 다른 쪽에도 그대로 적용되니, 오가며 다시 설정할 것이 없습니다.
         </div>
       </section>
@@ -224,7 +229,7 @@ pytmux-gui demo                            <span class="c"># 서버 없이 블�
           <figcaption>설정 화면(팔레트에서 <code>settings</code>). 켜고 끄는 값은 토글 스위치로 보입니다.</figcaption>
         </figure>
         <p>
-          설정 화면의 탭과 줄은 TUI 와 같고(<a href="/guide/config">14장</a>), 바꾼 값은 <strong>같은 설정 파일</strong>에 적혀 두 클라이언트에 함께 적용됩니다.
+          설정 화면의 탭과 줄은 TUI 와 같고(<a href="/guide/config">13장</a>), 바꾼 값은 <strong>같은 설정 파일</strong>에 적혀 두 클라이언트에 함께 적용됩니다.
           GUI 에만 있는 줄은 <strong>표시</strong> 범주에 있습니다 — TUI 에서는 이것들을 터미널 앱이 정하기 때문입니다.
           TUI 는 모르는 줄을 조용히 넘기므로 같은 파일에 적어도 안전합니다.
         </p>
@@ -263,7 +268,7 @@ pytmux-gui demo                            <span class="c"># 서버 없이 블�
         <ul>
           <li><strong>엉뚱한 서버에 붙었다</strong> — <code>PYTMUX_HOME</code> 이 서로 다른지 봅니다. 서버 · TUI · GUI 가 <strong>같은 <code>PYTMUX_HOME</code></strong> 이어야 같은 세션입니다.</li>
           <li><strong>화면이 굳었다</strong> — 팔레트에서 <code class="nb">reconnect</code>(별칭 <code>resync</code>). 소켓만 다시 세우고 서버 · 셸 · 탭 배치는 그대로입니다.</li>
-          <li><strong>서버까지 다시</strong> — <code class="nb">restart-server</code>(셸은 산다) · <code class="nb">restart-all</code>(클라이언트도 다시 띄움). 실행 전에 안전 점검을 지납니다 — <a href="/guide/restart">12장</a>.</li>
+          <li><strong>서버까지 다시</strong> — <code class="nb">restart-server</code>(셸은 산다) · <code class="nb">restart-all</code>(클라이언트도 다시 띄움). 실행 전에 안전 점검을 지납니다 — <a href="/guide/restart">11장</a>.</li>
           <li><strong>«재접속 실패» 가 남았다</strong> — 서버가 밖에서 강제 종료됐는지 봅니다. 그 서버의 셸은 이미 없습니다.</li>
           <li><strong>창이 뜨지 않는 곳</strong>(ssh 로만 들어간 컴퓨터 등)에서는 파이썬 TUI(<code>pytmux</code>)가 같은 조작을 제공합니다.</li>
         </ul>

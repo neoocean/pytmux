@@ -80,34 +80,38 @@
       <!-- 최근 수정사항 — 랜딩(/)과 동일한 한 덩어리 박스(정적 폴백 + changes 최신 미러). -->
       <div class="cl-news">
         <div class="cl-news-head">
-          <span class="cl-news-date" id="cl-news-date">🛠 최근 수정사항 · 2026-12-06 <span class="pill">일요일</span></span>
+          <span class="cl-news-date" id="cl-news-date">🛠 최근 수정사항 · 2026-12-26 <span class="pill">토요일</span></span>
           <a class="cl-news-more" href="/changes">전체 변경 내역 →</a>
         </div>
         <ul id="cl-news-list">
-        <li><span class="pill stable">GUI</span> <strong>GUI 의 달력이 패널 전체를 채웁니다 (GUI 클라이언트, 베타).</strong>
-          이 머신(macOS)에서 큰 패널과 작은 패널에 각각 띄워 확인했습니다.
-          <ul>
-            <li>팔레트의 <span class="inline-code nb">cal</span>(또는 상태줄의 날짜)로 연 달력이 패널 가운데의 작은 상자가 아니라, 그 패널을 테두리까지 꽉 채우는 판으로 뜹니다. 패널 크기에 맞춰 날짜 글자가 커지고 작아집니다.</li>
-            <li>종전에는 그 작은 상자가 패널 가운데가 아니라 옆 패널 쪽으로 밀려 분할선 위에 걸쳐 그려지기도 했습니다.</li>
-            <li><kbd>‹</kbd> <kbd>›</kbd> 단추와 <kbd>←</kbd> <kbd>→</kbd> 로 달을 넘기는 동작은 그대로입니다. 사이트의 Windows·macOS 내려받기 파일도 이 판으로 바꿨습니다.</li>
-          </ul></li>
-          <li><span class="pill stable">GUI</span> <strong>GUI 실행 파일을 OS 별로 따로 내려받을 수 있습니다 (GUI 클라이언트, 베타).</strong>
+          <li><span class="pill stable">서버</span> <strong>Rust 로 쓴 서버를 골라 쓸 수 있습니다 (선택 · 기본값은 그대로 파이썬 서버).</strong>
+            이 머신(macOS)에서 격리한 홈에 설정 한 줄로 띄워, 같은 명령으로 붙고 · 패널을 나누고 · 내리는 것까지 확인했습니다.
             <ul>
-              <li>홈의 <a href="/#download">내려받기</a>에 Windows 용과 macOS(Apple Silicon)용 버튼을 따로 두었습니다. 전체 소스 zip 을 받아 그 안에서 실행 파일을 찾지 않아도 됩니다.</li>
-              <li>zip 마다 실행 파일 하나와 서드파티 저작권 고지(<span class="inline-code nb">THIRD-PARTY-NOTICES.md</span>) · 라이선스가 들어 있습니다. 받은 파일은 <a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 로 확인할 수 있습니다.</li>
-              <li>macOS 판은 압축을 풀어도 실행 권한이 그대로입니다. 서명·공증을 받지 않은 파일이라 처음 한 번 격리 표시를 지워야 합니다(<a href="/guide/gui">16장</a>).</li>
-              <li>저장소의 실행 파일을 다시 구우면 사이트의 내려받기 파일도 함께 바뀝니다.</li>
+              <li>설정 파일에 <span class="inline-code nb">set server-impl rust</span> 를 적으면 서버를 새로 띄울 때 <span class="inline-code nb">pytmux-server</span> 가 뜹니다. 파이썬 서버와 같은 프로토콜이라 파이썬 TUI · GUI · 명령줄이 그대로 붙습니다.</li>
+              <li>미리 빌드한 서버는 저장소 전체 트리(<span class="pill">pytmux-gui.zip ⬇</span>)의 <span class="inline-code nb">client/build/</span> 에 macOS(Apple Silicon)용과 Windows 용이 있습니다. 다른 자리의 실행 파일은 <span class="inline-code nb">PYTMUX_SERVER_BIN</span> 으로 줍니다.</li>
+              <li><span class="inline-code nb">rust</span> 를 골랐는데 실행 파일이 없으면 실패로 끝납니다 — 조용히 파이썬 서버로 바꿔 띄우지 않습니다.</li>
+              <li>이미 도는 서버는 그대로입니다. <span class="inline-code nb">restart-server</span> 는 돌던 구현을 다시 띄우고, 구현을 바꾸려면 <span class="inline-code nb">kill-server</span> 뒤 새로 띄웁니다. 자세한 것은 <a href="/guide/config">13장</a>의 «서버 구현 고르기» 에 있습니다.</li>
             </ul></li>
-          <li><span class="pill stable">GUI</span> <strong>macOS 용 GUI 실행 파일도 자기 파이썬 서버 런타임을 품습니다 (GUI 클라이언트, 베타).</strong>
-            이 머신(macOS)에서 파이썬과 pytmux 를 PATH 에서 뺀 채로 띄워 확인했습니다.
+          <li><span class="pill stable">패널</span> <strong>명령으로 친 <span class="inline-code nb">kill-pane</span> · <span class="inline-code nb">kill-tab</span> · <span class="inline-code nb">close-tab</span> 이 앱이 돌고 있으면 닫기 전에 묻습니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
             <ul>
-              <li>파이썬도 pytmux 도 없는 Mac 에서 GUI 를 열면, 처음 한 번 <span class="inline-code nb">~/Library/Application Support/pytmux/runtime/</span> 에 런타임을 풀고 그 파이썬으로 서버를 띄웁니다. GUI 를 닫아도 서버는 남습니다.</li>
-              <li>그만큼 실행 파일이 커졌습니다(약 8MB → 32MB). 런타임에 정적으로 들어간 OpenSSL · SQLite 등 여덟 가지의 저작권 고지를 <span class="inline-code nb">THIRD-PARTY-NOTICES.md</span> 에 더했습니다.</li>
+              <li>패널이나 탭 안에서 에디터 · Claude Code · 빌드 같은 앱이 돌고 있으면, 무엇이 도는지 보여 주며 정말 닫을지 묻습니다. 셸뿐이면 종전대로 바로 닫습니다.</li>
+              <li>단축키 · <span class="inline-code nb">[x]</span> · 메뉴처럼 이미 확인을 거치는 길은 두 번 묻지 않습니다.</li>
             </ul></li>
-          <li><span class="pill stable">문서</span> <strong>GUI 소개의 스크린샷 4장을 지금 GUI 로 다시 찍고, 상세 가이드 16장의 설치 안내를 고쳤습니다.</strong>
+          <li><span class="pill stable">IME</span> <strong>한/영 자동 교정(<span class="inline-code nb">ime-autoswitch</span>)이 기본으로 켜집니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
+            한글 자판으로 잘못 친 영문 낱말(또는 그 반대)을 확실할 때는 고쳐 보내고, 애매할 때는 배지로 알립니다. <span class="inline-code nb">ime-autoswitch off</span> 로 끕니다(<a href="/guide/feature/ime-indicator">ime-indicator</a>).</li>
+          <li><span class="pill stable">블록</span> <strong>화면을 지운 뒤와 스크롤백이 가득 찼을 때 셸 블록이 제자리를 지킵니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
             <ul>
-              <li><a href="/gui">GUI 소개</a>의 패널 분할 · 명령 팔레트 · 설정 · 달력 그림이 8월 초 판이었습니다 — 지금의 상태줄 · 설정 항목 · 패널을 채우는 달력으로 바꿨습니다.</li>
-              <li><a href="/guide/gui">16장</a>의 «파이썬이 없는 컴퓨터에서는 서버를 띄울 수 없다» 는 안내를 내장 런타임에 맞게 고치고, OS 별 내려받기와 첫 실행 안내를 더했습니다.</li>
+              <li><span class="inline-code nb">clear</span> 로 화면을 지우면 그 화면에서 시작한 블록도 함께 버립니다. 종전에는 지운 뒤에도 옛 프롬프트 자리의 블록 구분선이 빈 화면에 남을 수 있었습니다.</li>
+              <li>스크롤백이 보관 한도(<span class="inline-code nb">history-limit</span>)에 닿아 맨 윗줄을 버리기 시작한 뒤에도 블록 · 보고 있던 위치 · 검색 일치 표시가 제 줄을 따라갑니다. 종전에는 구분선과 블록 선택이 실제 프롬프트보다 아래 줄을 가리켰습니다.</li>
+            </ul></li>
+          <li><span class="pill stable">문서</span> <strong>사이트의 그림 50장을 모두 지금 판으로 다시 찍고, 상세 가이드의 낡은 설명을 고쳤습니다.</strong>
+            <ul>
+              <li>파이썬 TUI 그림 38장과 GUI 그림 12장을 오늘 판에서 다시 떴습니다. 그중 44장이 달라졌습니다 — 상태줄의 사용량 배지, 지금의 설정 항목과 메뉴, 걷어 낸 기능이 빠진 화면이 그대로 담깁니다.</li>
+              <li><a href="/guide/panes">3장</a> · <a href="/guide/tabs">4장</a> · <a href="/guide/command">7장</a> — 명령으로 닫을 때의 확인, 그리고 ESC 모드 숫자 키가 고정하지 않은 탭을 고르고 <kbd>Shift</kbd>+숫자가 고정 탭을 고른다는 것을 지금 동작대로 적었습니다.</li>
+              <li><a href="/guide/config">13장</a> — 빠져 있던 설정을 더했습니다: <span class="inline-code nb">history-limit</span> · <span class="inline-code nb">desktop-notify</span> · <span class="inline-code nb">claude-edit-*</span> 네 줄 · <span class="inline-code nb">exit-bang</span> · <span class="inline-code nb">prompt-history-bar</span> · <span class="inline-code nb">claude-restore</span> · <span class="inline-code nb">server-impl</span>.</li>
+              <li><a href="/guide/claude">8장</a> · <a href="/guide/restart">11장</a> — <span class="inline-code nb">exit!</span> 로 탭 닫기, 컴퓨터를 다시 시작한 뒤 Claude 세션 이어 열기, <span class="inline-code nb">restart-cold</span> 를 더했습니다.</li>
+              <li><a href="/guide/gui">15장</a>과 <a href="/gui">GUI 소개</a> — 미리 빌드한 GUI 가 품은 서버 설명을 OS 별로 나눠 적었습니다(Windows 판은 Rust 로 쓴 서버를 품습니다 — 이 부분은 빌드 문서를 따른 것이고, 이 머신에서 직접 재지는 못했습니다).</li>
+              <li>가이드 곳곳의 장 번호 링크가 한 칸씩 밀려 있던 것(예: 설정 파일을 14장으로)을 지금 차례에 맞췄습니다.</li>
             </ul></li>
         </ul>
       </div>
