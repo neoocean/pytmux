@@ -591,8 +591,30 @@ mod html {
     }
 
     /// `<tag a="b" c=d e>` → (소문자 이름, 속성, 닫는 `>` 다음 자리). 따옴표 안의 `>` 는 건너뛴다.
-    fn start_tag(s: &str, at: usize) -> (String, Vec<(String, Option<String>)>, usize) {
-        let c: Vec<(usize, char)> = s[at..].char_indices().map(|(o, ch)| (at + o, ch)).collect();
+    ///
+    /// 글자를 문서 끝까지가 아니라 **창 안에서만** 모은다. 처음엔 256 바이트이고, 창 끝에 닿았으면
+    /// 두 배로 늘려 다시 읽는다. 종전에는 시작 태그마다 문서 나머지를 통째로 `Vec` 에 모아, 322 KB
+    /// 피드에서 2차 시간이 들었다. debug 서버가 release-note 탭을 여는 데 45~60 초 동안 루프 전체를
+    /// 막았다(2026-12-25 실측 · `sample` 의 맨 위가 이 함수였다). 창 안에서 끝난 결과는 창 없이 읽은
+    /// 결과와 같다. 창 끝에 닿은 갈래는 어느 것이든 `lim` 을 돌려주므로, 그때만 다시 읽으면 된다.
+    pub(super) fn start_tag(s: &str, at: usize) -> (String, Vec<(String, Option<String>)>, usize) {
+        let mut win = 256;
+        loop {
+            let mut lim = (at + win).min(s.len());
+            while !s.is_char_boundary(lim) {
+                lim += 1;
+            }
+            let r = start_tag_in(s, at, lim);
+            if r.2 < lim || lim == s.len() {
+                return r;
+            }
+            win *= 2;
+        }
+    }
+
+    /// [`start_tag`] 를 `s[..lim]` 안에서만 읽는다(`lim` 에 닿으면 `lim` 을 끝으로 돌려준다).
+    pub(super) fn start_tag_in(s: &str, at: usize, lim: usize) -> (String, Vec<(String, Option<String>)>, usize) {
+        let c: Vec<(usize, char)> = s[at..lim].char_indices().map(|(o, ch)| (at + o, ch)).collect();
         let mut k = 1;
         let mut name = String::new();
         while k < c.len() && !c[k].1.is_whitespace() && c[k].1 != '>' && c[k].1 != '/' {
@@ -608,10 +630,10 @@ mod html {
                 k += 1;
             }
             if k >= c.len() {
-                return (name.to_ascii_lowercase(), attrs, s.len());
+                return (name.to_ascii_lowercase(), attrs, lim);
             }
             if c[k].1 == '>' || c[k].1 == '/' {
-                let end = c.iter().skip(k).find(|x| x.1 == '>').map_or(s.len(), |x| x.0 + 1);
+                let end = c.iter().skip(k).find(|x| x.1 == '>').map_or(lim, |x| x.0 + 1);
                 return (name.to_ascii_lowercase(), attrs, end);
             }
             let mut an = String::new();
@@ -734,6 +756,28 @@ mod tests {
 <section class="cl-day" id="d-2026-12-03"><h2>둘째</h2><ul><li>새것<br>줄</li></ul></section>
 <section class="cl-day" id="nope"><h2>날짜 없음</h2></section>
 </body></html>"#;
+
+    /// 창을 두고 읽어도 창 없이 읽은 것과 같다 — 창 끝을 넘는 속성 값 · 따옴표 안의 `>` · 창 경계에 걸린
+    /// 여러 바이트 글자 · 닫히지 않은 태그.
+    #[test]
+    fn reading_a_start_tag_in_a_window_gives_the_same_tag() {
+        let long = "가".repeat(300) + ">" + &"x".repeat(700);
+        let cases = [
+            "<a href=\"https://x/y\" class=c>rest".to_owned(),
+            format!("<li data-x=\"{long}\" b='q>r' c>tail"),
+            format!("<p {}>tail", "a ".repeat(400)),
+            format!("<div title={}>", "나".repeat(200)),
+            format!("<img src=\"{}\" />tail", "y".repeat(1000)),
+            format!("<span x=\"{}", "z".repeat(900)),
+            "<br/>".to_owned(),
+        ];
+        for s in &cases {
+            assert_eq!(html::start_tag(s, 0), html::start_tag_in(s, 0, s.len()), "{s:.40}");
+            let pre = format!("앞말 {s}");
+            let at = pre.find('<').unwrap();
+            assert_eq!(html::start_tag(&pre, at), html::start_tag_in(&pre, at, pre.len()), "{s:.40}");
+        }
+    }
 
     #[test]
     fn the_feed_parses_into_dated_versions_newest_first() {
