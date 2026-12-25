@@ -1,7 +1,7 @@
 //! 커서 이동·개행·스크롤·삽입·삭제·소거. 정본 `nativescreen._NativeBase`·
 //! `NativeScrollbackScreen` 의 같은 이름 메서드.
 
-use super::cell::Cell;
+use super::cell::{Cell, Row, SPACE, STUB};
 use super::{RowRef, Savepoint, SAVEPOINTS_MAX, Screen, ScreenEvent};
 
 /// 생략·0 은 1 이다.
@@ -222,61 +222,142 @@ impl Screen {
 
     // ── 다시 칠하지 않는 호스트([`Screen::expect_host_cursor`]) ──────────────
 
-    /// 폭을 `columns` 로 줄이기 **전에** 부른다. 커서 줄에서 새 폭 밖으로 나갈 부분을 아래 줄로 접고
-    /// 커서도 따라 옮긴다 — 호스트가 제 버퍼에서 하는 일이고, 셸은 그 접힌 줄 끝에 이어 쓴다.
-    /// 다른 줄은 종전대로 잘린다.
-    pub fn fold_cursor_line(&mut self, columns: usize) {
-        if columns == 0 || columns >= self.columns || self.margins.is_some() {
+    /// 폭을 `columns` 로 바꾸며 줄을 다시 접는다(pytmux-1069) — 다시 칠하지 않는 호스트용. 크기는
+    /// 안 바꾼다([`Screen::resize`] 가 이어서 바꾼다). 정본 `nativescreen._NativeBase._reflow` 와
+    /// 한 규칙이다(이유와 규칙 전문은 거기):
+    /// 논리 줄 = `wrapped` 로 이어진 행 · 마지막 행의 끝 빈칸은 떼되 그 행에 자리가 남는 만큼은
+    /// 옮긴다 · 넓은 글자가 끝 칸에 안 들어가면 넘긴다(그 자국 빈칸은 버린다) · 커서는 글자 위치로
+    /// 따라간다 · 맨 위부터 «글이 있는 마지막 행·커서 행» 까지를 위에 붙여 쌓고 넘치면 위에서
+    /// 스크롤백으로 보낸다.
+    pub fn reflow(&mut self, columns: usize) {
+        let old = self.columns;
+        if columns == 0 || columns == old {
             return;
         }
-        let x = self.cursor.x.min(self.columns - 1);
-        let mut at = self.cursor.y;
-        let written = self.rows[at].cells.iter().rposition(|c| !c.is_empty()).map_or(0, |i| i + 1);
-        let end = written.max(x + 1);
-        if end <= columns {
-            return;
+        let nonblank = |c: Cell| !c.is_empty() && c.ch != SPACE && c.ch != STUB;
+        let width = old.max(columns); // 넓힐 때 새 칸에 쓸 자리
+        let cy = self.cursor.y.min(self.lines - 1);
+        let mut last = cy;
+        for (y, row) in self.rows.iter().enumerate().skip(cy + 1) {
+            if row.cells[..old.min(row.cells.len())].iter().any(|&c| nonblank(c)) {
+                last = y;
+            }
         }
-        let cells = self.rows[at].cells[..end].to_vec();
-        let tail_wrapped = self.rows[at].wrapped;
-        let blank = self.erase_cell();
-        let bottom = self.lines - 1;
-        let mut first = at;
-        for part in cells.chunks(columns).skip(1) {
-            // 자리를 낸다. 바닥이 차 있으면 위로 민다.
-            if at == bottom || self.rows[bottom].len > 0 {
-                if first == 0 {
+        let mut out: Vec<Row> = Vec::new();
+        let mut new_cur: Option<(usize, usize)> = None;
+        let mut y = 0;
+        while y <= last {
+            let first = y;
+            let mut end = y;
+            while end < last && self.rows[end].wrapped {
+                end += 1;
+            }
+            y = end + 1;
+            let mut src: Vec<Cell> = Vec::new();
+            let mut off: Option<usize> = None;
+            for gy in first..=end {
+                let row = &self.rows[gy];
+                let mut n = old;
+                if gy < end {
+                    let next = &self.rows[gy + 1];
+                    let (a, b) = (next.get(0), next.get(1));
+                    // 넘김 자국 = 빈칸·안 쓴 칸(넓은 글자의 뒤칸은 아니다).
+                    let pad = row.get(old - 1);
+                    if (pad.is_empty() || pad.ch == SPACE) && !a.is_empty() && a.ch != STUB && b.ch == STUB {
+                        n = old - 1; // 넓은 글자를 넘긴 자국
+                    }
+                }
+                if gy == cy {
+                    off = Some(src.len() + self.cursor.x);
+                }
+                src.extend((0..n).map(|x| row.get(x)));
+            }
+            let mut cend = 0;
+            if let Some(i) = src.iter().rposition(|&c| nonblank(c)) {
+                cend = i + 1;
+                if cend < src.len() && src[cend].ch == STUB {
+                    cend += 1;
+                }
+            }
+            let mut rows = vec![Row::new(width)];
+            let mut pos: Vec<Option<(usize, usize)>> = vec![None; src.len()];
+            let (mut x, mut i) = (0usize, 0usize);
+            while i < cend {
+                let c = src[i];
+                let wide = !c.is_empty() && c.ch != STUB && i + 1 < cend && src[i + 1].ch == STUB;
+                let w = if wide && columns >= 2 { 2 } else { 1 };
+                if x + w > columns {
+                    rows.last_mut().unwrap().wrapped = true;
+                    rows.push(Row::new(width));
+                    x = 0;
+                }
+                pos[i] = Some((rows.len() - 1, x));
+                if !c.is_empty() && c.ch != STUB {
+                    let r = rows.last_mut().unwrap();
+                    r.set(x, c);
+                    if w == 2 {
+                        r.set(x + 1, src[i + 1]);
+                    }
+                }
+                x += w;
+                i += if wide { 2 } else { 1 };
+            }
+            let (end_r, end_x) = (rows.len() - 1, x);
+            for &c in &src[cend..] {
+                if x >= columns {
                     break;
                 }
-                self.scroll_up(1);
-                at -= 1;
-                first -= 1;
+                if !c.is_empty() && c.ch != STUB {
+                    rows.last_mut().unwrap().set(x, c);
+                }
+                x += 1;
             }
-            self.rows[at].wrapped = true;
-            at += 1;
-            self.rows[at..=bottom].rotate_right(1);
-            self.rows[at].clear();
-            self.note_scroll_down(at, bottom, 1);
-            for (i, c) in part.iter().enumerate() {
-                // 경계에 걸린 넓은 글자의 뒤칸은 짝을 잃었다.
-                let lone = i == 0 && c.ch == super::cell::STUB;
-                self.rows[at].set(i, if lone { blank } else { *c });
+            if let Some(off) = off {
+                let (r, cx) = if off < cend && pos[off].is_some() {
+                    pos[off].unwrap()
+                } else if off < cend {
+                    let (r, cx) = pos[off - 1].unwrap(); // 넓은 글자의 뒤칸
+                    (r, cx + 1)
+                } else {
+                    let t = end_x + (off - cend);
+                    (end_r + t / columns, t % columns)
+                };
+                while rows.len() <= r {
+                    rows.last_mut().unwrap().wrapped = true;
+                    rows.push(Row::new(width));
+                }
+                new_cur = Some((out.len() + r, cx));
             }
+            if self.rows[end].wrapped {
+                rows.last_mut().unwrap().wrapped = true;
+            }
+            out.extend(rows);
         }
-        self.rows[at].wrapped = tail_wrapped;
-        self.cursor.y = (first + x / columns).min(at);
-        self.cursor.x = x % columns;
+        let drop = out.len().saturating_sub(self.lines);
+        if drop > 0 {
+            if let Some(history) = &mut self.history {
+                for row in &out[..drop] {
+                    history.push(row, &self.styles, &self.clusters, self.decscnm);
+                }
+            }
+            self.scrolled += drop as u64;
+        }
+        let mut kept = out.split_off(drop);
+        kept.resize_with(self.lines, || Row::new(width));
+        self.rows = kept;
+        if let Some((ny, nx)) = new_cur {
+            self.cursor.y = ny.saturating_sub(drop);
+            self.cursor.x = nx;
+        }
         self.mark_all();
     }
 
-    /// 파서가 CUP 을 받았다(옮기기 전에 부른다). 크기를 바꾼 뒤의 첫 CUP 은 호스트가 제 커서 줄을
-    /// 알려 주는 것이다. 우리 커서 줄이 그보다 아래면 그만큼 위 줄을 스크롤백으로 넘겨 맞춘다.
-    /// 화면의 글은 버리지 않는다.
-    ///
-    /// 호스트의 줄이 더 아래일 때가 폭을 줄인 뒤의 보통이다: 호스트는 커서 위의 긴 줄도 전부 다시
-    /// 접는데 우리는 자른다(실측 1.24 · 78→39열: 배너 두 줄과 앞 명령 줄이 접혀 커서가 네 줄
-    /// 내려갔다). 그대로 두면 셸이 이어 쓰는 글이 프롬프트와 떨어진 빈 줄에 찍힌다. 그래서 커서 줄을
-    /// 그 줄로 내린다([`Self::lower_cursor_line`]). 앱이 제 뜻으로 아래 줄에 쓰는 CUP 과는 칸으로
-    /// 가른다 — 호스트가 알려 주는 자리는 우리 커서와 칸이 같다.
+    /// 파서가 CUP 을 받았다(옮기기 전에 부른다). [`Screen::expect_host_cursor`] 뒤의 첫 CUP 은
+    /// 호스트가 제 커서 줄을 알려 주는 것이다(이어 붙인 화면 — 크기 바꾸기는 다시 접기가 맡는다 ·
+    /// pytmux-1069). 우리 커서 줄이 그보다 아래면 그만큼 위 줄을 스크롤백으로 넘겨 맞춘다. 화면의 글은
+    /// 버리지 않는다. 호스트의 줄이 더 아래면 커서 줄을 그 줄로 내린다([`Self::lower_cursor_line`]).
+    /// 앱이 제 뜻으로 아래 줄에 쓰는 CUP 과는 칸으로 가른다 — 호스트가 알려 주는 자리는 우리 커서와
+    /// 칸이 같다.
     pub fn sync_host_cursor(&mut self, line: u32, column: u32) {
         if !std::mem::take(&mut self.host_cursor) || self.margins.is_some() || self.decom {
             return;
@@ -375,9 +456,9 @@ impl Screen {
     }
 
     pub fn linefeed(&mut self) {
-        if self.drawing {
-            self.rows[self.cursor.y].wrapped = true;
-        }
+        // 명시 줄바꿈은 그 표식을 지운다(pytmux-1069 · 정본 `linefeed`) — 다시 그린 줄에 남은
+        // 낡은 표식은 리플로가 남의 줄과 잇게 한다.
+        self.rows[self.cursor.y].wrapped = self.drawing;
         self.index();
         if self.lnm {
             self.carriage_return();

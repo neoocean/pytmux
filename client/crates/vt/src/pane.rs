@@ -379,11 +379,15 @@ impl PaneCore {
             f(cols, rows);
         }
         // 자식이 아직 아무것도 안 보냈으면 줄바꿈 가드를 안 건다 — 첫 배너가 잘리면 안 돌아온다.
-        let guard = self.child_wrote;
+        // 다시 칠하지 않는 호스트는 제 버퍼에서 줄바꿈에 기대어 다시 그리므로 가드를 안 건다(정본
+        // `Pane.resize` · pytmux-1069).
+        let guard = self.child_wrote && !self.host_forwards_queries;
         if self.host_forwards_queries {
-            // 이 호스트는 다시 칠하지 않는다. 커서 줄은 호스트처럼 접고, 줄 자리는 다음 CUP 에 맞춘다.
-            self.main.fold_cursor_line(cols);
-            self.main.expect_host_cursor();
+            // 이 호스트는 다시 칠하지 않고 제 버퍼를 다시 접는다 — 우리도 같게 접는다(pytmux-1069).
+            // ⛔ 크기를 바꾼 뒤의 첫 CUP 에 줄을 맞추지 않는다: 실 1.24 가 줄인 직후 보내는 첫 CUP 은
+            // 커서 줄이 아니라 쿡드 리드 줄의 **시작**(`CSI 16;15H` · 커서는 17행)이라 맞는 화면을 한
+            // 줄 밀어 올렸다. 다시 접은 줄이 이미 호스트의 자리다. 그 맞춤은 이어 붙이기(`adopt`)만 쓴다.
+            self.main.reflow(cols);
         }
         self.main.resize(rows, cols, guard);
         self.settle_main();

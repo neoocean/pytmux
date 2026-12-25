@@ -21,23 +21,35 @@ fn cursor(p: &Pane) -> (usize, usize) {
     (c.x, c.y)
 }
 
-/// 커서 줄은 호스트처럼 접히고, 첫 CUP 이 말한 줄에 맞춰 위 줄이 스크롤백으로 간다.
+/// 크기를 바꾼 뒤의 첫 CUP 은 커서 줄이 아니다 — 실 OpenConsole 1.24 는 줄인 직후 쿡드 리드 줄을
+/// 그 **시작**부터 다시 그린다(alienware 2026-12-25 · 그대로 뜬 바이트). 종전에는 그 CUP 을 커서
+/// 줄로 읽어 맞는 화면을 한 줄 밀어 올렸다(pytmux-1069). 다시 접은 화면이 이미 호스트의 자리다.
+/// 정본 `tests/test_conpty_reflow.py` 와 같은 차례다.
 #[test]
-fn the_first_cup_after_a_resize_places_the_cursor_line() {
-    let mut p = pane(true);
-    p.feed(b"banner\r\n\r\nout-1\r\n\r\nABCDEFGHIJKLMNOP>");
-    assert_eq!(cursor(&p), (17, 4));
-    p.resize(10, ROWS);
-    assert_eq!(all(&p), ["banner", "", "out-1", "", "ABCDEFGHIJ", "KLMNOP>", "", ""]);
-    assert_eq!(cursor(&p), (7, 5));
-    // 호스트는 커서 줄을 둘째 줄로 옮겼다.
-    p.feed(b"\x1b[2;8Hdir\x1b[2;11H");
-    assert_eq!(p.history_len(), 4);
-    assert_eq!(all(&p)[..7], ["banner", "", "out-1", "", "ABCDEFGHIJ", "KLMNOP>dir", ""]);
-    assert_eq!(cursor(&p), (9, 1));
-    // 한 번뿐이다. 그 뒤의 CUP 은 앱의 것이다.
-    p.feed(b"\x1b[1;1H");
-    assert_eq!((p.history_len(), cursor(&p)), (4, (0, 0)));
+fn the_first_cup_after_a_resize_is_the_hosts_repaint_not_its_cursor_line() {
+    let prompt = "wjkim@ALIENWARE C:\\Users\\wjkim\\r1069\\tree>";
+    let a = "A".repeat(70);
+    let mut p = Pane::new(28, 40, PaneOptions::default());
+    p.set_host_forwards_queries(true);
+    p.feed(
+        format!(
+            "Microsoft Windows [Version 10.0.26300.9974]\r\n(c) Microsoft Corporation. All rights reserved.\r\n\r\n\
+             {prompt}echo {a}\r\n{a}\r\n\r\n{prompt}echo BBBBBBBBBB"
+        )
+        .as_bytes(),
+    );
+    let narrow = all(&p);
+    p.resize(118, 40);
+    assert_eq!(cursor(&p), (57, 6)); // 실기의 호스트 커서
+    p.feed(b"\x1b[7;43H\x1b[J\x1b[7;43Hecho BBBBBBBBBB\x1b[K\x1b[7;58HX\x1b[7;59H");
+    assert_eq!(all(&p)[6], format!("{prompt}echo BBBBBBBBBBX"));
+    p.resize(28, 40);
+    assert_eq!(cursor(&p), (2, 16)); // 실기의 호스트 커서
+    p.feed(b"\x1b[16;15H\x1b[J\x1b[16;15Hecho BBBBBBBBBBX\x1b[17;3H");
+    assert_eq!(p.history_len(), 0);
+    assert_eq!(all(&p)[..16], narrow[..16]);
+    assert_eq!(all(&p)[16], "BX");
+    assert_eq!(cursor(&p), (2, 16));
 }
 
 /// 줄이 같으면 아무것도 안 옮긴다.
@@ -51,21 +63,21 @@ fn nothing_moves_when_the_lines_agree() {
     assert_eq!(all(&p), ["a", "b", ">x", "", "", "", "", ""]);
 }
 
-/// 호스트는 커서 위의 긴 줄도 다시 접어 커서 줄이 내려간다(실 OpenConsole 1.24: 78→39열에서 배너와
-/// 앞 명령 줄이 접혀 `CSI 15;11 H` 가 왔다 — 우리 커서는 11줄째였다). 접힌 커서 줄을 통째로 그 줄로
-/// 내린다. 셸이 이어 쓰는 글이 프롬프트 뒤에 붙는다.
+/// 호스트는 커서 위의 긴 줄도 다시 접는다(실 OpenConsole 1.24: 78→39열에서 배너와 앞 명령 줄이 접혀
+/// `CSI 15;11 H` 가 왔다 — 우리 커서는 11줄째였다). 종전에는 커서 줄만 접고 그 CUP 에 맞춰 내렸다.
+/// 이제 화면 전체를 호스트처럼 다시 접으므로(pytmux-1069 · `Screen::reflow`) 줄이 처음부터 같고,
+/// 잘리던 배너 뒤쪽도 남는다. 그 CUP 은 아무것도 안 옮긴다.
 #[test]
-fn a_lower_host_line_pulls_the_cursor_line_down() {
+fn lines_above_the_cursor_refold_like_the_host() {
     let mut p = pane(true);
     p.feed(b"a long banner line\r\nout-1\r\nABCDEFGHIJKLMNOP>");
     p.resize(10, ROWS);
-    assert_eq!(all(&p)[..5], ["a long ban", "out-1", "ABCDEFGHIJ", "KLMNOP>", ""]);
-    assert_eq!(cursor(&p), (7, 3));
-    // 호스트에서는 배너가 두 줄이 됐다. 칸은 우리 커서와 같다.
+    assert_eq!(all(&p)[..6], ["a long ban", "ner line", "out-1", "ABCDEFGHIJ", "KLMNOP>", ""]);
+    assert_eq!(cursor(&p), (7, 4));
+    // 호스트에서도 배너가 두 줄이 됐다 — 같은 자리다.
     p.feed(b"\x1b[5;8Hdir\x1b[5;11H\r\nout-2");
     assert_eq!(p.history_len(), 0);
-    assert_eq!(all(&p), ["a long ban", "out-1", "", "ABCDEFGHIJ", "KLMNOP>dir", "out-2", "", ""]);
-    // 한 번뿐이다.
+    assert_eq!(all(&p), ["a long ban", "ner line", "out-1", "ABCDEFGHIJ", "KLMNOP>dir", "out-2", "", ""]);
     p.feed(b"\x1b[8;6Hx");
     assert_eq!(all(&p)[3..], ["ABCDEFGHIJ", "KLMNOP>dir", "out-2", "", "     x"]);
 }

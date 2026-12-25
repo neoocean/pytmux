@@ -554,6 +554,58 @@ def build_cases(mods, root, fuzz, seed):
             d.resize(50, 12)
             d.feed(after)
             d.dump()
+    # 다시 칠하지 않는 호스트의 리플로(pytmux-1069) — 실 OpenConsole 1.24 의 차례(alienware
+    # 2026-12-25): 접힌 프롬프트를 넓혔다 줄였다 · 넓은 글자의 경계 · 넘쳐 스크롤백으로 · 글 뒤
+    # 빈 자리의 커서 · 배경색 끝 빈칸 · 다시 그린 줄의 낡은 표식 · 높이와 함께 · 대체 화면 중.
+    # 같은 입력을 «넘기지 않는 호스트»(forwards=False)로도 한 번 — 종전처럼 자르는 대조군이다.
+    prompt = "user@HOST C:\\Users\\user\\work\\tree>"
+    session = ("Microsoft Windows [Version 10.0.26300.9974]\r\n(c) Microsoft Corporation."
+               " All rights reserved.\r\n\r\n" + prompt + "echo " + "A" * 50 + "\r\n" + "A" * 50
+               + "\r\n\r\n" + prompt + "echo BBBBBBBBBB").encode()
+    wide = ("가나다라마바사아자차카타파하 漢字 ABC 가나다라마바\r\n"
+            "x가나다라마바사아자차카타파하거너더러머버서어\r\n> ").encode()
+    flood = b"".join((("%02d " % i) + "0123456789" * 3 + "\r\n").encode() for i in range(7)) + b"$ "
+    restyled = ("\x1b[44m" + "W" * 30 + "\x1b[K\x1b[0m\r\nshort\x1b[42m\x1b[K\x1b[0m\r\n"
+                "\x1b[1;1Hredrawn\x1b[K\r\n\x1b[4;1H$ \x1b[4;12H").encode()
+    for forwards in (True, False):
+        tag = "" if forwards else "_plain"
+        d = case(f"reflow_prompt{tag}", 28, 20, forwards=forwards)
+        d.feed(session)
+        d.dump()
+        for cols, text in ((118, b"X"), (28, b"Y"), (60, b"\r\n"), (17, b"echo Z\r\n")):
+            d.resize(cols, 20)
+            d.dump()
+            d.feed(text)
+            d.dump()
+        d = case(f"reflow_wide{tag}", 15, 10, forwards=forwards)
+        d.feed(wide)
+        d.dump()
+        for cols in (9, 20, 7, 2, 1, 31):
+            d.resize(cols, 10)
+            d.dump()
+        d = case(f"reflow_overflow{tag}", 40, 8, forwards=forwards)
+        d.feed(flood)
+        d.dump()
+        for cols, rows in ((10, 8), (40, 8), (12, 5), (33, 11)):
+            d.resize(cols, rows)
+            d.dump()
+        d.feed(b"after\r\n")
+        d.dump()
+        d = case(f"reflow_restyled{tag}", 20, 6, forwards=forwards)
+        d.feed(restyled)
+        d.dump()
+        for cols in (8, 30, 5, 20):
+            d.resize(cols, 6)
+            d.dump()
+        d = case(f"reflow_alt{tag}", 30, 6, forwards=forwards)
+        d.feed(("main " + "M" * 40 + "\x1b[?1049h\x1b[H" + "alt " + "Q" * 20).encode())
+        d.dump()
+        d.resize(12, 6)
+        d.dump()
+        d.feed(b"\x1b[?1049l")
+        d.dump()
+        d.resize(30, 6)
+        d.dump()
     d = case("resize_before_output", 80, 24)
     d.resize(20, 24)
     d.feed(after)

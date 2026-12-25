@@ -1921,8 +1921,14 @@ class Pane:
         #   좁히면, 0.4초 안에 도착한 **첫 배너**가 가드에 걸려 마지막 칸에 겹쳐
         #   쓰였다(실측: 43자 배너가 `…10.0.26200.]` 로 남고 `9168]` 이 사라진다).
         #   셸은 리페인트를 안 하므로 그 글자는 영영 안 돌아온다.
-        guard = self._child_wrote
-        self._main.resize(rows, cols, wrap_guard=guard)
+        # 다시 칠하지 않는 호스트(번들 ConPTY)는 제 버퍼를 다시 접고 아무것도 안 보낸다 — 우리도
+        # 같게 접어야 그 뒤 호스트가 쓰는 자리가 맞는다(pytmux-1069 · `_reflow`). 그 호스트에는
+        # 가드도 안 건다: 호스트는 줄인 직후 쿡드 리드 줄을 **새 폭에서 줄바꿈에 기대어** 다시
+        # 그린다(실측 `CSI 16;15H ESC[J CSI 16;15H echo BBBBBBBBBBX` · 28열) — 가드가 그 줄바꿈을
+        # 끝 칸 덮어쓰기로 바꿔 글자를 잃게 했다. 호스트 버퍼와 같게 줄바꿈하는 것이 맞다.
+        reflow = self._host_forwards_queries()
+        guard = self._child_wrote and not reflow
+        self._main.resize(rows, cols, wrap_guard=guard, reflow=reflow)
         self._sync_dropped_rows()        # 높이가 줄면 윗줄이 스크롤백으로 넘어간다
         if self._alt is not None:
             self._alt.resize(rows, cols, wrap_guard=guard)

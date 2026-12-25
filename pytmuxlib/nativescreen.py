@@ -474,13 +474,15 @@ class _NativeBase:
         self.cursor_position()
         self.saved_columns = None
 
-    def resize(self, lines=None, columns=None, *, wrap_guard=True) -> None:
+    def resize(self, lines=None, columns=None, *, wrap_guard=True, reflow=False) -> None:
         old_cols = self.columns
         lines = lines or self.lines
         columns = columns or self.columns
         if lines == self.lines and columns == self.columns:
             return
         self.dirty.update(range(lines))
+        if reflow and columns != self.columns:
+            self._reflow(columns)    # 높이는 아래 규칙이 그대로 맡는다(pytmux-1069)
         if lines < self.lines:
             # 행 축소는 **아래에서** 버린다(대개 빈 줄). 커서가 새 화면 밖으로 나갈
             # 때만, 나가는 만큼만 **위에서** 걷어 스크롤백으로 넘긴다(xterm/tmux 규칙).
@@ -515,6 +517,130 @@ class _NativeBase:
         if columns < old_cols and wrap_guard:
             self._wrap_guard_until = time.monotonic() + WRAP_GUARD_SEC
         self.tabstops = set(range(8, self.columns, 8))
+
+    def _reflow(self, columns: int) -> None:
+        """폭을 바꾸며 화면의 줄을 새 폭으로 **다시 접는다**(pytmux-1069) — 다시 칠하지 않는 호스트용.
+
+        번들 ConPTY(질의를 넘기는 호스트)는 크기가 바뀌면 제 버퍼를 다시 접고 **한 바이트도 안
+        보낸다**(실측 2026-12-25 alienware: 118→29열 뒤 0바이트). 단말이 같은 일을 한다고 믿는
+        것이다 — 그 뒤 호스트가 쓰는 절대 자리(쿡드 리드의 에코 등)는 다시 접힌 버퍼의 자리다.
+        그래서 접지 않고 자르면 줄인 폭 밖 글자를 잃고, 넓히면 호스트가 한 줄로 아는 것을 우리는
+        여러 줄로 들고 있어 그 위에 덧써진다. 규칙은 호스트(``TextBuffer::Reflow``)의 것이다:
+
+        - 논리 줄 = ``wrapped`` 로 이어진 행들. 마지막 행은 끝의 빈칸(공백·안 쓴 칸)을 뗀다 —
+          단 떼어 낸 칸도 **그 행에 자리가 남는 만큼은** 옮긴다(배경색 막대를 지키려고).
+        - 다시 접을 때 넓은 글자가 끝 칸에 안 들어가면 그 칸을 비우고 다음 행으로 넘긴다. 접힌
+          행의 끝 칸이 비었고 다음 행이 넓은 글자로 시작하면 그 빈칸은 그 넘김의 자국이라 버린다.
+        - 커서는 논리 줄 안의 글자 위치로 따라간다(글 뒤의 빈 자리면 글 끝에서 그만큼 나아간다).
+        - 대상은 맨 위부터 «글이 있는 마지막 행·커서 행» 까지이고 위에 붙여 쌓는다. 화면보다
+          많아지면 넘친 만큼 **위에서** 스크롤백으로 보낸다(호스트의 원형 버퍼도 위를 버린다).
+        - 명시 줄바꿈이 ``wrapped`` 를 지우는 것(`linefeed`)이 이 규칙의 짝이다 — 앱이 다시 그린
+          줄에 낡은 표식이 남으면 남의 줄과 이어 붙는다.
+        """
+        old = self.columns
+        if columns < 1 or columns == old:
+            return
+        buf = self.buffer
+        cur = self.cursor
+        cy = min(cur.y, self.lines - 1)
+
+        def blank(c) -> bool:
+            return c is None or c.data in (" ", "")
+
+        def get(row, x):
+            return dict.get(row, x)
+
+        last = cy
+        for y in list(buf):
+            if y > last and y < self.lines and any(
+                    x < old and c.data not in (" ", "") for x, c in buf[y].items()):
+                last = y
+        out = []
+        new_cur = None
+        y = 0
+        while y <= last:
+            group = [y]
+            while group[-1] < last and getattr(buf[group[-1]], "wrapped", False):
+                group.append(group[-1] + 1)
+            y = group[-1] + 1
+            src = []
+            off = None
+            for i, gy in enumerate(group):
+                row = buf[gy]
+                n = old
+                if i + 1 < len(group):
+                    nxt = buf[group[i + 1]]
+                    a, b = get(nxt, 0), get(nxt, 1)
+                    pad = get(row, old - 1)       # 넘김 자국 = 빈칸·안 쓴 칸(넓은 글자의 뒤칸은 아니다)
+                    if ((pad is None or pad.data == " ") and a is not None and a.data != ""
+                            and b is not None and b.data == ""):
+                        n = old - 1      # 넓은 글자를 넘긴 자국
+                if gy == cy:
+                    off = len(src) + cur.x
+                src.extend(get(row, x) for x in range(n))
+            cend = 0
+            for i in range(len(src) - 1, -1, -1):
+                if not blank(src[i]):
+                    cend = i + 1
+                    if cend < len(src) and src[cend] is not None and src[cend].data == "":
+                        cend += 1
+                    break
+            rows = [self._default_line()]
+            x = 0
+            i = 0
+            pos = {}
+            while i < cend:
+                c = src[i]
+                wide = (c is not None and c.data != "" and i + 1 < cend
+                        and src[i + 1] is not None and src[i + 1].data == "")
+                w = 2 if wide and columns >= 2 else 1
+                if x + w > columns:
+                    rows[-1].wrapped = True
+                    rows.append(self._default_line())
+                    x = 0
+                pos[i] = (len(rows) - 1, x)
+                if c is not None and c.data != "":
+                    rows[-1][x] = c
+                    if w == 2:
+                        rows[-1][x + 1] = src[i + 1]
+                x += w
+                i += 2 if wide else 1
+            end_r, end_x = len(rows) - 1, x
+            for j in range(cend, len(src)):
+                if x >= columns:
+                    break
+                if src[j] is not None and src[j].data != "":
+                    rows[-1][x] = src[j]
+                x += 1
+            if off is not None:
+                if off < cend and off in pos:
+                    r, cx = pos[off]
+                elif off < cend:                 # 넓은 글자의 뒤칸 — 그 글자의 뒤칸 자리
+                    r, cx = pos[off - 1]
+                    cx += 1
+                else:
+                    t = end_x + (off - cend)
+                    r, cx = end_r + t // columns, t % columns
+                    while len(rows) <= r:
+                        rows[-1].wrapped = True
+                        rows.append(self._default_line())
+                new_cur = (len(out) + r, cx)
+            if getattr(buf[group[-1]], "wrapped", False):
+                rows[-1].wrapped = True
+            out.extend(rows)
+        drop = max(0, len(out) - self.lines)
+        if drop:
+            hist = getattr(self, "history", None)
+            if hist is not None:
+                for row in out[:drop]:
+                    hist.top.append(row)
+            self.scrolled += drop
+        buf.clear()
+        for i, row in enumerate(out[drop:]):
+            buf[i] = row
+        if new_cur is not None:
+            cur.y = max(0, new_cur[0] - drop)
+            cur.x = new_cur[1]
 
     def set_margins(self, top=None, bottom=None) -> None:
         if (top is None or top == 0) and bottom is None:
@@ -1023,11 +1149,13 @@ class _NativeBase:
     def linefeed(self) -> None:
         # model._BCEMixin.linefeed: draw 중 개행이면 떠나는 줄을 soft-wrap 연속원으로
         # 태그(줄 객체는 스크롤백으로 밀려도 같은 참조라 태그가 따라간다).
+        # 명시 줄바꿈은 그 표식을 **지운다**(pytmux-1069 · tmux `screen_write_linefeed` · conhost
+        # `_DoLineFeed` 와 같다) — 다시 그린 줄에 남은 낡은 표식은 리플로가 남의 줄과 잇게 한다.
+        line = self.buffer[self.cursor.y]
         if self._drawing:
-            try:
-                self.buffer[self.cursor.y].wrapped = True
-            except Exception:
-                pass
+            line.wrapped = True
+        elif line.__dict__.get("wrapped"):
+            line.wrapped = False
         self.index()
         if mo.LNM in self.mode:
             self.carriage_return()
