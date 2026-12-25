@@ -9,3 +9,4 @@ pub mod ime;
 pub mod issue;
 pub mod claude;
 pub mod curl;
+pub mod content;

@@ -32,6 +32,7 @@ use crate::cmd::{ClientId, CloseScope, Host, Report, SpawnReq, Stop};
 use crate::diag::perf::Phase;
 use crate::diag::{RestorePhase, ServerView, collect_stats};
 use crate::features::blocks::launch::{self, Assets};
+use crate::features::content;
 use crate::features::claude::exactedit::Exact;
 use crate::features::claude::promptedit::Act;
 use crate::features::claude::state::State;
@@ -87,6 +88,8 @@ pub struct PaneSlot {
     pub carry: Map<String, Value>,
     /// 화면에 알린 셀 픽셀 크기.
     pub cell_px: Option<(u16, u16)>,
+    /// 콘텐츠 패널의 kind 와, 폴백 글을 마지막으로 부은 폭(정본 `_content_fb_size`).
+    pub kind: Option<(String, u16)>,
 }
 
 /// 코어가 클라마다 갖는 것(명령이 보는 쪽은 `cmd::ClientState`).
@@ -434,7 +437,26 @@ impl Hub {
             input_by: None,
             carry: Map::new(),
             cell_px: if content { None } else { self.cell_px },
+            kind: None,
         });
+    }
+
+    /// 콘텐츠 패널에 폴백 글을 붓는다 — 콘텐츠 탭을 모르는 옛 클라·`capture-pane` 이 읽는다
+    /// (정본 `_content_feed_fallback` · pytmux-1065). 폭이 바뀌면 다시 붓는다.
+    fn feed_fallback(&mut self, pane: PaneId, kind: &str) {
+        let info = self.server_info();
+        let Some(p) = self.panes.get_mut(&pane) else { return };
+        let cols = p.io.screen().pane.cols() as u16;
+        if p.kind.as_ref().is_some_and(|(k, c)| k == kind && *c == cols) {
+            return;
+        }
+        let lines = content::fallback_lines(kind, &info, cols);
+        p.io.screen().pane.feed(&content::fallback_bytes(&lines));
+        p.kind = Some((kind.to_owned(), cols));
+    }
+
+    fn server_info(&self) -> content::ServerInfo {
+        content::ServerInfo { version: super::state::version(), uptime: self.core.now() - self.started }
     }
 
 
@@ -502,10 +524,12 @@ impl Hub {
         self.claude.forget_pane(pane);
     }
 
-    pub fn resize(&self, pane: PaneId, cols: i32, rows: i32) {
-        if let Some(p) = self.panes.get(&pane) {
-            let (c, r) = clamp(cols, rows);
-            p.io.resize(c, r);
+    pub fn resize(&mut self, pane: PaneId, cols: i32, rows: i32) {
+        let Some(p) = self.panes.get(&pane) else { return };
+        let (c, r) = clamp(cols, rows);
+        p.io.resize(c, r);
+        if let Some((kind, _)) = p.kind.clone() {
+            self.feed_fallback(pane, &kind);
         }
     }
 
@@ -757,6 +781,7 @@ impl Host for Hub {
         let id = self.next_id();
         let (c, r) = clamp(cols, rows);
         self.insert(id, PaneIo::inert(id, c, r, self.options()), kind, true);
+        self.feed_fallback(id, kind);
         id
     }
 
@@ -934,12 +959,12 @@ impl Host for Hub {
         }
     }
 
-    fn content_title(&self, _kind: &str) -> Option<String> {
-        None
+    fn content_title(&self, kind: &str) -> Option<String> {
+        content::title(kind).map(str::to_owned)
     }
 
-    fn content_data(&mut self, _kind: &str) -> Option<Map<String, Value>> {
-        None
+    fn content_data(&mut self, kind: &str) -> Option<Map<String, Value>> {
+        content::data(kind, &self.server_info())
     }
 
     fn plugin_screen(&mut self, client: ClientId, _session: SessionId, req: Value) -> bool {
