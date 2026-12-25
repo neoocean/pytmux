@@ -616,6 +616,16 @@ def build_cases(mods, root, fuzz, seed):
         d.dump()
         d.resize(30, 6)
         d.dump()
+    # 줄잇기 어림은 진짜 접힘 표식을 받은 패널에서 꺼진다(pytmux-1073). 처음엔 표식이 없어 폭을 꽉 채운
+    # 하드 줄을 잇고 · 넘치는 줄(진짜 표식)을 받은 뒤로는 같은 모양의 줄을 더는 안 잇는다 · 표식이 든
+    # 줄이 화면에서 사라져도 꺼진 채다.
+    d = case("prewrap_latch", 20, 8, history=20, prewrap=True)
+    d.feed(b"A" * 20 + b"\r\nBnext\r\n")
+    d.dump()
+    d.feed(b"L" * 30 + b"\r\n" + b"C" * 20 + b"\r\nDnext\r\n")
+    d.dump()
+    d.feed(b"\x1b[2J\x1b[3J\x1b[H" + b"E" * 20 + b"\r\nFnext\r\n")
+    d.dump()
     d = case("resize_before_output", 80, 24)
     d.resize(20, 24)
     d.feed(after)

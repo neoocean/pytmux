@@ -668,6 +668,12 @@ class Pane:
         # 사용자 07-15). 이 플래그가 켜진 패널은 render 가 보수적 휴리스틱으로
         # wrap 을 보강한다(꽉 찬 줄 + 경계 양쪽이 박스문자 아님 → 연속원).
         self._prewrap_heuristic = os.name == "nt"
+        # 진짜 접힘 표식(`wrapped`)을 한 번이라도 본 패널 — 그 호스트는 표식을 주므로 위 어림을 끈다
+        # (pytmux-1073 · 2026-12-25 alienware 실측: 번들 OpenConsole·시스템 conhost 둘 다 표식을 주고,
+        # 그때 어림이 더하는 것은 «폭을 꽉 채운 하드 줄 + 다음 줄» 의 틀린 잇기뿐이었다). 표식을 안 주는
+        # 옛 conhost 는 이 걸쇠가 안 걸려 어림이 그대로 남는다. `_prewrap_heuristic` 자체는 안 바꾼다 —
+        # IME 고침(`ime/fix.py`)이 그 값을 따로 읽는다. 짝 = Rust `PaneCore.real_wrap_seen`.
+        self._real_wrap_seen = False
         self.rect = (0, 0, cols, rows)
         self.parent: Split | None = None
         self.title = "shell"
@@ -2124,7 +2130,9 @@ class Pane:
         # 둘 다 공백/박스문자(U+2500–259F: Claude 구분선 ─·테두리 │ 등)가 아니면
         # 연속원으로 추가한다 — 정확 신호가 원천 불가한 환경의 근사라 '정확히 폭에
         # 맞는 하드 줄 + 다음 줄이 글자로 시작'이면 드물게 오결합할 수 있다(수용).
-        if self._prewrap_heuristic:
+        if self._last_wrap:
+            self._real_wrap_seen = True
+        if self._prewrap_heuristic and not self._real_wrap_seen:
             exact = set(self._last_wrap)
             for i in range(len(window) - 1):
                 if i in exact:

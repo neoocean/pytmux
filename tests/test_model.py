@@ -333,6 +333,29 @@ async def test_conpty_prewrap_heuristic_wrap_tags():
     assert 0 in p3._last_wrap, p3._last_wrap
 
 
+async def test_prewrap_heuristic_turns_off_once_the_host_gives_real_wrap_marks():
+    """진짜 접힘 표식을 받은 패널은 줄잇기 어림을 끈다(pytmux-1073).
+
+    2026-12-25 alienware 실측: 번들 OpenConsole·시스템 conhost 둘 다 접힌 줄에 표식을 주고, 그때 어림이
+    더하는 것은 폭을 꽉 채운 하드 줄을 다음 줄과 한 줄로 복사하게 하는 틀린 잇기뿐이었다.
+    """
+    from pytmuxlib.model import Pane
+
+    W = 20
+    p = Pane(1, -1, W, 8)
+    p._prewrap_heuristic = True
+    p.feed(b"A" * W + b"\r\nBnext\r\n")          # 표식 없는 호스트처럼 보인다 → 어림이 잇는다
+    p.render(True)
+    assert p._last_wrap == [0], p._last_wrap
+    p.feed(b"L" * (W + 10) + b"\r\n" + b"C" * W + b"\r\nDnext\r\n")
+    p.render(True)                                  # 진짜 표식(L) → 걸쇠 · A·C 는 더는 안 잇는다
+    assert p._last_wrap == [2], p._last_wrap
+    p.feed(b"\x1b[2J\x1b[3J\x1b[H" + b"E" * W + b"\r\nFnext\r\n")
+    p.render(True)                                  # 표식 든 줄이 사라져도 꺼진 채
+    assert p._last_wrap == [], p._last_wrap
+    assert p._prewrap_heuristic is True             # IME 고침이 읽는 값은 그대로
+
+
 async def test_alt_screen_isolation():
     srv, task, sock = await server_only()
     try:

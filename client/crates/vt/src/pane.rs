@@ -145,6 +145,9 @@ pub struct PaneCore {
     mok: u32,
 
     host_forwards_queries: bool,
+    /// 진짜 접힘 표식(`wrapped`)을 한 번이라도 본 패널 — 그 호스트는 표식을 주므로 줄잇기 어림을
+    /// 끈다(pytmux-1073 · 정본 `Pane._real_wrap_seen`).
+    real_wrap_seen: bool,
     gfx: Option<Box<dyn PaneGfx>>,
     gfx_display_ok: bool,
     cell_px: Option<(u32, u32)>,
@@ -229,6 +232,7 @@ impl PaneCore {
             kbd_alt: Vec::new(),
             mok: 0,
             host_forwards_queries: false,
+            real_wrap_seen: false,
             gfx: None,
             gfx_display_ok: false,
             cell_px: None,
@@ -492,23 +496,31 @@ impl PaneCore {
         s.abs_row(abs).is_some_and(|r| Self::is_wrapped(&r, s.columns()))
     }
 
-    fn wrap_rows(&self, start: usize) -> Vec<usize> {
+    /// 다음 행과 이어진 행들(창 상대). 진짜 표식이 먼저고, 줄잇기 어림(Windows)은 그 패널이 진짜
+    /// 표식을 **한 번도** 못 받았을 때만 더한다(pytmux-1073 · 2026-12-25 alienware 실측: 번들
+    /// OpenConsole·시스템 conhost 둘 다 표식을 주고, 그때 어림이 더하는 것은 «폭을 꽉 채운 하드 줄 +
+    /// 다음 줄» 의 틀린 잇기뿐이었다. 표식을 안 주는 옛 conhost 에서는 어림이 그대로 남는다).
+    fn wrap_rows(&mut self, start: usize) -> Vec<usize> {
         let s = self.screen();
         let (cols, lines) = (s.columns(), s.lines());
+        let mut out: Vec<usize> = (0..lines)
+            .map_while(|y| s.abs_row(start + y).map(|r| (y, r)))
+            .filter(|(_, r)| Self::is_wrapped(r, cols))
+            .map(|(y, _)| y)
+            .collect();
+        if !out.is_empty() {
+            self.real_wrap_seen = true;
+        }
+        if !self.opts.prewrap_heuristic || self.real_wrap_seen {
+            return out;
+        }
+        let s = self.screen();
         // 공백·상자 글자가 아니면 «글이 이어진다»고 어림할 수 있다.
         let glyph = |t: crate::screen::CellText<'_>| {
             !t.is_blank() && t.first().is_some_and(|c| !('\u{2500}'..'\u{25a0}').contains(&c))
         };
-        let mut out = Vec::new();
-        for y in 0..lines {
+        for y in 0..lines.saturating_sub(1) {
             let Some(row) = s.abs_row(start + y) else { break };
-            if Self::is_wrapped(&row, cols) {
-                out.push(y);
-                continue;
-            }
-            if !self.opts.prewrap_heuristic || y + 1 >= lines {
-                continue;
-            }
             let mut last = row.cell(cols - 1).0;
             if last == crate::screen::CellText::Stub && cols > 1 {
                 last = row.cell(cols - 2).0;
