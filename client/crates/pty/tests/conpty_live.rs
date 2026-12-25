@@ -90,9 +90,15 @@ fn utf8_shell(spawn: impl Fn() -> Pty) -> (Pty, Screen) {
         let mut screen = Screen::attach(&pty);
         pty.write(b"chcp\r").unwrap();
         let answer = |t: &str| {
-            let (_, tail) = t.rsplit_once(": ")?;
-            let digits = tail.chars().take_while(char::is_ascii_digit).count();
-            (digits > 0 && tail.len() > digits).then(|| tail[..digits].to_owned())
+            // 마지막 «: » 가 답이 아닐 수 있다 — 답 뒤에 다시 그린 창 제목(`OSC 0;Administrator: C:\…`)이
+            // 온다(pytmux-1079). «: 숫자» 꼴로 끝난 가장 뒤의 것을 답으로 친다.
+            t.match_indices(": ")
+                .filter_map(|(i, sep)| {
+                    let tail = &t[i + sep.len()..];
+                    let digits = tail.chars().take_while(char::is_ascii_digit).count();
+                    (digits > 0 && tail.len() > digits).then(|| tail[..digits].to_owned())
+                })
+                .last()
         };
         let ok = screen.pump(Instant::now() + LONG, |t| answer(t).is_some());
         assert!(ok, "chcp 가 답하지 않았다: {:?}", screen.text());
