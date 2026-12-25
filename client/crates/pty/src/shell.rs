@@ -35,10 +35,20 @@ pub fn pane_argv(shell: &str, cmd: Option<&str>, keep_shell: bool, windows: bool
 }
 
 /// 사용자 명령 한 줄을 OS 기본 셸로 돌리는 argv(pipe-pane · run-shell). 패널 셸이 아니다.
+///
+/// ⛔ Windows 에서는 `argv[1..]` 을 **`raw_arg` 로** 넘겨야 한다 — cmd.exe 는 C 런타임의 따옴표
+/// 규약을 모른다. 꼴은 `/s /c "<명령>"` 이다(정본 `proc.shell_argv` · pytmux-1072): `/s` 는 바깥
+/// 따옴표 한 쌍만 떼고 나머지를 친 그대로 돌린다. `/s` 없는 `/c <명령>` 은 따옴표가 셋 이상이면
+/// 맨 앞·맨 뒤 따옴표를 떼어 `"C:\…\python.exe" -u x` 같은 줄을 깨뜨렸다(alienware 실측).
 pub fn command_argv(cmd: &str) -> Vec<String> {
-    if cfg!(windows) {
-        let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
-        vec![shell, "/c".into(), cmd.into()]
+    let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
+    command_argv_for(cmd, cfg!(windows), &shell)
+}
+
+/// [`command_argv`] 의 OS 를 인자로 받는 판(어느 상자에서나 잰다). `comspec` 은 Windows 에서만 쓴다.
+pub fn command_argv_for(cmd: &str, windows: bool, comspec: &str) -> Vec<String> {
+    if windows {
+        vec![comspec.into(), "/s".into(), "/c".into(), format!("\"{cmd}\"")]
     } else {
         vec!["/bin/sh".into(), "-c".into(), cmd.into()]
     }
@@ -117,4 +127,37 @@ pub fn is_shell_name(name: &str) -> bool {
 pub(crate) fn base_name(path: &str) -> &str {
     let cut = |c: char| c == '/' || (cfg!(windows) && (c == '\\' || c == ':'));
     path.rsplit(cut).next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+
+    #[test]
+    fn a_windows_command_line_keeps_the_users_quotes_as_typed() {
+        // pytmux-1072 — 정본 `proc.shell_argv` 와 같은 줄(`"<cmd.exe>" /s /c "<명령>"`)이 된다.
+        let q = r#""C:\Program Files\x.exe" -u "a b""#;
+        let argv = command_argv_for(q, true, r"C:\Windows\System32\cmd.exe");
+        assert_eq!(argv, [r"C:\Windows\System32\cmd.exe", "/s", "/c", &format!("\"{q}\"")]);
+        assert_eq!(command_argv_for("echo hi", false, "x"), ["/bin/sh", "-c", "echo hi"]);
+    }
+
+    /// 실 cmd.exe 로 — 따옴표로 시작하는 명령이 돈다(종전 `/c` 꼴은 못 띄웠다 · 실기 실측).
+    #[cfg(windows)]
+    #[test]
+    fn cmd_runs_a_command_that_starts_with_a_quote() {
+        use std::os::windows::process::CommandExt;
+        let dir = std::env::temp_dir().join(format!("pt1072-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("a b.txt");
+        let line = format!(r#""%COMSPEC%" /c echo ok> "{}""#, out.display());
+        let argv = command_argv(&line);
+        let mut c = std::process::Command::new(&argv[0]);
+        for a in &argv[1..] {
+            c.raw_arg(a);
+        }
+        let st = c.status().unwrap();
+        assert!(st.success(), "{line}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "ok");
+    }
 }

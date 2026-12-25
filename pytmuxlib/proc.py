@@ -25,7 +25,7 @@ from functools import lru_cache
 import os
 import subprocess
 import sys
-from typing import List, Optional
+from typing import List, Optional, Union
 
 
 IS_WINDOWS = os.name == "nt"
@@ -96,16 +96,22 @@ def open_in_file_manager(path: str) -> bool:
         return False
 
 
-def shell_argv(cmd: str) -> List[str]:
-    """문자열 명령을 OS 기본 셸로 실행하는 argv 로 만든다.
+def shell_argv(cmd: str) -> Union[List[str], str]:
+    r"""문자열 명령을 OS 기본 셸로 실행하는 `subprocess` 인자를 만든다.
 
     pipe-pane(server) / run-shell·if-shell·display-popup(client) 처럼 사용자
-    명령을 셸에 통째로 넘길 때 쓴다. POSIX: ``/bin/sh -c <cmd>``,
-    Windows: ``cmd /c <cmd>``(COMSPEC 우선).
+    명령을 셸에 통째로 넘길 때 쓴다. POSIX: ``["/bin/sh", "-c", cmd]``.
+
+    ★ Windows 는 **리스트가 아니라 명령 줄 문자열** ``"<COMSPEC>" /s /c "<cmd>"`` 이다
+    (pytmux-1072). cmd.exe 는 C 런타임의 따옴표 규약을 모른다 — 리스트를 주면 `subprocess`
+    가 안쪽 따옴표를 ``\"`` 로 바꿔 ``"C:\…\python.exe" -u x`` 같은 줄이 아예 안 돌고
+    ``echo "a b"`` 조차 ``\"a b\"`` 로 나간다(alienware 실측). 문자열은 `subprocess` 가 손대지
+    않고 넘긴다. ``/s`` 는 바깥 따옴표 한 쌍만 떼고 나머지를 **친 그대로** 돌린다 — ``/s``
+    없는 ``/c`` 는 따옴표가 셋 이상이면 맨 앞·맨 뒤 따옴표를 떼어 같은 줄을 깨뜨린다.
     """
     if IS_WINDOWS:
         comspec = os.environ.get("COMSPEC", "cmd.exe")
-        return [comspec, "/c", cmd]
+        return f'"{comspec}" /s /c "{cmd}"'
     return ["/bin/sh", "-c", cmd]
 
 

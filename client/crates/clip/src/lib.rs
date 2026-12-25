@@ -789,8 +789,16 @@ pub fn run_shell_env(cmd: &str, env: &[(String, String)]) -> (i32, String) {
         return (1, "셸을 찾지 못했다(COMSPEC 도 %SystemRoot% 도 안 잡힌다)".to_owned());
     };
     let mut command = Command::new(&argv[0]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        for a in &argv[1..] {
+            command.raw_arg(a); // 친 그대로(위 `shell_argv` · pytmux-1072)
+        }
+    }
+    #[cfg(not(windows))]
+    command.args(&argv[1..]);
     command
-        .args(&argv[1..])
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -917,7 +925,9 @@ fn shell_argv(cmd: &str) -> Option<Vec<String>> {
             Ok(v) => v,
             Err(_) => system_tool("cmd")?,
         };
-        Some(vec![comspec, "/c".to_owned(), cmd.to_owned()])
+        // `/s /c "<명령>"` 를 `raw_arg` 로 넘긴다(정본 `proc.shell_argv` · pytmux-1072) — cmd.exe 는
+        // C 런타임의 따옴표 규약을 몰라 `args` 로 넘기면 `"C:\…\x.exe" -u` 같은 줄이 안 돈다.
+        Some(vec![comspec, "/s".to_owned(), "/c".to_owned(), format!("\"{cmd}\"")])
     } else {
         Some(vec!["/bin/sh".to_owned(), "-c".to_owned(), cmd.to_owned()])
     }
@@ -926,6 +936,18 @@ fn shell_argv(cmd: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod shell_tests {
     use super::*;
+
+    /// pytmux-1072 — 따옴표로 시작하는 명령도 친 그대로 돈다(Windows 에서 종전 꼴은 못 띄웠다).
+    #[test]
+    fn a_command_that_starts_with_a_quote_runs_as_typed() {
+        let (rc, text) = if cfg!(windows) {
+            run_shell(r#""%COMSPEC%" /c echo "a b""#)
+        } else {
+            run_shell(r#""/bin/echo" '"a b"'"#)
+        };
+        assert_eq!(rc, 0, "{text:?}");
+        assert!(text.contains("\"a b\""), "{text:?}");
+    }
 
     #[test]
     fn a_command_that_prints_gives_us_its_output() {

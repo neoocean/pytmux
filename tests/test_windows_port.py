@@ -100,7 +100,9 @@ async def test_control_path_skips_heavy_imports():
 async def test_shell_argv_os_branch():
     """proc.shell_argv 가 OS 별 셸로 분기한다(server pipe-pane / client run-shell 공용).
 
-    POSIX 는 /bin/sh -c, Windows(nt)는 cmd /c. IS_WINDOWS 를 패치해 양쪽을 검증한다.
+    POSIX 는 /bin/sh -c 리스트, Windows(nt)는 명령 줄 **문자열** `"cmd" /s /c "<cmd>"`
+    (pytmux-1072 — 리스트면 subprocess 가 따옴표를 `\"` 로 바꿔 cmd.exe 가 못 읽는다 · 실기 실측은
+    아래 `test_windows_shell_line_runs_quoted_commands`). IS_WINDOWS 를 패치해 양쪽을 검증한다.
     """
     from unittest import mock
     from pytmuxlib import proc
@@ -109,11 +111,41 @@ async def test_shell_argv_os_branch():
         assert proc.shell_argv("echo hi") == ["/bin/sh", "-c", "echo hi"]
     with mock.patch.object(proc, "IS_WINDOWS", True), mock.patch.dict(
             "os.environ", {"COMSPEC": r"C:\Windows\System32\cmd.exe"}):
-        assert proc.shell_argv("dir") == [r"C:\Windows\System32\cmd.exe", "/c", "dir"]
+        assert proc.shell_argv("dir") == r'"C:\Windows\System32\cmd.exe" /s /c "dir"'
+        q = r'"C:\Program Files\x.exe" -u "a b"'
+        assert proc.shell_argv(q) == r'"C:\Windows\System32\cmd.exe" /s /c "' + q + '"'
     # COMSPEC 미설정 Windows → cmd.exe 폴백.
     with mock.patch.object(proc, "IS_WINDOWS", True), \
             mock.patch.dict("os.environ", {}, clear=True):
-        assert proc.shell_argv("dir") == ["cmd.exe", "/c", "dir"]
+        assert proc.shell_argv("dir") == '"cmd.exe" /s /c "dir"'
+
+
+async def test_windows_shell_line_runs_quoted_commands():
+    """실 cmd.exe 에서 — 따옴표로 시작하는 명령 · 안쪽 따옴표 · stdin 을 친 그대로 돌린다(pytmux-1072).
+
+    종전 리스트 꼴은 이 셋 중 «따옴표로 시작»·«stdin» 을 아예 못 띄웠고 «안쪽 따옴표» 를 `\"a b\"`
+    로 망가뜨렸다(2026-12-25 alienware 실측). 이 시험이 그 실기 판정을 그대로 되풀이한다.
+    """
+    import subprocess
+    import tempfile
+    from pytmuxlib import proc
+    if not proc.IS_WINDOWS:
+        from run import skip
+        skip("실 cmd.exe 가 있어야 한다(Windows 전용)")
+        return
+    d = tempfile.mkdtemp(prefix="pt1072-")
+    a, b, c = (os.path.join(d, n) for n in ("a.txt", "b.txt", "c.txt"))
+    py = sys.executable
+    cases = (
+        (f'"{py}" -c "open(r\'{a}\',\'w\').write(\'ok\')"', None, a, "ok"),
+        (f'echo "a b"> "{b}"', None, b, '"a b"'),
+        (f'"{py}" -c "import sys; open(r\'{c}\',\'w\').write(sys.stdin.read())"', b"hello", c, "hello"),
+    )
+    for cmd, data, out, want in cases:
+        r = subprocess.run(proc.shell_argv(cmd), input=data or b"", capture_output=True, timeout=60)
+        assert r.returncode == 0, (cmd, r.stderr)
+        with open(out, encoding="utf-8") as f:
+            assert f.read().strip() == want, cmd
 
 
 async def test_client_shell_argv_delegates_to_proc():
@@ -126,7 +158,7 @@ async def test_client_shell_argv_delegates_to_proc():
         assert _shell_argv("echo hi") == ["/bin/sh", "-c", "echo hi"]
     with mock.patch.object(proc, "IS_WINDOWS", True), \
             mock.patch.dict("os.environ", {}, clear=True):
-        assert _shell_argv("dir") == ["cmd.exe", "/c", "dir"]
+        assert _shell_argv("dir") == '"cmd.exe" /s /c "dir"'
 
 
 # (`test_replay_record_guarded_on_windows` — `replay.run_record` 의 Windows 거부 — 는 pytmux-930
