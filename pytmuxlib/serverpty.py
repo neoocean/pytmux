@@ -170,7 +170,16 @@ class ServerPtyMixin:
                 issuehook = importlib.import_module(".claude.issuehook", __package__)
                 cmd = issuehook.windows_issue_command(issuehook.cc_dir(self), env)
             flag = "/k" if keep_shell else "/c"
-            argv = [shell, flag, cmd] if cmd else [shell]
+            if cmd and ntpath.basename(shell).lower() == "cmd.exe":
+                # ★ pytmux-1077: 명령 안쪽 따옴표가 `list2cmdline` 에서 `\"` 가 돼 cmd.exe 가 못 읽었다
+                #   (`"C:\…\python.exe" -c …` 로 시작하는 명령이 «not recognized»). 그래서 줄은
+                #   `"<셸>" /s /k "<명령>"`(`/c` 도 같다)로 날것이다 — `/s` 가 바깥 따옴표 한 쌍만 떼고
+                #   나머지를 친 그대로 돌린다. 이 꼴을 날것으로 잇는 자리는 `proc.win_cmdline`
+                #   (conpty·pty_backend 가 부른다), Rust 짝은 `pty::shell::pane_argv` + `cmdline::join`.
+                #   ⚠ cmd.exe 가 아닌 셸(pwsh 등)·대화형 셸·POSIX 는 종전 그대로다.
+                argv = [shell, "/s", flag, f'"{cmd}"']
+            else:
+                argv = [shell, flag, cmd] if cmd else [shell]
             if not cmd:
                 # 셸 통합 자동 주입(pytmux-791) — PowerShell·Git Bash 대화형 셸만(cmd.exe 는 그대로).
                 argv = featurecalls_life.shell_launch(self, argv, env)

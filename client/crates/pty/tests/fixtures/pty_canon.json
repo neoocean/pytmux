@@ -88,6 +88,42 @@
   },
   {
    "argv": [
+    "C:\\W\\cmd.exe",
+    "/s",
+    "/k",
+    "\"echo hi\""
+   ],
+   "line": "\"C:\\W\\cmd.exe\" /s /k \"echo hi\""
+  },
+  {
+   "argv": [
+    "C:\\W\\cmd.exe",
+    "/s",
+    "/c",
+    "\"\"C:\\Program Files\\x.exe\" -u \"a b\"\""
+   ],
+   "line": "\"C:\\W\\cmd.exe\" /s /c \"\"C:\\Program Files\\x.exe\" -u \"a b\"\""
+  },
+  {
+   "argv": [
+    "C:\\Program Files\\cmd.exe",
+    "/s",
+    "/k",
+    "\"echo \"a b\"> \"C:\\t\\b.txt\"\""
+   ],
+   "line": "\"C:\\Program Files\\cmd.exe\" /s /k \"echo \"a b\"> \"C:\\t\\b.txt\"\""
+  },
+  {
+   "argv": [
+    "C:\\W\\pwsh.exe",
+    "/s",
+    "/c",
+    "\"echo hi\""
+   ],
+   "line": "C:\\W\\pwsh.exe /s /c \"\\\"echo hi\\\"\""
+  },
+  {
+   "argv": [
     "ab"
    ],
    "line": "ab"
@@ -6492,8 +6528,9 @@
    "keep": false,
    "argv": [
     "cmd.exe",
+    "/s",
     "/c",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6503,8 +6540,9 @@
    "keep": true,
    "argv": [
     "cmd.exe",
+    "/s",
     "/k",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6538,8 +6576,9 @@
    "keep": false,
    "argv": [
     "C:\\W\\cmd.exe",
+    "/s",
     "/c",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6551,8 +6590,9 @@
    "keep": true,
    "argv": [
     "C:\\W\\cmd.exe",
+    "/s",
     "/k",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6641,8 +6681,9 @@
    "keep": false,
    "argv": [
     "cmd.exe",
+    "/s",
     "/c",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6655,8 +6696,9 @@
    "keep": true,
    "argv": [
     "cmd.exe",
+    "/s",
     "/k",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6690,8 +6732,9 @@
    "keep": false,
    "argv": [
     "cmd.exe",
+    "/s",
     "/c",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6703,8 +6746,9 @@
    "keep": true,
    "argv": [
     "cmd.exe",
+    "/s",
     "/k",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6738,8 +6782,9 @@
    "keep": false,
    "argv": [
     "cmd.exe",
+    "/s",
     "/c",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {
@@ -6751,8 +6796,9 @@
    "keep": true,
    "argv": [
     "cmd.exe",
+    "/s",
     "/k",
-    "ls -la"
+    "\"ls -la\""
    ]
   },
   {

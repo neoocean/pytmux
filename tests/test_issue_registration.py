@@ -30,8 +30,8 @@ def test_default_windows_claude_tab_installs_session_end_without_statusline(tmp_
         stack.enter_context(patch.object(serverpty.pty_backend, "IS_WINDOWS", True))
         stack.enter_context(patch.object(ccbridge.shutil, "which", return_value="claude.exe"))
         argv, env = srv._shell_argv_env("claude", pane_key=REF, keep_shell=True)
-        assert argv == ["cmd.exe", "/k", "claude.exe --settings %PYTMUX_CC_ISSUE_SETTINGS%"]
-        assert srv._shell_argv_env("claude --settings mine.json", pane_key=REF)[0][-1] == "claude --settings mine.json"
+        assert argv == ["cmd.exe", "/s", "/k", '"claude.exe --settings %PYTMUX_CC_ISSUE_SETTINGS%"']
+        assert srv._shell_argv_env("claude --settings mine.json", pane_key=REF)[0][-1] == '"claude --settings mine.json"'
     path = Path(env["PYTMUX_CC_ISSUE_SETTINGS"].strip('"'))
     hook, = json.loads(path.read_text(encoding="utf-8"))["hooks"]["SessionEnd"][0]["hooks"]
     assert hook["command"] == ccbridge.hook_python()

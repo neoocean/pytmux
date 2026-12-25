@@ -159,13 +159,13 @@ async def test_cmd_then_shell_branches_per_os():
                 mock.patch.dict("os.environ",
                                 {**keep, "COMSPEC": r"C:\Windows\System32\cmd.exe"},
                                 clear=True):
-            # 문자열을 안 만든다 — 셸은 플래그(`/k`)가 남긴다.
+            # 문자열을 안 만든다 — 셸은 플래그(`/k`)가 남긴다(꼴은 `/s /k "<명령>"` · pytmux-1077).
             assert srv._cmd_then_shell("claude") == "claude"
             argv, _env = srv._shell_argv_env("claude", keep_shell=True)
-            assert argv == [r"C:\Windows\System32\cmd.exe", "/k", "claude"], argv
+            assert argv == [r"C:\Windows\System32\cmd.exe", "/s", "/k", '"claude"'], argv
             # 팝업(명령이 끝나면 닫혀야 한다)은 그대로 `/c` 다.
             argv, _env = srv._shell_argv_env("claude")
-            assert argv == [r"C:\Windows\System32\cmd.exe", "/c", "claude"], argv
+            assert argv == [r"C:\Windows\System32\cmd.exe", "/s", "/c", '"claude"'], argv
         # ⛔ 셸 경로에 공백이 있어도 인자가 하나라 따옴표가 아예 안 생긴다 —
         #    이어붙이던 시절 이 경우가 두 번째 함정이었다.
         with mock.patch.object(pty_backend, "IS_WINDOWS", True), \
@@ -173,7 +173,7 @@ async def test_cmd_then_shell_branches_per_os():
                                 {**keep, "COMSPEC": r"C:\Program Files\sh\cmd.exe"},
                                 clear=True):
             argv, _env = srv._shell_argv_env("claude", keep_shell=True)
-            assert argv == [r"C:\Program Files\sh\cmd.exe", "/k", "claude"], argv
+            assert argv == [r"C:\Program Files\sh\cmd.exe", "/s", "/k", '"claude"'], argv
     finally:
         await teardown(srv, task, sock)
 

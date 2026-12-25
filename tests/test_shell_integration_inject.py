@@ -189,8 +189,8 @@ async def test_non_interactive_and_other_shells_are_untouched():
         with _env(SHELL=shutil.which("zsh") or "/bin/sh", PYTMUX_SHELL_INTEGRATION=None):
             argv, e = srv._shell_argv_env("echo hi")
             # Windows 분기는 `<COMSPEC|cmd.exe> /c <cmd>` (POSIX 는 `<SHELL> -c <cmd>`).
-            flag = "/c" if sys.platform == "win32" else "-c"
-            assert argv[1:] == [flag, "echo hi"] and "PYTMUX_SHELL_INTEGRATION_SH" not in e
+            want = ["/s", "/c", '"echo hi"'] if sys.platform == "win32" else ["-c", "echo hi"]
+            assert argv[1:] == want and "PYTMUX_SHELL_INTEGRATION_SH" not in e
             argv, e = srv._shell_argv_env(None)
             if os.path.basename(argv[0]) == "zsh":
                 assert e["PYTMUX_SHELL_INTEGRATION_SH"] == launch.SCRIPT

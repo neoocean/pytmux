@@ -3,6 +3,20 @@
 
 /// argv 를 C 런타임 규칙의 한 줄로 잇는다.
 pub fn join<S: AsRef<str>>(argv: &[S]) -> String {
+    // pytmux-1077 — `[cmd.exe, "/s", "/c"|"/k", "\"<명령>\""]` 꼴은 날것으로 잇는다(정본
+    // `proc.win_cmdline`): cmd.exe 는 C 런타임 규약을 몰라 안쪽 따옴표가 `\"` 로 바뀌면 못 읽는다.
+    if let [exe, s, flag, tail] = argv {
+        let (exe, s, flag, tail) = (exe.as_ref(), s.as_ref(), flag.as_ref(), tail.as_ref());
+        if crate::shell::is_cmd_exe(exe)
+            && s.eq_ignore_ascii_case("/s")
+            && (flag.eq_ignore_ascii_case("/c") || flag.eq_ignore_ascii_case("/k"))
+            && tail.len() >= 2
+            && tail.starts_with('"')
+            && tail.ends_with('"')
+        {
+            return format!("\"{exe}\" {s} {flag} {tail}");
+        }
+    }
     let mut out = String::new();
     for (i, arg) in argv.iter().enumerate() {
         let arg = arg.as_ref();

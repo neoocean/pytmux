@@ -129,6 +129,8 @@ import time
 from ctypes import wintypes
 from typing import Optional
 
+from . import proc as _proc
+
 # 이 모듈은 Windows 전용. import 자체는 POSIX 에서도 안전하도록(상수 정의만) 하되,
 # 실제 호출 진입점에서 IS_WINDOWS 를 가정한다.
 IS_WINDOWS = os.name == "nt"
@@ -1012,7 +1014,8 @@ class _ConPty:
         appname = shutil.which(argv[0]) or argv[0]
         # 실행 파일 경로를 따옴표로 감싸고 나머지 인자를 표준 규칙으로 직렬화.
         if len(argv) > 1:
-            cmdline = subprocess.list2cmdline([appname] + list(argv[1:]))
+            # cmd.exe + 사용자 명령은 날것으로(pytmux-1077 · `proc.win_cmdline`) — 그 밖은 종전 그대로.
+            cmdline = _proc.win_cmdline([appname] + list(argv[1:]))
         else:
             cmdline = subprocess.list2cmdline([appname])
 

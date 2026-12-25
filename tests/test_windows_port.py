@@ -323,3 +323,50 @@ async def test_render_only_resize_without_fcntl():
     with _BlockImport("fcntl", "termios"):
         pane.resize(30, 100)  # 예외 없이 통과해야 함
     assert (pane.cols, pane.rows) == (30, 100)
+
+
+def _win_pane_line(comspec, cmd, keep):
+    """Windows 패널의 ConPTY 명령 줄 — `_shell_argv_env` 가 만든 argv 를 `proc.win_cmdline` 으로 잇는다."""
+    from unittest import mock
+    from pytmuxlib import proc, pty_backend, serverpty
+
+    srv = serverpty.ServerPtyMixin()
+    srv._panel_env = lambda key=None: {"COMSPEC": comspec}
+    with mock.patch.object(pty_backend, "IS_WINDOWS", True):
+        argv, _env = srv._shell_argv_env(cmd, keep_shell=keep)
+    return proc.win_cmdline(argv)
+
+
+async def test_windows_cmd_pane_line_is_raw_slash_s(tmp_path=None):
+    """pytmux-1077 — cmd.exe 패널은 `"<셸>" /s /k|/c "<명령>"` 날것이다(list2cmdline 이 `\\"` 로 깨던 자리).
+
+    따옴표 없음 · 따옴표로 시작 · 안쪽 따옴표만, 셋을 `/k`(탭)·`/c`(팝업) 둘 다로 단언한다.
+    """
+    sh = r"C:\Windows\System32\cmd.exe"
+    cases = [
+        "echo hi",
+        r'"C:\Program Files\x.exe" -u "a b"',
+        r'echo "a b"> "C:\t\b.txt"',
+    ]
+    for cmd in cases:
+        for keep, flag in ((True, "/k"), (False, "/c")):
+            want = f'"{sh}" /s {flag} "{cmd}"'
+            assert _win_pane_line(sh, cmd, keep) == want, (cmd, flag)
+    # 셸 경로에 공백이 있어도 같은 꼴.
+    sp = r"C:\Program Files\sh\cmd.exe"
+    assert _win_pane_line(sp, "echo hi", True) == f'"{sp}" /s /k "echo hi"'
+
+
+async def test_windows_non_cmd_shells_and_default_pane_unchanged():
+    """cmd.exe 가 아닌 셸(pwsh)·명령 없는 기본 셸·POSIX 는 종전 줄 그대로다(pytmux-1077)."""
+    import subprocess
+    from pytmuxlib import proc
+
+    # 명령 없음 = 인자 없는 셸 한 줄.
+    assert _win_pane_line(r"C:\W\cmd.exe", None, False) == r"C:\W\cmd.exe"
+    # cmd.exe 가 아니면 `list2cmdline` 그대로(안쪽 따옴표는 `\"`).
+    pw = r"C:\W\pwsh.exe"
+    assert _win_pane_line(pw, 'echo "a"', False) == subprocess.list2cmdline([pw, "/c", 'echo "a"'])
+    # 꼴이 아닌 argv 는 `win_cmdline` 이 건드리지 않는다.
+    argv = ["cmd.exe", "/k", 'echo "x"']
+    assert proc.win_cmdline(argv) == subprocess.list2cmdline(argv)

@@ -740,8 +740,13 @@ class _WinPty(PtyProcess):
         # 고수준 PtyProcess.spawn 의 인자 구성을 그대로 재현: argv[0] 을 PATH 에서
         # 해석하고, 나머지를 cmdline 으로, env 는 "K=V\0...\0" 문자열로 넘긴다.
         appname = shutil.which(argv[0]) or argv[0]
-        cmdline = (" " + subprocess.list2cmdline(list(argv[1:]))
-                   if len(argv) > 1 else None)
+        # cmd.exe + 사용자 명령 꼴(`proc.is_cmd_raw_argv`)은 꼬리를 날것으로(pytmux-1077).
+        from . import proc as _proc
+        if _proc.is_cmd_raw_argv(list(argv)):
+            cmdline = " " + " ".join(argv[1:])
+        else:
+            cmdline = (" " + subprocess.list2cmdline(list(argv[1:]))
+                       if len(argv) > 1 else None)
         env_str = None
         if env is not None:
             env_str = "\0".join(f"{k}={v}" for k, v in env.items()) + "\0"

@@ -25,6 +25,11 @@ def cmdline_cases(proc):
         ["a"], ["a b", "c"], [""], ["a", "", "b"], ['say "hi"'], ["C:\\dir\\"],
         ["C:\\a b\\"], ['\\"'], ['a\\\\"b c'], ["tab\there"], ["한글 경로\\", "x"],
         ["cmd.exe", "/c", 'echo "a b" & dir'], ["\\\\srv\\share\\", '"'],
+        # pytmux-1077 — cmd.exe + `/s` + 플래그 + 따옴표 친 꼬리는 날것(`proc.win_cmdline`).
+        ["C:\\W\\cmd.exe", "/s", "/k", '"echo hi"'],
+        ["C:\\W\\cmd.exe", "/s", "/c", '""C:\\Program Files\\x.exe" -u "a b""'],
+        ["C:\\Program Files\\cmd.exe", "/s", "/k", '"echo "a b"> "C:\\t\\b.txt""'],
+        ["C:\\W\\pwsh.exe", "/s", "/c", '"echo hi"'],
     ]
     splits = [
         "", "   ", "a", '"a b" c', '"unterminated', 'a "b', 'x a\\\\\\"b', 'x a\\\\"b c"',
@@ -35,7 +40,7 @@ def cmdline_cases(proc):
         splits.append("".join(rnd.choice('ab \t\\\\""') for _ in range(rnd.randint(1, 14))))
         joins.append(["".join(rnd.choice('ab \t\\\\"') for _ in range(rnd.randint(0, 6)))
                       for _ in range(rnd.randint(1, 4))])
-    return ([{"argv": a, "line": subprocess.list2cmdline(a)} for a in joins],
+    return ([{"argv": a, "line": proc.win_cmdline(a)} for a in joins],
             [{"line": s, "argv": proc.split_win_cmdline(s)} for s in splits])
 
 

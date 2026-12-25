@@ -25,13 +25,25 @@ pub fn pane_argv(shell: &str, cmd: Option<&str>, keep_shell: bool, windows: bool
     };
     if windows {
         let flag = if keep_shell { "/k" } else { "/c" };
-        vec![shell.into(), flag.into(), cmd.into()]
+        if is_cmd_exe(shell) {
+            // pytmux-1077 — 정본 `_shell_argv_env` 와 같은 꼴 `[셸, "/s", 플래그, "\"<명령>\""]`.
+            // `cmdline::join` 이 이 꼴만 날것으로 잇는다(`"<셸>" /s /k "<명령>"`). cmd.exe 가 아닌
+            // 셸(pwsh 등)은 종전 그대로다.
+            vec![shell.into(), "/s".into(), flag.into(), format!("\"{cmd}\"")]
+        } else {
+            vec![shell.into(), flag.into(), cmd.into()]
+        }
     } else if keep_shell {
         let line = format!("{cmd}; exec {}", posix_quote(shell));
         vec![shell.into(), "-c".into(), line]
     } else {
         vec![shell.into(), "-c".into(), cmd.into()]
     }
+}
+
+/// 셸 경로의 파일 이름이 `cmd.exe` 인가(경로 구분은 `\\`·`/` 둘 다, 대소문자 무시).
+pub fn is_cmd_exe(shell: &str) -> bool {
+    shell.rsplit(['\\', '/']).next().is_some_and(|b| b.eq_ignore_ascii_case("cmd.exe"))
 }
 
 /// 사용자 명령 한 줄을 OS 기본 셸로 돌리는 argv(pipe-pane · run-shell). 패널 셸이 아니다.
@@ -142,6 +154,23 @@ mod command_tests {
         assert_eq!(command_argv_for("echo hi", false, "x"), ["/bin/sh", "-c", "echo hi"]);
     }
 
+    /// pytmux-1077 — 패널 줄: `"<셸>" /s /k|/c "<명령>"` 날것(정본 `_shell_argv_env` + `proc.win_cmdline`).
+    #[test]
+    fn a_windows_pane_line_is_raw_slash_s_for_cmd() {
+        let sh = r"C:\Windows\System32\cmd.exe";
+        for cmd in ["echo hi", r#""C:\Program Files\x.exe" -u "a b""#, r#"echo "a b"> "C:\t\b.txt""#] {
+            for (keep, flag) in [(true, "/k"), (false, "/c")] {
+                let argv = pane_argv(sh, Some(cmd), keep, true);
+                assert_eq!(crate::cmdline::join(&argv), format!("\"{sh}\" /s {flag} \"{cmd}\""));
+            }
+        }
+        // cmd.exe 가 아닌 셸 · 명령 없음 · POSIX 는 종전 그대로.
+        let pw = pane_argv(r"C:\W\pwsh.exe", Some(r#"echo "a""#), false, true);
+        assert_eq!(pw, [r"C:\W\pwsh.exe", "/c", r#"echo "a""#]);
+        assert_eq!(pane_argv(sh, None, false, true), [sh]);
+        assert_eq!(pane_argv("/bin/zsh", Some("ls"), false, false), ["/bin/zsh", "-c", "ls"]);
+    }
+
     /// 실 cmd.exe 로 — 따옴표로 시작하는 명령이 돈다(종전 `/c` 꼴은 못 띄웠다 · 실기 실측).
     #[cfg(windows)]
     #[test]
@@ -159,5 +188,22 @@ mod command_tests {
         let st = c.status().unwrap();
         assert!(st.success(), "{line}");
         assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "ok");
+    }
+
+    /// pytmux-1077 — 실 cmd.exe 로: 패널 줄의 꼬리를 그대로 넘기면 안쪽 따옴표가 산다.
+    #[cfg(windows)]
+    #[test]
+    fn cmd_runs_the_pane_line_with_inner_quotes() {
+        use std::os::windows::process::CommandExt;
+        let dir = std::env::temp_dir().join(format!("pt1077-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("a b.txt");
+        let sh = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
+        let cmd = format!(r#"echo "a b"> "{}""#, out.display());
+        let line = crate::cmdline::join(&pane_argv(&sh, Some(&cmd), false, true));
+        let tail = line.strip_prefix(&format!("\"{sh}\"")).unwrap().to_string();
+        let st = std::process::Command::new(&sh).raw_arg(tail.trim_start()).status().unwrap();
+        assert!(st.success(), "{line}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "\"a b\"");
     }
 }

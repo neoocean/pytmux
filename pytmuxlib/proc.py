@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from functools import lru_cache
+import ntpath
 import os
 import subprocess
 import sys
@@ -113,6 +114,33 @@ def shell_argv(cmd: str) -> Union[List[str], str]:
         comspec = os.environ.get("COMSPEC", "cmd.exe")
         return f'"{comspec}" /s /c "{cmd}"'
     return ["/bin/sh", "-c", cmd]
+
+
+def is_cmd_raw_argv(argv) -> bool:
+    r"""패널 argv 가 «cmd.exe + `/s` + `/c`|`/k` + 이미 따옴표 친 꼬리» 꼴인가(pytmux-1077).
+
+    `serverpty._shell_argv_env` 가 Windows 에서 사용자 명령이 있을 때 이 꼴로 낸다:
+    ``[<cmd.exe>, "/s", "/k"|"/c", '"<명령>"']``. 이 꼴만 `win_cmdline` 이 **날것으로** 잇는다.
+    cmd.exe 가 아닌 셸(pwsh 등)·대화형 셸·POSIX 는 이 꼴이 아니라 종전 그대로다."""
+    if len(argv) != 4:
+        return False
+    exe, slash_s, flag, tail = argv
+    return (ntpath.basename(str(exe)).lower() == "cmd.exe"
+            and slash_s.lower() == "/s" and flag.lower() in ("/c", "/k")
+            and len(tail) >= 2 and tail[0] == '"' and tail[-1] == '"')
+
+
+def win_cmdline(argv) -> str:
+    r"""argv → Windows 명령 줄. `subprocess.list2cmdline` 이되 `is_cmd_raw_argv` 꼴만 날것(pytmux-1077).
+
+    cmd.exe 는 C 런타임의 따옴표 규약을 모른다 — 그 꼴을 list2cmdline 에 주면 명령 안쪽 따옴표가
+    ``\"`` 로 바뀌어 ``'"C:\…\python.exe"' is not recognized`` 가 난다(alienware 실측). 날것의
+    줄은 ``"<셸>" /s /k "<명령>"`` 이고 `/s` 가 바깥 따옴표 한 쌍만 떼어 나머지를 **친 그대로** 돌린다.
+    Rust 쪽 짝은 `pty::cmdline::join`."""
+    argv = list(argv)
+    if is_cmd_raw_argv(argv):
+        return f'"{argv[0]}" {argv[1]} {argv[2]} {argv[3]}'
+    return subprocess.list2cmdline(argv)
 
 
 # ── Rust 서버 이진을 찾는다(pytmux-1044) ────────────────────────────────────────
