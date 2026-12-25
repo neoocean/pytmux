@@ -827,12 +827,36 @@ impl Core {
         if !t.mouse {
             self.typed_by(t.pane, id);
             self.reset_view(t.pane, now);
+            self.note_fast_keys(t.pane, &t.keys);
         }
         if t.reaped {
             self.modes_changed(&[t.pane]);
         }
         self.remirror(id);
         self.cell_px_of(id);
+    }
+
+    /// 빠른 길로 이미 쓴 키를 느린 길(`type_in`)과 같이 적는다(pytmux-1066). 정본은 모든 패널의
+    /// 입력에서 프롬프트를 모은다(`server_input` → `_track_prompt`) — 종전엔 빠른 길로 간 키
+    /// (= Claude 가 아닌 패널의 키 거의 전부)를 코어가 못 봐서 `panes_claude[].prompt` 가 비었다.
+    /// 그 패널은 Claude 가 키를 쥐지 않은 패널이라 직접 편집·프롬프트 기록(`hist`)은 할 일이 없다.
+    fn note_fast_keys(&mut self, pane: PaneId, keys: &[u8]) {
+        if keys.is_empty() || !self.hub.panes.contains_key(&pane) {
+            return;
+        }
+        let c = self.hub.claude.panes.entry(pane).or_default();
+        let was = c.t.s.last_prompt.clone();
+        c.t.typed(keys);
+        c.bang.input(keys);
+        let changed = c.t.s.last_prompt != was;
+        if let Some(k) = self.hub.keys.get(&pane) {
+            self.hub.exact.user_input(k, keys);
+        }
+        // Enter 로 확정된 줄은 status 로 알린다 — 정본은 그 Enter 뒤의 전경 · 이름 변화가 status 를
+        // 실어 보냈지만, 빠른 길에는 그 계기가 없다(바뀐 Enter 에만 · 부분 status).
+        if changed && let Some((s, _)) = self.tree.locate(pane) {
+            self.status_all(s, false);
+        }
     }
 
     /// 그 클라가 보낸 `input` 한 건.

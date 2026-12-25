@@ -14,12 +14,15 @@ use super::lock;
 use super::pane::PaneIo;
 
 /// 빠른 길로 쓴 입력. 코어가 뒤따라 스크롤을 풀고 조작 시각을 적는다.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Typed {
     pub pane: i64,
     pub mouse: bool,
     /// 마우스 추적을 켠 앱이 사라져 보고를 버리고 추적을 껐다. 코어가 배치를 다시 보낸다.
     pub reaped: bool,
+    /// 쓴 키 바이트(마우스면 비운다). 코어가 느린 길과 같은 기록을 남긴다 — 프롬프트 추적 ·
+    /// `exit!` 감시 · 정확 채널의 Ctrl+G 흔적(pytmux-1066). PTY 에 쓰는 일은 이미 끝났다.
+    pub keys: Vec<u8>,
 }
 
 /// 클라 하나의 길.
@@ -61,12 +64,14 @@ impl Lane {
         let data = decode(msg.get("data"))?;
         let mouse = msg.get("mouse").is_some_and(crate::cmd::args::truthy);
         let mut reaped = false;
+        let mut keys = Vec::new();
         if !mouse {
             io.type_keys(&data, now);
+            keys = data;
         } else {
             reaped = io.pass_mouse(&data);
         }
-        Some(Typed { pane: io.id, mouse, reaped })
+        Some(Typed { pane: io.id, mouse, reaped, keys })
     }
 }
 
