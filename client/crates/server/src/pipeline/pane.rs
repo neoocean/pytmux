@@ -267,6 +267,7 @@ impl PaneIo {
             let mut s = lock(&io.screen);
             fill(&mut s.pane);
             s.pane.set_host_forwards_queries(shell.forwards_queries());
+            s.pane.set_host_reflows(cfg!(windows)); // ConPTY 는 제 버퍼를 다시 접는다(pytmux-1075)
             if shell.forwards_queries() {
                 // 적어 둔 그림의 줄 자리가 호스트의 것과 같다는 보장이 없다(앞 서버가 크기를 바꾼 뒤
                 // 셸이 아무것도 안 썼을 수 있다).
@@ -299,7 +300,11 @@ impl PaneIo {
             if let Shell::Host(p) = &pty {
                 host = Some(p.clone());
             }
-            self.lock_reader().pane.set_host_forwards_queries(pty.forwards_queries());
+            {
+                let mut r = self.lock_reader();
+                r.pane.set_host_forwards_queries(pty.forwards_queries());
+                r.pane.set_host_reflows(cfg!(windows)); // ConPTY(pytmux-1075)
+            }
             let mut slot = lock(&self.slot);
             match *slot {
                 Slot::Pending(c, r) => {

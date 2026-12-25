@@ -1312,6 +1312,18 @@ class Pane:
         self._sync_dropped_rows()
         _featurecalls().pane_erased(self, history=True)
 
+    def _host_reflows(self) -> bool:
+        """이 패널의 호스트가 크기를 바꾸면 **제 버퍼를 다시 접나**(ConPTY · pytmux-1075).
+
+        그런 호스트에는 우리도 같게 접고(`_reflow`) 줄인 뒤 줄바꿈 가드를 걸지 않는다. 두 갈래가 있다:
+        번들 OpenConsole(질의를 넘기는 호스트 · 0 바이트만 보낸다 · 1069)과 시스템 conhost. 시스템
+        conhost 는 크기마다 보이는 행을 **논리 줄 전체 + `ESC[K` + CRLF** 로 다시 칠하고 새 폭의 접기를
+        우리 autowrap 에 맡긴다(2026-12-25 alienware 캡처). 가드가 그 넘침을 잘라 접힌 줄을 잃었다.
+        pty 가 스스로 밝힌 값만 믿는다(`reflows_on_resize is True` — Unix pty·시험 대역은 «아니다»)."""
+        pty = self.pty
+        return self._host_forwards_queries() or (
+            pty is not None and getattr(pty, "reflows_on_resize", False) is True)
+
     def _host_forwards_queries(self) -> bool:
         """이 패널의 ConPTY 호스트가 자식의 단말 질의를 **스스로 답하지 않고 넘기나**(919).
 
@@ -1932,7 +1944,8 @@ class Pane:
         # 가드도 안 건다: 호스트는 줄인 직후 쿡드 리드 줄을 **새 폭에서 줄바꿈에 기대어** 다시
         # 그린다(실측 `CSI 16;15H ESC[J CSI 16;15H echo BBBBBBBBBBX` · 28열) — 가드가 그 줄바꿈을
         # 끝 칸 덮어쓰기로 바꿔 글자를 잃게 했다. 호스트 버퍼와 같게 줄바꿈하는 것이 맞다.
-        reflow = self._host_forwards_queries()
+        # 시스템 conhost 도 제 버퍼를 다시 접는 호스트다(pytmux-1075 · `_host_reflows`).
+        reflow = self._host_reflows()
         guard = self._child_wrote and not reflow
         self._main.resize(rows, cols, wrap_guard=guard, reflow=reflow)
         self._sync_dropped_rows()        # 높이가 줄면 윗줄이 스크롤백으로 넘어간다

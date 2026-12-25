@@ -316,6 +316,7 @@ class Driver:
         self.replies = []
         p.pty = FakePty(self.replies)
         p.pty.forwards_queries = bool(self.opts.get("forwards", False))
+        p.pty.reflows_on_resize = bool(self.opts.get("reflows", False))
         p.gfx_display_ok = lambda: bool(self.opts.get("display", False))
         px = self.opts.get("cell_px")
         p.cell_px = tuple(px) if px else None
@@ -626,6 +627,19 @@ def build_cases(mods, root, fuzz, seed):
     d.dump()
     d.feed(b"\x1b[2J\x1b[3J\x1b[H" + b"E" * 20 + b"\r\nFnext\r\n")
     d.dump()
+    # 시스템 conhost(질의를 안 넘기지만 제 버퍼를 다시 접는 호스트 · pytmux-1075): 크기마다 보이는 행을
+    # 논리 줄 전체 + `ESC[K` + CRLF 로 다시 칠하고 접기를 우리 autowrap 에 맡긴다(alienware 캡처의 꼴).
+    # 가드를 걸면 그 넘침이 잘린다 — `reflows=False` 판이 그 대조군이다.
+    longs = [("long %02d " % i) + "y" * 40 for i in range(6)]
+    for reflows in (True, False):
+        d = case("reflow_conhost" + ("" if reflows else "_plain"), 50, 10, reflows=reflows)
+        d.feed(("\r\n".join(longs) + "\r\n$ ").encode())
+        d.dump()
+        for cols, rows in ((30, 10), (20, 8), (50, 10)):
+            d.resize(cols, rows)
+            d.feed(("\x1b[?25l\x1b[H" + "".join(l + "\x1b[K\r\n" for l in longs[-3:])
+                    + "$ \x1b[K" + "\x1b[?25h").encode())
+            d.dump()
     d = case("resize_before_output", 80, 24)
     d.resize(20, 24)
     d.feed(after)

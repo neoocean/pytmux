@@ -460,6 +460,11 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
         return "tree" in c.host_caps and bool(c._tree_pane.get(self.pane_id, False))
 
     @property
+    def reflows_on_resize(self) -> bool:
+        """pty-host 는 같은 상자의 프로세스라, Windows 면 그 패널은 ConPTY 다(pytmux-1075)."""
+        return os.name == "nt"
+
+    @property
     def forwards_queries(self) -> bool:
         """host 가 이 패널을 «질의를 넘기는 호스트»(번들 OpenConsole)로 알렸나(pytmux-919).
         `spawned` 전·옛 host 는 False — 모르면 답하지 않는다(종전 동작)."""

@@ -130,6 +130,7 @@ impl Run {
         let o = &self.case["opts"];
         let mut p = Pane::new(cols, rows, self.opts.clone());
         p.set_host_forwards_queries(o["forwards"].as_bool().unwrap_or(false));
+        p.set_host_reflows(o["reflows"].as_bool().unwrap_or(false));
         p.set_gfx(Some(Box::new(NoGfx)));
         p.set_gfx_display_ok(o["display"].as_bool().unwrap_or(false));
         p.set_cell_px(

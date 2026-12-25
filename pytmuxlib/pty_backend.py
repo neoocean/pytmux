@@ -143,6 +143,9 @@ class PtyProcess:
     # (pytmux-919). True 면 패널 파서가 그 셋에 답한다(`model.Pane._host_forwards_queries` —
     # Windows 에서 그 밖의 pty 는 답이 막혀 있다). 기본 False — 아는 백엔드만 밝힌다.
     forwards_queries = False
+    # 이 pty 의 호스트가 크기를 바꾸면 제 버퍼를 다시 접나(ConPTY — 번들·시스템 둘 다 · pytmux-1075).
+    # True 면 패널이 같게 접고 줄바꿈 가드를 끈다(`model.Pane._host_reflows`). 기본 False(Unix pty).
+    reflows_on_resize = False
 
     def start_reader(self, loop, on_data: OnData, on_eof: OnEof) -> None:
         raise NotImplementedError
@@ -673,6 +676,7 @@ class _UnixPty(PtyProcess):
 # Windows: pywinpty(ConPTY) + 리더 스레드 펌프
 # ─────────────────────────────────────────────────────────────────────────────
 class _WinPty(PtyProcess):
+    reflows_on_resize = True    # ConPTY 호스트(pytmux-1075)
     """ConPTY 백엔드 — **저수준 `winpty.PTY` 직접** 사용 + 리더-스레드 펌프(#1.1① 일부·#1.5).
 
     주의: #1.1②(멀티바이트 경계 손상)는 **미해결**이다 — 아래 멀티바이트 절 참조.
@@ -918,6 +922,7 @@ class _WinPty(PtyProcess):
 # Windows: 직접 소유 ConPTY(raw 바이트) — §1.1② 멀티바이트 손상 해결
 # ─────────────────────────────────────────────────────────────────────────────
 class _OwnedConPty(PtyProcess):
+    reflows_on_resize = True    # ConPTY 호스트(pytmux-1075)
     """우리가 직접 소유하는 ConPTY 백엔드 — **raw 바이트** 입출력으로 §1.1②(멀티바이트
     경계 손상)·§1.1③(비-UTF-8 write 손상)을 동시에 해결한다.
 

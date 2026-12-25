@@ -115,13 +115,48 @@ def test_shrinking_keeps_the_folded_tail_of_a_wide_prompt():
 
 
 def test_a_repainting_host_is_still_cut_not_refolded():
-    """대조군 — 질의를 안 넘기는 호스트(시스템 conhost · Unix pty)는 종전대로 자른다."""
+    """대조군 — 다시 접지 않는 호스트(Unix pty)는 종전대로 자른다. 시스템 conhost 는 이제 접는다(1075)."""
     with harness.patched(model, REPLY_TO_CHILD=False):
         p = _pane(118, 10, fwd=False)
         p.feed((BANNER + PROMPT).encode())
         p.resize(29, 10)
         assert _rows(p)[3] == PROMPT[:29]
         assert _rows(p)[4] == ""
+
+
+class _ConhostPty(_Pty):
+    """시스템 conhost 대역 — 질의는 스스로 답하고(안 넘긴다) 크기를 바꾸면 제 버퍼를 다시 접는다."""
+    reflows_on_resize = True
+
+    def __init__(self):
+        super().__init__(False)
+
+
+def _conhost_repaint(lines, prompt="$ "):
+    # alienware 캡처의 꼴(2026-12-25): 보이는 행을 논리 줄 전체 + `ESC[K` + CRLF 로, 끝에 커서.
+    return ("\x1b[?25l\x1b[H" + "".join(l + "\x1b[K\r\n" for l in lines) + prompt + "\x1b[K"
+            + "\x1b[?25h").encode()
+
+
+def test_system_conhost_repaint_after_a_shrink_folds_whole_lines():
+    """시스템 conhost 가 줄인 뒤 다시 칠한 긴 줄이 새 폭에서 온전히 접힌다(pytmux-1075).
+
+    종전에는 그 호스트를 «다시 칠하니 접지 않는다» 로 보아 줄바꿈 가드를 걸었고, 가드가 넘침을
+    잘라 긴 줄마다 첫 행만 남았다(alienware 실측: 우리 화면과 호스트 버퍼가 58×13·38×10 에서 갈림).
+    """
+    longs = [("long %02d " % i) + "y" * 40 for i in range(3)]
+    for pty, want_fold in ((_ConhostPty(), True), (_Pty(False), False)):
+        p = Pane(-1, -1, 50, 10, vt_parser="native")
+        p.pty = pty
+        p.feed(("\r\n".join(longs) + "\r\n$ ").encode())
+        p.resize(30, 10)
+        p.feed(_conhost_repaint(longs))
+        rows = _rows(p)
+        if want_fold:
+            assert rows[:7] == [longs[0][:30], longs[0][30:], longs[1][:30], longs[1][30:],
+                                longs[2][:30], longs[2][30:], "$"], rows
+        else:                                        # 대조군 — 가드가 넘침을 잘랐다(종전 동작)
+            assert rows[1] != longs[0][30:], rows
 
 
 def test_rows_pushed_past_the_top_go_to_the_scrollback():
