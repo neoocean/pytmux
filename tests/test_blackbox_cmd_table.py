@@ -428,3 +428,34 @@ async def test_the_retired_namesync_names_answer_with_the_notice():
         await c.send({"t": "ping", "ts": 1056})
         pong = await c.wait_for(lambda m: m.get("t") == "pong" and m.get("ts") == 1056, 5)
         assert pong is not None, "은퇴 안내 뒤 연결이 죽었다"
+
+
+async def test_a_slow_feature_reply_does_not_hold_back_the_same_clients_next_frames():
+    """pytmux-1068 — 회신형 기능 요청(`request_nc_find`)이 executor 로 나간 동안에도 **같은 클라**가
+    뒤이어 보낸 프레임(질의 · 키 입력)이 먼저 처리된다.
+
+    종전 파이썬 서버는 그 회신을 클라 수신 루프 안에서 기다려, 찾기가 끝날 때까지 그 클라의 다음
+    프레임을 읽지 않았다(alienware 실측 0.4~0.9초 · 맥 1.0초 · 느린 P4PORT 의 p4changes 면 수 초).
+    Rust 서버는 처음부터 안 기다렸다. 여기서는 순서로 잰다: 디렉터리 3000개를 훑는 찾기를 보낸 뒤
+    곧바로 `request_version` 을 보내면 `version` 회신이 `nc_found` 보다 **먼저** 와야 한다.
+    찾기 회신 자체도 와야 한다(떼어 놓았다고 잃으면 안 된다)."""
+    with tempfile.TemporaryDirectory(prefix="pbb-ncfind-") as tree:
+        for i in range(60):
+            for j in range(50):
+                os.makedirs(os.path.join(tree, f"d{i:02d}", f"e{j:02d}"))
+        async with cmd_server() as bb:
+            c = await bb.connect()
+            await ready(c)
+            await c.pump(0.5)
+            n0 = len(c.seen)
+            await c.send({"t": "cmd", "action": "request_nc_find", "query": "zzznomatchzzz",
+                          "root": tree})
+            await c.send({"t": "cmd", "action": "request_version"})
+            got = []
+            for _ in range(150):                 # 최대 30초
+                await c.pump(0.2)
+                got = [m.get("t") for m in c.seen[n0:] if m.get("t") in ("nc_found", "version")]
+                if len(got) >= 2:
+                    break
+            assert got == ["version", "nc_found"], (
+                f"뒤에 보낸 질의가 찾기 회신을 기다렸다(또는 회신을 잃었다): {got}")

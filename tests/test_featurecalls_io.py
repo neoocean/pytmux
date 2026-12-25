@@ -310,6 +310,11 @@ async def _captured_server():
         async def run(action, **msg):
             log.clear()
             await srv._handle_cmd(client, {"t": "cmd", "action": action, **msg})
+            # executor 회신은 수신 루프 밖에서 나간다(pytmux-1068) — 그 job 까지 기다린다.
+            job = getattr(client, "_feature_reply_job", None)
+            if job is not None:
+                await asyncio.wait([job])
+                client._feature_reply_job = None
             return list(log)
         yield srv, client, run
 

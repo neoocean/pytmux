@@ -711,23 +711,70 @@ class ServerCmdMixin:
         서버 전역에 두면 두 클라가 같은 화면을 열었을 때 서로의 커서를 옮기고, 연결이
         끊겨도 남는다 — `ClientConn` 에 매달아 **수명을 연결에 묶는다**.
 
-        `handle_server_request` 와 같은 규약을 쓴다 — awaitable 을 돌려주면 여기서
-        기다린다(플러그인의 p4/파일시스템 작업은 executor 로 나간다). 요청 클라에게만
+        `handle_server_request` 와 같은 규약을 쓴다 — awaitable 을 돌려주면 그 결과를
+        회신한다(플러그인의 p4/파일시스템 작업은 executor 로 나간다). 요청 클라에게만
         보내는 이유: 이 화면은 **그 클라의 것**이다(다른 뷰어에 남의 팝업이 뜨면 안 된다).
+
+        ★ **그 결과를 수신 루프에서 기다리지 않는다**(pytmux-1068). 종전엔 여기서 await 해,
+        p4 목록·ncd 트리가 오는 동안 그 클라의 키 입력·Esc 까지 멎었다. 대신 executor 일이
+        걸려 있는 동안 온 **다음 화면 요청은 그 뒤로 줄을 세운다** — ncd 의 펴기·접기·찾기는
+        executor 스레드에서 `req["state"]` 를 고치므로 둘이 겹쳐 돌면 안 된다(종전 차례 그대로).
         """
-        import inspect
         req = dict(req, state=getattr(client, "plugin_state", None))
         if req["state"] is None:
             # 옛 판 클라 객체(테스트 스텁 등) — 상태 없는 화면은 그대로 돈다.
             req["state"] = {}
-        order = self._copy_order(client)
+        order = self._copy_order(client)        # 복사 차례는 **받은** 순서로 매긴다
+        self._hide_plugin_screens(client, req)  # Esc·새 화면은 받는 즉시 앞 화면을 거둔다
+        busy = getattr(client, "_plugin_screen_busy", None)
+        if busy is not None and not busy.done():
+            async def queued():
+                await asyncio.wait([busy])
+                job = await self._plugin_screen_run(client, sess, req, order)
+                if job is not None:
+                    await asyncio.wait([job])   # 이 요청의 executor 일이 끝나야 다음 차례
+            client._plugin_screen_busy = self._spawn(queued(), "plugin_screen_queue")
+            return
+        job = await self._plugin_screen_run(client, sess, req, order)
+        if job is not None:
+            client._plugin_screen_busy = job
+
+    @staticmethod
+    def _hide_plugin_screens(client, req):
         pending = getattr(client, "_plugin_screen_jobs", None)
         if pending and req["do"] in ("open", "close"):
             # 화면만 거둔다 — 그 전에 누른 복사의 클립보드 글과 알림은 마저 보낸다.
             for view in pending.values():
                 view["shown"] = False
             pending.clear()
+
+    async def _plugin_screen_run(self, client, sess, req, order):
+        """화면 요청 하나를 기능에 넘기고 회신을 보낸다. executor 로 나간 일이 있으면 그
+        회신을 보낼 job 을 돌려준다(없으면 None — 회신이 이미 나갔다)."""
+        import inspect
+        self._hide_plugin_screens(client, req)  # 줄을 섰다가 돌면 그 사이 생긴 판도 거둔다
+        pending = getattr(client, "_plugin_screen_jobs", None)
         resp = featurecalls_screens.plugin_screen(self, sess, req)
+        if inspect.isawaitable(resp):
+            if pending is None:
+                pending = client._plugin_screen_jobs = {}
+            view = {"shown": True}
+            awaited = resp
+
+            async def deliver():
+                frame = await awaited
+                if not view["shown"]:
+                    # 기다리는 사이 Esc·다른 화면이 왔다 — 판은 버리고 클립보드·알림만 보낸다.
+                    frame = [f for f in (frame if isinstance(frame, list) else [frame])
+                             if f and f.get("t") in ("clipboard", "notice")]
+                    if not frame:
+                        return
+                await self._send_plugin_screen_response(client, sess, req, frame, order)
+
+            job = self._spawn(deliver(), "plugin_screen")
+            pending[job] = view
+            job.add_done_callback(lambda task: pending.pop(task, None))
+            return job
         if inspect.isasyncgen(resp):
             # 여러 번 갱신하는 화면은 수신 루프를 풀어 줘야 대기 중 Esc/연결 종료를 받는다.
             from contextlib import aclosing
@@ -753,10 +800,9 @@ class ServerCmdMixin:
             job = self._spawn(publish(), "plugin_screen")
             pending[job] = view
             job.add_done_callback(lambda task: pending.pop(task, None))
-            return
-        if inspect.isawaitable(resp):
-            resp = await resp
+            return None
         await self._send_plugin_screen_response(client, sess, req, resp, order)
+        return None
 
     async def _send_plugin_screen_response(self, client, sess, req, resp, order):
         if not isinstance(resp, (dict, list)):
@@ -1479,7 +1525,24 @@ def _feature_command(action, declared, call):
 
 def _feature_request(action, call):
     async def handler(self, client, sess, msg):
-        await _send_request_reply(self, client, msg, call(self, sess, action, msg))
+        import inspect
+        resp = call(self, sess, action, msg)    # 세션 읽기는 여기(루프)에서 끝낸다
+        if not inspect.isawaitable(resp):
+            await _send_request_reply(self, client, msg, resp)
+            return
+        # executor 로 나간 일(ncd·p4)의 회신은 **수신 루프 밖에서** 기다린다(pytmux-1068).
+        # 종전엔 여기서 await 해 그 클라의 수신 루프가 회신이 올 때까지 다음 프레임 —
+        # 키 입력까지 — 을 안 읽었다(ncd 찾기 0.4~1초 · 느린 P4PORT 면 수 초~20초).
+        # 회신끼리의 차례는 지금과 같게 둔다: 같은 클라의 앞 회신이 나간 뒤에 보낸다
+        # (타이핑 찾기의 옛 질의 회신이 새 질의 회신 뒤에 오면 안 된다).
+        previous = getattr(client, "_feature_reply_job", None)
+
+        async def reply():
+            if previous is not None and not previous.done():
+                await asyncio.wait([previous])
+            await _send_request_reply(self, client, msg, resp)   # 떠난 클라면 write_msg 가 False
+
+        client._feature_reply_job = self._spawn(reply(), f"feature_reply:{action}")
 
     handler.__name__ = handler.__qualname__ = f"_cmd_{action}"
     _cmd(action, HANDLED)(handler)

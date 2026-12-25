@@ -729,3 +729,63 @@ async def test_the_remote_control_toggle_types_rc_into_the_pane_that_was_clicked
         assert closed["id"] == "claude-remote-control", closed
     finally:
         await teardown(srv, task, sock)
+
+
+async def test_an_executor_screen_does_not_hold_the_receive_loop_and_queues_the_next_request():
+    """pytmux-1068 — 기능 화면이 executor 로 나간 회신(p4changes 목록 · ncd 트리)을 돌려줘도
+    **핸들러는 그것을 기다리지 않고 돌아온다**(그 클라의 수신 루프가 다음 프레임을 읽는다).
+
+    대신 그 일이 끝나기 전에 온 **다음 화면 요청은 그 뒤로 줄을 선다** — ncd 의 펴기·접기는
+    executor 스레드에서 그 클라의 보관함을 고치므로 둘이 겹쳐 돌면 안 된다. 그리고 기다리는 사이
+    Esc(close)가 오면 늦게 도착한 판은 버리고 닫힘만 보낸다."""
+    import asyncio
+    from pytmuxlib import featurecalls_screens
+    from pytmuxlib.servercmd import _CMD_TABLE
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        loop = asyncio.get_running_loop()
+        calls, gates = [], []
+
+        def fake_screen(server, s, req):
+            calls.append(req["do"])
+            if req["do"] == "close":
+                return {"t": "plugin_screen_close", "id": "q1068"}
+            fut = loop.create_future()
+            gates.append(fut)
+            return fut
+
+        spy = _Spy()
+
+        async def fake_send_to(self, client, obj):
+            if client is spy:
+                spy.sent.append(obj)
+            return True
+
+        async def until(cond):
+            await harness.wait_for(cond, timeout=2.0, step=0.01)
+            return cond()
+
+        open_, act = _CMD_TABLE["plugin_open"][0], _CMD_TABLE["plugin_action"][0]
+        with harness.patched(featurecalls_screens, plugin_screen=fake_screen), \
+                harness.patched(type(srv), _send_to=fake_send_to):
+            # ⓐ 회신을 기다리지 않고 돌아온다
+            await asyncio.wait_for(open_(srv, spy, sess, {"name": "q1068", "args": []}), 1.0)
+            assert calls == ["open"] and spy.sent == [], (calls, spy.sent)
+            # ⓑ 앞 일이 끝나기 전의 다음 요청은 기능에 아직 안 닿는다
+            await asyncio.wait_for(act(srv, spy, sess, {"id": "q1068", "do": "expand"}), 1.0)
+            # 부정 단언: 겹쳐 돌면 곧장 드러난다(그때는 일찍 돌아온다) — 짧게만 지켜본다.
+            await harness.wait_for(lambda: calls != ["open"], timeout=0.2, step=0.01)
+            assert calls == ["open"], f"앞 executor 일과 겹쳐 돌았다: {calls}"
+            gates[0].set_result({"t": "plugin_screen", "id": "q1068", "rows": ["one"]})
+            assert await until(lambda: calls == ["open", "expand"]), calls
+            assert await until(lambda: len(spy.sent) == 1), spy.sent
+            assert spy.sent[0]["rows"] == ["one"], spy.sent
+            # ⓒ 기다리는 사이 Esc 가 오면 늦은 판은 버린다
+            await asyncio.wait_for(act(srv, spy, sess, {"id": "q1068", "do": "close"}), 1.0)
+            gates[1].set_result({"t": "plugin_screen", "id": "q1068", "rows": ["two"]})
+            assert await until(lambda: calls == ["open", "expand", "close"]), calls
+            assert await until(lambda: len(spy.sent) == 2), spy.sent
+            assert [m["t"] for m in spy.sent] == ["plugin_screen", "plugin_screen_close"], spy.sent
+    finally:
+        await teardown(srv, task, sock)
