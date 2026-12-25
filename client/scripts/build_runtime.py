@@ -231,6 +231,35 @@ def stage_static_notices(target: str, root: str) -> None:
             f.write(body)
 
 
+# Rust 서버 동봉(E1 · pytmux-1080). `--server-bin`/`--conpty-dir` 을 주면 **`pytmux/server/`** 에 둔다 —
+# `pytmux/` 가 곧 `pytmuxlib/` 의 부모라, 서버 이진이 «제 조상 중 pytmuxlib/ 를 가진 첫 자리»
+# (`content::project_dir` · `blocks::Assets::locate`)로 블록 셸 통합과 `docs/landing/changes.html` 을
+# 환경 변수 없이 찾는다. ConPTY 는 이진 옆 `conpty/` 다(`pty::win::host`). 안 주면 덩어리는 종전과 **같은 바이트**.
+SERVER_DIR = "pytmux/server"
+SERVER_CONPTY_FILES = ("conpty.dll", "OpenConsole.exe")
+
+
+def stage_server(root: str, target: str, server_bin: str | None, conpty_dir: str | None) -> None:
+    if not server_bin and not conpty_dir:
+        return
+    if not server_bin or not os.path.isfile(server_bin):
+        die(f"--server-bin 이 없거나 파일이 아니다: {server_bin}")
+    win = target.startswith("windows")
+    dest = os.path.join(root, *SERVER_DIR.split("/"))
+    os.makedirs(dest, exist_ok=True)
+    shutil.copyfile(server_bin, os.path.join(dest, "pytmux-server.exe" if win else "pytmux-server"))
+    os.chmod(os.path.join(dest, "pytmux-server.exe" if win else "pytmux-server"), 0o755)
+    if win:
+        if not conpty_dir:
+            die("Windows 서버 동봉에는 --conpty-dir 이 필요하다(서버가 시스템 conhost 로 떨어진다)")
+        os.makedirs(os.path.join(dest, "conpty"), exist_ok=True)
+        for name in SERVER_CONPTY_FILES:
+            src = os.path.join(conpty_dir, name)
+            if not os.path.isfile(src):
+                die(f"번들 ConPTY 파일이 없다: {src}")
+            shutil.copyfile(src, os.path.join(dest, "conpty", name))
+
+
 def stage_pytmux(root: str, wheels: list[bytes]) -> None:
     dest = os.path.join(root, "pytmux")
     os.makedirs(dest)
@@ -381,6 +410,8 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--write-licenses", action="store_true",
                     help="덩어리의 라이선스 글로 client/runtime/licenses/ 를 갱신한다")
+    ap.add_argument("--server-bin", help="덩어리에 실을 Rust 서버 이진(pytmux-server) — pytmux/server/ 에 놓는다")
+    ap.add_argument("--conpty-dir", help="번들 ConPTY(conpty.dll · OpenConsole.exe)가 든 폴더(Windows 서버 동봉에 필요)")
     args = ap.parse_args()
     spec = TARGETS[args.target]
     python_blob = fetch(spec["python"])
@@ -392,6 +423,7 @@ def main() -> int:
             stage_pbs_python(python_blob, root)
             stage_static_notices(args.target, root)
         stage_pytmux(root, wheels)
+        stage_server(root, args.target, args.server_bin, args.conpty_dir)
         if not os.path.exists(os.path.join(root, *spec["interpreter"].split("/"))):
             die(f"인터프리터가 없다: {spec['interpreter']}")
         check_licenses(args.target, root, args.write_licenses)

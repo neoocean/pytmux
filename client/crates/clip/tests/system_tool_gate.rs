@@ -103,6 +103,13 @@ const SPAWN_ALLOW: &[(&str, &str, &str)] = &[
         "Both cold-restart spawns use the absolute current_exe() path for this GUI binary",
     ),
     (
+        "proto/src/native_start.rs",
+        "Command::new(&plan.argv[0])",
+        "argv[0] 은 `spawn_plan` 이 `exe.display()` 로 짓는 내장 Rust 서버 이진의 절대경로다 — \
+         `bundle::server_exe()` 가 풀린 런타임 뿌리 아래에서 `is_file()` 로 확인한 것이라 \
+         PATH·현재 폴더 탐색을 안 탄다(pytmux-1081)",
+    ),
+    (
         "base/src/restart.rs",
         "Command::new(exe)",
         "current_exe() — 절대경로다(ⓓ3 재시작)",

@@ -186,3 +186,54 @@ fn the_unpack_root_follows_isolation_first_and_never_tmp() {
         }
     }
 }
+
+/// E1 (pytmux-1080): 서버가 실린 덩어리는 `pytmux/server/` 에 이진을 풀고, 그 자리의 **조상**에
+/// `pytmuxlib/` 와 `docs/landing/changes.html` 이 있다 — 서버의 자산 탐색(`content::project_dir`
+/// · `blocks::Assets::locate` 는 «이진의 조상 중 `pytmuxlib/` 를 가진 첫 자리»)이 환경 변수 없이 닿는다.
+#[test]
+fn the_embedded_server_unpacks_under_pytmux_and_finds_the_assets_by_ancestry() {
+    let payload = pack(
+        "srv1",
+        "python/python.exe",
+        "pytmux/pytmux.py",
+        &[
+            Item::File("python/python.exe", 0o755, b"py"),
+            Item::File("pytmux/pytmux.py", 0o644, b"#"),
+            Item::File("pytmux/pytmuxlib/blocks/shell-integration.sh", 0o644, b"sh"),
+            Item::File("pytmux/docs/landing/changes.html", 0o644, b"<html>"),
+            Item::File("pytmux/server/pytmux-server.exe", 0o755, b"MZ"),
+            Item::File("pytmux/server/conpty/conpty.dll", 0o644, b"dll"),
+            Item::File("pytmux/server/conpty/OpenConsole.exe", 0o644, b"oc"),
+        ],
+    );
+    let root = scratch("srv");
+    let got = ensure(&payload, &root).unwrap();
+    let exe = server_in(&got.dir, true).expect("server exe unpacked");
+    assert_eq!(std::fs::read(&exe).unwrap(), b"MZ");
+    assert!(exe.parent().unwrap().join("conpty").join("conpty.dll").is_file());
+    assert!(exe.parent().unwrap().join("conpty").join("OpenConsole.exe").is_file());
+    // 조상 탐색 — 서버가 쓰는 규칙 그대로(이진의 조상 중 pytmuxlib/ 를 가진 첫 자리).
+    let home = exe
+        .ancestors()
+        .skip(1)
+        .find(|a| a.join("pytmuxlib").is_dir())
+        .expect("an ancestor holds pytmuxlib/");
+    assert!(home.join("pytmuxlib/blocks/shell-integration.sh").is_file());
+    assert!(home.join("docs/landing/changes.html").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_payload_without_a_server_has_no_embedded_server() {
+    let payload = pack(
+        "nosrv",
+        "python/python.exe",
+        "pytmux/pytmux.py",
+        &[Item::File("python/python.exe", 0o755, b"py"), Item::File("pytmux/pytmux.py", 0o644, b"#")],
+    );
+    let root = scratch("nosrv");
+    let got = ensure(&payload, &root).unwrap();
+    assert_eq!(server_in(&got.dir, true), None);
+    assert_eq!(server_in(&got.dir, false), None);
+    let _ = std::fs::remove_dir_all(&root);
+}

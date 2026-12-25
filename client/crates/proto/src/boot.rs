@@ -85,6 +85,9 @@ pub struct Search {
     /// 위 셋이 없을 때 쓰고, 위 셋으로 띄우다 실패해도 이것으로 한 번 더 띄운다.
     /// 함수인 이유: 고르기만 했는데 수십 MB 를 풀면 안 된다 — 실제로 부를 때만 푼다.
     pub bundled: Option<fn() -> Result<Launcher, String>>,
+    /// 덩어리에 실린 **Rust 서버 이진**(E1·E2 · [`crate::bundle::server_exe`]). 있고 아래 [`Search::choice`]
+    /// 가 허락하면 파이썬 런처 대신 이것을 직접 띄운다. 함수인 이유는 `bundled` 와 같다.
+    pub embedded_server: Option<fn() -> Result<Option<PathBuf>, String>>,
 }
 
 /// 런처를 못 찾은 이유. **갈라 두는 이유**는 사용자가 할 일이 다르기 때문이다.
@@ -162,7 +165,18 @@ impl Search {
             script,
             bundled: crate::bundle::available()
                 .then_some(crate::bundle::launcher as fn() -> Result<Launcher, String>),
+            embedded_server: crate::bundle::available()
+                .then_some(crate::bundle::server_exe as fn() -> Result<Option<PathBuf>, String>),
         }
+    }
+
+    /// 서버를 **띄워야 할 때** 어느 길을 타나(E2 · [`crate::native_start::choose`]). 환경·설정은 지금
+    /// 프로세스 것을 읽는다. 내장 서버가 없으면(macOS 등) 늘 종전 런처 길이다.
+    pub fn choice(&self) -> crate::native_start::Choice {
+        let Some(embedded) = self.embedded_server else {
+            return crate::native_start::Choice::Launcher;
+        };
+        crate::native_start::choose_from_env(|| embedded().ok().flatten())
     }
 }
 
@@ -607,7 +621,13 @@ pub fn run_restart_cold_helper(
         return Err(t("완전 재시작 도우미가 서버 인증 정보를 받지 못했습니다.").to_owned());
     }
 
-    let launcher = Search::discover()
+    let search = Search::discover();
+    if let crate::native_start::Choice::Embedded(server) = search.choice() {
+        // E3: 내장 Rust 서버는 파이썬 런처 없이 직접 완전 재시작한다(옛 서버·pty-host 는 상태 파일의 pid·토큰으로만).
+        crate::native_start::restart_cold(&server, socket, token, COLD_LAUNCHER_TIMEOUT)?;
+        return relaunch_after_cold(exe, socket, gui_args);
+    }
+    let launcher = search
         .launcher()
         .map_err(BootError::NoLauncher)
         .map_err(|err| err.to_string())?;
@@ -636,7 +656,15 @@ pub fn run_restart_cold_helper(
         }
         return Err(format!("{}: {status}", argv[0]));
     }
+    relaunch_after_cold(exe, socket, gui_args)
+}
 
+/// 새 서버가 섰다 — 새 GUI 를 띄우고 그것이 첫 인증 창을 알릴 때까지 기다린다.
+fn relaunch_after_cold(
+    exe: PathBuf,
+    socket: &str,
+    gui_args: impl IntoIterator<Item = OsString>,
+) -> Result<(), String> {
     let ready = crate::endpoint::parse(socket).crash_log_file().with_extension(format!(
         "cold-ready-{}-{}",
         std::process::id(),
@@ -683,6 +711,9 @@ pub fn start_server_with(search: &Search) -> Result<(), BootError> {
 
 /// [`start_server_with`] 를 그 엔드포인트에.
 pub fn start_server_with_at(search: &Search, socket: Option<&str>) -> Result<(), BootError> {
+    if let crate::native_start::Choice::Embedded(exe) = search.choice() {
+        return crate::native_start::start_server(&exe, socket);
+    }
     let launcher = search.launcher().map_err(BootError::NoLauncher)?;
     let first = run_launcher(&launcher, socket);
     // 고른 런처가 실패했고 그것이 내장 런타임이 아니면 — 내장 런타임으로 한 번 더(pytmux-739).

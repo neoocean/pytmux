@@ -151,6 +151,12 @@ cargo test                              # 워크스페이스 전체
     이름으로 죽이지 않는다**(사용자의 라이브 서버가 Rust 서버일 수 있다) — pid 로만.
   - GUI 는 런처를 부를 때 `PYTMUX_SERVER_DIR` 에 **제 실행 파일의 폴더**를 싣는다
     (`proto/src/boot.rs` `hint_server_dir`) — 내장 런타임 런처도 GUI 옆의 서버 이진을 찾게 하려는 것이다.
+  - ★ **Windows GUI 는 서버를 새로 띄울 때 기본이 «내장 Rust 서버»다**(pytmux-1080~1082). 런타임 덩어리에 실린
+    `pytmux-server.exe` 를 파이썬 없이 직접 띄우고(`proto/src/native_start.rs`), 콜드 재시작도 같은 길로 한다.
+    런처 길로 가는 것은 셋이다: `PYTMUX_SERVER_BIN`·`PYTMUX_BIN` 이 서 있을 때, 설정에 `set server-impl python` 이 있을 때,
+    덩어리에 서버가 없을 때(macOS). 전문은 `build/README.md` §Windows GUI 의 내장 Rust 서버.
+    ⚠ 그 길의 실서버 시험(`native_start_tests.rs`)은 `pytmux-server` 이진이 있어야 돈다(`cargo build -p server` 먼저 ·
+    없으면 사유를 남기고 건너뛴다).
 
 ## 게이트(커밋 전)
 

@@ -160,6 +160,8 @@ pub fn root_dir() -> Option<PathBuf> {
 /// 풀린 런타임의 두 자리.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unpacked {
+    /// 풀린 뿌리(`<root>/<id>`).
+    pub dir: PathBuf,
     pub python: PathBuf,
     pub script: PathBuf,
 }
@@ -169,6 +171,7 @@ pub fn ensure(payload: &[u8], root: &Path) -> Result<Unpacked, String> {
     let header = parse_header(payload)?;
     let dir = root.join(header.id);
     let done = |dir: &Path| Unpacked {
+        dir: dir.to_path_buf(),
         python: dir.join(header.python),
         script: dir.join(header.script),
     };
@@ -315,6 +318,30 @@ fn make_symlink(link: &str, target: &Path) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn make_symlink(_link: &str, _target: &Path) -> std::io::Result<()> {
     Err(std::io::Error::other("이 OS 에서는 런타임의 심볼릭 링크를 풀지 않습니다"))
+}
+
+/// 덩어리 안의 Rust 서버 자리(E1 · pytmux-1080) — 풀린 뿌리 기준. **`pytmux/` 아래**인 까닭: 그
+/// 자리가 `pytmuxlib/` 의 부모라 서버 이진이 조상 탐색만으로 블록 셸 통합·변경 피드를 찾는다.
+pub const SERVER_REL_DIR: &str = "pytmux/server";
+
+/// 서버 이진의 파일 이름(OS 마다 다르다).
+pub fn server_exe_name(windows: bool) -> &'static str {
+    if windows { "pytmux-server.exe" } else { "pytmux-server" }
+}
+
+/// 풀린 뿌리에서 서버 이진을 찾는다. 덩어리에 `server/` 가 없으면 `None`.
+pub fn server_in(unpacked_dir: &Path, windows: bool) -> Option<PathBuf> {
+    let exe = unpacked_dir.join(SERVER_REL_DIR).join(server_exe_name(windows));
+    exe.is_file().then_some(exe)
+}
+
+/// 내장된 Rust 서버 이진의 경로 — 필요하면 그 자리에서 푼다. 덩어리가 없거나 서버가 안 실렸으면
+/// `Ok(None)`(그때는 종전대로 파이썬 런처다).
+pub fn server_exe() -> Result<Option<PathBuf>, String> {
+    let Some(payload) = PAYLOAD.get() else { return Ok(None) };
+    let root = root_dir().ok_or_else(|| "내장 런타임을 풀 자리를 정하지 못했습니다".to_owned())?;
+    let unpacked = ensure(payload, &root)?;
+    Ok(server_in(&unpacked.dir, cfg!(windows)))
 }
 
 /// 내장 런타임으로 정본 런처를 부르는 argv — 필요하면 그 자리에서 푼다.

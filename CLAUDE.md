@@ -95,7 +95,10 @@ GUI 의 것으로 얹는다(TUI 식 텍스트 위젯을 흉내내지 않는다).
     위험한 것은 **`pythonw`·`python`** 이다.
   - ☠ **Rust 서버(`pytmux-server`)도 같은 규칙이다 — 이름으로 죽이지 않는다**(pytmux-1044).
     사용자가 설정에 `set server-impl rust` 를 두면 **라이브 서버와 그 pty-host 의 이름이
-    `pytmux-server`(Windows 선빌드는 `pytmux-server-windows-x64.exe`)다** — 위의 `pythonw` 와
+    `pytmux-server`(Windows 선빌드는 `pytmux-server-windows-x64.exe`)다** — ★ 그리고 **Windows GUI 가
+    띄운 서버는 설정과 상관없이 기본이 그 GUI 에 내장된 `pytmux-server.exe` 다**(pytmux-1080~1082 ·
+    캐시 `…\pytmux\runtime\<id>\pytmux\server\` · 탈출구 `set server-impl python` ·
+    전문 `client/build/README.md` §Windows GUI 의 내장 Rust 서버) — 위의 `pythonw` 와
     똑같이 내 실험 서버와 구분되지 않는다. Windows 의 `OpenConsole.exe` 도 마찬가지다(서버의
     번들 ConPTY 이고 Windows Terminal 도 같은 이름을 쓴다). 격리·내리기·확인은 위와 한 글자도
     다르지 않다: `PYTMUX_HOME=<스크래치>` 로 띄우고 · 그 홈에서 `pytmux.py kill-server --yes`

@@ -117,5 +117,6 @@ def test_the_windows_bake_places_conpty_before_the_server_binary():
         ps1 = fh.read()
     call = ps1.index('"scripts\\bundle_conpty.py")')
     refuse = ps1.index("번들 ConPTY 를 못 놓았다")
-    ship = ps1.index('Copy-Item $binServer (Join-Path $client "build\\$outServer")')
+    # 산출물 자리는 `$dist` 다(`PYTMUX_RELEASE_OUT` 이 없으면 `build\` — pytmux-1080).
+    ship = ps1.index('Copy-Item $binServer (Join-Path $dist $outServer)')
     assert call < refuse < ship, (call, refuse, ship)

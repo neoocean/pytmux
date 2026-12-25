@@ -4382,6 +4382,7 @@ dependencies = [
  "sha2",
  "thiserror 2.0.17",
  "unicode-width",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

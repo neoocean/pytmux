@@ -38,6 +38,11 @@ $cargoRoot = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USER
 # RUSTFLAGS 를 세워도 잃을 값이 없다. 생기면 sh 쪽처럼 여기에 다시 적고 가드를 달 것.
 $env:RUSTFLAGS = "--remap-path-prefix=$repo=/pytmux --remap-path-prefix=$cargoRoot=/cargo"
 
+# 산출물 자리 — 기본은 `build\`. `PYTMUX_RELEASE_OUT` 은 시험 굽기용(저장소의 선빌드를 안 건드린다).
+$dist = if ($env:PYTMUX_RELEASE_OUT) { $env:PYTMUX_RELEASE_OUT } else { Join-Path $client "build" }
+New-Item -ItemType Directory -Force $dist | Out-Null
+# cargo 산출물 자리 — `CARGO_TARGET_DIR` 가 있으면 그것(시험 굽기 · 공유 target)을 따른다.
+$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $client "target" }
 $out = "pytmux-gui-windows-x64.exe"
 $outServer = "pytmux-server-windows-x64.exe"
 $names = @()
@@ -82,12 +87,23 @@ if (-not $py) {
     Write-Error "build_release: 쓸 만한 파이썬 3 을 못 찾았다 — 경로 유출·서드파티 고지를 못 쟀다. PYTHON=<경로> 로 지정할 것."
 }
 
-# 내장 서버 런타임(pytmux-739) — 파이썬 + pytmuxlib + 서버 의존을 한 덩어리로 구워 이진에 싣는다.
+# ★ 순서(E1 · pytmux-1080): 서버 → 번들 ConPTY → 런타임(서버 동봉) → GUI. GUI 이진이 Rust 서버와
+# ConPTY 를 **덩어리 안에** 싣고 다니므로 둘이 런타임보다 먼저 있어야 한다. 서버 이진 굽기는
+# `PYTMUX_RELEASE=server` 때와 같은 것이라 여기서 먼저 한 번 굽고, 아래 cargo 는 이미 빌드된 것을 재사용한다.
+# `PYTMUX_RELEASE_OUT` 이 있으면 `build\` 대신 그 폴더로 낸다(시험 굽기 — 저장소를 안 건드린다).
+if ($bakeGui) {
+    cargo build --release -p server @args
+    if ($LASTEXITCODE -ne 0) { Write-Error "build_release: 서버 cargo build 실패" }
+    & $py (Join-Path $client "scripts\bundle_conpty.py")
+    if ($LASTEXITCODE -ne 0) { Write-Error "build_release: 번들 ConPTY 를 못 놓았다 — 서버 동봉 없이는 굽지 않는다." }
+}
+
+# 내장 서버 런타임(pytmux-739) — 파이썬 + pytmuxlib + 서버 의존 + (E1) Rust 서버·ConPTY 를 한 덩어리로 구워 이진에 싣는다.
 # 이것이 있어야 pytmux·파이썬이 없는 상자에서도 GUI 가 서버를 띄운다(제보 2026-12-05).
 # ⛔ 못 구우면 **멈춘다** — 런타임 없는 이진이 배포로 나가면 그 제보가 그대로 돌아온다.
 if ($bakeGui) {
     $runtime = Join-Path $client "target\runtime\windows-x64.bin"
-    & $py (Join-Path $client "scripts\build_runtime.py") --target windows-x64 --out $runtime
+    & $py (Join-Path $client "scripts\build_runtime.py") --target windows-x64 --out $runtime --server-bin (Join-Path $targetDir "release\pytmux-server.exe") --conpty-dir (Join-Path $client "build\conpty")
     if ($LASTEXITCODE -ne 0) { Write-Error "build_release: 내장 서버 런타임을 못 구웠다 — 굽지 않는다." }
     $env:PYTMUX_GUI_RUNTIME = $runtime
 }
@@ -99,8 +115,8 @@ if ($bakeServer) { $packages += @("-p", "server") }
 cargo build --release @packages @args
 if ($LASTEXITCODE -ne 0) { Write-Error "build_release: cargo build 실패" }
 
-$bin = Join-Path $client "target\release\pytmux-gui.exe"
-$binServer = Join-Path $client "target\release\pytmux-server.exe"
+$bin = Join-Path $targetDir "release\pytmux-gui.exe"
+$binServer = Join-Path $targetDir "release\pytmux-server.exe"
 $baked = @()
 if ($bakeGui) { $baked += $bin }
 if ($bakeServer) { $baked += $binServer }
@@ -143,21 +159,21 @@ if ($bakeServer) {
 
 $shipped = @()
 if ($bakeGui) {
-    Copy-Item $bin (Join-Path $client "build\$out") -Force
+    Copy-Item $bin (Join-Path $dist $out) -Force
     $shipped += $out
 }
 if ($bakeServer) {
-    Copy-Item $binServer (Join-Path $client "build\$outServer") -Force
+    Copy-Item $binServer (Join-Path $dist $outServer) -Force
     $shipped += $outServer
 }
 
 # 고지를 이진 옆에 둔다(sh 쪽과 같다 — 정본은 client\THIRD-PARTY-NOTICES.md 한 벌).
 # ⚠ 줄바꿈 이음(백틱)을 안 쓴다 — 뒤에 공백 하나만 붙어도 그 줄이 조용히 끊긴다.
 $notices = Join-Path $client "THIRD-PARTY-NOTICES.md"
-Copy-Item $notices (Join-Path $client "build\THIRD-PARTY-NOTICES.md") -Force
+Copy-Item $notices (Join-Path $dist "THIRD-PARTY-NOTICES.md") -Force
 
 foreach ($name in $shipped) {
-    $size = (Get-Item (Join-Path $client "build\$name")).Length
+    $size = (Get-Item (Join-Path $dist $name)).Length
     Write-Host "build_release: build\$name ($size bytes) — p4 edit/add 후 제출할 것"
 }
 if ($bakeServer) {

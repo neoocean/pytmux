@@ -34,3 +34,7 @@ sha2 = "0.10"
 # uid 조회(`/tmp/pytmux-<uid>` 폴백)에만 쓴다 — Windows 빌드에는 필요 없다.
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+# 내장 Rust 서버 직접 기동(native_start)의 pid 생존 확인 — 서버 크레이트가 이미 쓰는 판이다.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }

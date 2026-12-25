@@ -56,7 +56,9 @@ ls -la client/build/          # 파일·크기·날짜
 ## Rust 서버 `pytmux-server` (pytmux-1044)
 
 `client/crates/server` 가 내는 서버 이진이다 — 파이썬 서버(`pytmux.py server`)와 **같은 소켓 프로토콜**로
-같은 클라(Textual · GUI · CLI)를 받는다. ★ **기본값은 여전히 파이썬 서버다.** 이 이진은 고른 사람에게만 뜬다.
+같은 클라(Textual · GUI · CLI)를 받는다. ★ **런처의 기본값은 여전히 파이썬 서버다.** 이 이진은 고른 사람에게만 뜬다.
+★ **예외 하나 — Windows GUI 가 서버를 띄울 때는 내장 Rust 서버가 기본이다**(pytmux-1080~1082 · 아래
+「Windows GUI 의 내장 Rust 서버」). 런처(`pytmux.py`)와 macOS GUI 의 선택은 그대로다.
 
 ### 런처가 어느 서버를 띄우나 — 선택 규칙
 
@@ -154,6 +156,36 @@ Windows 의 Rust 서버는 `conpty.dll` + `OpenConsole.exe` 가 있어야 제 �
 
 - Windows `pytmux-server-windows-x64.exe`: **서명 없음**(GUI 이진과 같다). `conpty/` 의 두 파일은 Microsoft 서명 그대로다.
 - macOS `pytmux-server-macos-arm64`: 링커의 ad-hoc 서명뿐이다. Developer ID 서명·공증은 사람 몫이다(아래 번들 절의 1~3 과 같은 절차).
+
+## Windows GUI 의 내장 Rust 서버 (pytmux-1080~1082 · 2026-12-25)
+
+계획 = 트래커 문서 `pytmux/windows-gui-embedded-rust-server-plan-2026-12-25`.
+Windows GUI 의 런타임 덩어리(아래 절)에는 **Rust 서버 이진과 번들 ConPTY 도 실린다**. 풀린 자리는
+`<runtime>/<id>/pytmux/server/pytmux-server.exe` · `…/server/conpty/{conpty.dll,OpenConsole.exe}` 이다.
+그 조상 `<id>/pytmux/` 에 `pytmuxlib/`·`docs/landing/changes.html` 이 있어서, 서버는 셸 통합·콘텐츠 탭 자산을
+환경변수 없이 찾는다.
+
+**GUI 가 서버를 «새로» 띄울 때 고르는 규칙**(`proto/src/native_start.rs` `choose` · 재는 것은 `native_start_tests.rs`):
+
+1. 이미 도는 서버가 있으면 그것에 붙는다(구현과 상관없이 · 종전과 같다).
+2. `PYTMUX_SERVER_BIN` 이나 `PYTMUX_BIN` 이 서 있으면 → 종전 런처 길(위 선택 규칙).
+3. 설정 파일에 `set server-impl python` 이 있으면 → 종전 런처 길이다. 파이썬 서버로 돌아가는 탈출구이고,
+   마지막 줄이 이긴다. `rust` 는 막지 않는다.
+4. 그 밖, Windows 이고 덩어리에 서버가 있으면 → **내장 Rust 서버**를 파이썬 없이 직접 띄운다.
+5. macOS · 서버가 없는 덩어리 → 종전 런처 길이다. 이 경우 덩어리를 풀지도 않는다.
+
+- 띄우는 의미는 정본 `launcher.run_start_server`·`spawn_server`·`proc.spawn_detached` 를 옮긴 것이다.
+  - 멱등이고, 응답 없는 서버는 회복을 기다린 뒤 좀비로 교체한다.
+  - 콜드 예약을 기다리고 `PYTMUX_START_GENERATION` 을 싣는다.
+  - 분리 프로세스로 띄우고 `<state_base>.boot.log` 를 매번 비운다. 실패하면 그 마지막 줄을 사유로 낸다.
+  - 내장 서버가 기동에 실패해도 런처로 대신 띄우지 않는다. 어느 구현이 도는지 모르게 하지 않으려는 것이다.
+- **콜드 재시작**(GUI 의 완전 재시작)도 같은 길이면 파이썬 없이 돈다(`native_start::restart_cold`).
+  옛 서버·pty-host 는 그 엔드포인트의 상태 파일이 가리키는 pid·토큰으로만 내린다.
+- pty-host·세션유지 재시작 후계자는 `current_exe()` 라 같은 캐시 사본에서 뜬다. 서버가 도는 동안에도 GUI exe 는 바꿀 수 있다.
+- ⛔ 그러므로 **Windows 에서 GUI 로 띄운 라이브 서버의 이름은 `pytmux-server.exe` 다**(캐시 폴더 안).
+  격리·내리기 규칙은 위 「⛔ 격리」와 한 글자도 다르지 않다.
+- 굽기: `build_release.ps1` 이 서버 → 번들 ConPTY → 런타임(`build_runtime.py --server-bin … --conpty-dir …`) → GUI
+  차례로 굽는다. `PYTMUX_RELEASE_OUT` 로 산출물 자리를 스크래치로 돌릴 수 있다.
 
 ## 내장 서버 런타임 (pytmux-739 · macOS pytmux-741)
 

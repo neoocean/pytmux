@@ -11,6 +11,7 @@ fn search(bin: Option<&str>, on_path: Option<&str>, script: Option<&str>, python
         script: script.map(PathBuf::from),
         python: python.map(str::to_owned),
         bundled: None,
+        embedded_server: None,
     }
 }
 
