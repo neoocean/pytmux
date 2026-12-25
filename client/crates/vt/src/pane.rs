@@ -387,7 +387,7 @@ impl PaneCore {
             // ⛔ 크기를 바꾼 뒤의 첫 CUP 에 줄을 맞추지 않는다: 실 1.24 가 줄인 직후 보내는 첫 CUP 은
             // 커서 줄이 아니라 쿡드 리드 줄의 **시작**(`CSI 16;15H` · 커서는 17행)이라 맞는 화면을 한
             // 줄 밀어 올렸다. 다시 접은 줄이 이미 호스트의 자리다. 그 맞춤은 이어 붙이기(`adopt`)만 쓴다.
-            self.main.reflow(cols);
+            self.main.reflow(rows, cols); // 높이도 호스트처럼(pytmux-1071)
         }
         self.main.resize(rows, cols, guard);
         self.settle_main();

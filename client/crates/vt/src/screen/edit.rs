@@ -222,16 +222,18 @@ impl Screen {
 
     // ── 다시 칠하지 않는 호스트([`Screen::expect_host_cursor`]) ──────────────
 
-    /// 폭을 `columns` 로 바꾸며 줄을 다시 접는다(pytmux-1069) — 다시 칠하지 않는 호스트용. 크기는
-    /// 안 바꾼다([`Screen::resize`] 가 이어서 바꾼다). 정본 `nativescreen._NativeBase._reflow` 와
+    /// 크기를 `lines`×`columns` 로 바꾸며 줄을 다시 접는다(pytmux-1069 · 높이 = pytmux-1071) — 다시
+    /// 칠하지 않는 호스트용. 크기는 안 바꾼다([`Screen::resize`] 가 이어서 바꾸고, 커서가 새 높이
+    /// 안에 들어와 있으므로 바닥의 남는 줄만 자른다). 정본 `nativescreen._NativeBase._reflow` 와
     /// 한 규칙이다(이유와 규칙 전문은 거기):
     /// 논리 줄 = `wrapped` 로 이어진 행 · 마지막 행의 끝 빈칸은 떼되 그 행에 자리가 남는 만큼은
     /// 옮긴다 · 넓은 글자가 끝 칸에 안 들어가면 넘긴다(그 자국 빈칸은 버린다) · 커서는 글자 위치로
-    /// 따라간다 · 맨 위부터 «글이 있는 마지막 행·커서 행» 까지를 위에 붙여 쌓고 넘치면 위에서
-    /// 스크롤백으로 보낸다.
-    pub fn reflow(&mut self, columns: usize) {
+    /// 따라간다 · 맨 위부터 «글이 있는 마지막 행·커서 행» 까지를 위에 붙여 쌓고 새 높이보다 넘치면
+    /// 위에서 스크롤백으로 보낸다 — 단 커서 행보다 위까지만(그래도 넘치면 커서 행이 맨 윗줄이다).
+    pub fn reflow(&mut self, lines: usize, columns: usize) {
         let old = self.columns;
-        if columns == 0 || columns == old {
+        let lines = if lines == 0 { self.lines } else { lines };
+        if columns == 0 || (columns == old && lines == self.lines) {
             return;
         }
         let nonblank = |c: Cell| !c.is_empty() && c.ch != SPACE && c.ch != STUB;
@@ -333,7 +335,10 @@ impl Screen {
             }
             out.extend(rows);
         }
-        let drop = out.len().saturating_sub(self.lines);
+        let mut drop = out.len().saturating_sub(lines);
+        if let Some((ny, _)) = new_cur {
+            drop = drop.min(ny); // 커서 행까지는 남긴다
+        }
         if drop > 0 {
             if let Some(history) = &mut self.history {
                 for row in &out[..drop] {
@@ -343,7 +348,9 @@ impl Screen {
             self.scrolled += drop as u64;
         }
         let mut kept = out.split_off(drop);
-        kept.resize_with(self.lines, || Row::new(width));
+        kept.truncate(lines.max(self.lines));
+        let keep = kept.len().max(self.lines);
+        kept.resize_with(keep, || Row::new(width));
         self.rows = kept;
         if let Some((ny, nx)) = new_cur {
             self.cursor.y = ny.saturating_sub(drop);

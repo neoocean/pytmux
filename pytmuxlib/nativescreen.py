@@ -481,8 +481,10 @@ class _NativeBase:
         if lines == self.lines and columns == self.columns:
             return
         self.dirty.update(range(lines))
-        if reflow and columns != self.columns:
-            self._reflow(columns)    # 높이는 아래 규칙이 그대로 맡는다(pytmux-1069)
+        if reflow:
+            # 폭과 높이를 호스트처럼 한 번에 다시 접는다(pytmux-1069 · 높이 = pytmux-1071).
+            # 커서가 새 화면 안에 들어오므로 아래의 행 축소는 바닥의 남는 줄만 자른다.
+            self._reflow(columns, lines)
         if lines < self.lines:
             # 행 축소는 **아래에서** 버린다(대개 빈 줄). 커서가 새 화면 밖으로 나갈
             # 때만, 나가는 만큼만 **위에서** 걷어 스크롤백으로 넘긴다(xterm/tmux 규칙).
@@ -518,8 +520,8 @@ class _NativeBase:
             self._wrap_guard_until = time.monotonic() + WRAP_GUARD_SEC
         self.tabstops = set(range(8, self.columns, 8))
 
-    def _reflow(self, columns: int) -> None:
-        """폭을 바꾸며 화면의 줄을 새 폭으로 **다시 접는다**(pytmux-1069) — 다시 칠하지 않는 호스트용.
+    def _reflow(self, columns: int, lines: int | None = None) -> None:
+        """크기를 바꾸며 화면의 줄을 새 폭으로 **다시 접는다**(pytmux-1069) — 다시 칠하지 않는 호스트용.
 
         번들 ConPTY(질의를 넘기는 호스트)는 크기가 바뀌면 제 버퍼를 다시 접고 **한 바이트도 안
         보낸다**(실측 2026-12-25 alienware: 118→29열 뒤 0바이트). 단말이 같은 일을 한다고 믿는
@@ -532,13 +534,19 @@ class _NativeBase:
         - 다시 접을 때 넓은 글자가 끝 칸에 안 들어가면 그 칸을 비우고 다음 행으로 넘긴다. 접힌
           행의 끝 칸이 비었고 다음 행이 넓은 글자로 시작하면 그 빈칸은 그 넘김의 자국이라 버린다.
         - 커서는 논리 줄 안의 글자 위치로 따라간다(글 뒤의 빈 자리면 글 끝에서 그만큼 나아간다).
-        - 대상은 맨 위부터 «글이 있는 마지막 행·커서 행» 까지이고 위에 붙여 쌓는다. 화면보다
-          많아지면 넘친 만큼 **위에서** 스크롤백으로 보낸다(호스트의 원형 버퍼도 위를 버린다).
+        - 대상은 맨 위부터 «글이 있는 마지막 행·커서 행» 까지이고 위에 붙여 쌓는다. 새 높이
+          (``lines``)보다 많아지면 넘친 만큼 **위에서** 스크롤백으로 보낸다 — 커서 아래에 글이
+          있어도 그 글을 지키고 위를 버린다. 다만 **커서 행보다 위까지만** 버린다: 그래도 넘치면
+          커서 행이 맨 윗줄이 되고 아래가 잘린다(pytmux-1071 · alienware 실측 — 높이만 줄여도
+          호스트는 이렇게 다시 쌓는다). 넓힐 때 스크롤백을 되가져오지 않는다(호스트에는 없다).
+          ⚠ 커서 행이 접힌 줄의 뒷행이고 그 행이 맨 윗줄이 되는 자리에서 실 1.24 는 화면을 한 줄
+          **돌려 놓는다**(맨 윗줄이 바닥에 간다 — 원형 버퍼 결함으로 본다). 그것은 따르지 않는다.
         - 명시 줄바꿈이 ``wrapped`` 를 지우는 것(`linefeed`)이 이 규칙의 짝이다 — 앱이 다시 그린
           줄에 낡은 표식이 남으면 남의 줄과 이어 붙는다.
         """
         old = self.columns
-        if columns < 1 or columns == old:
+        lines = lines or self.lines
+        if columns < 1 or (columns == old and lines == self.lines):
             return
         buf = self.buffer
         cur = self.cursor
@@ -628,7 +636,9 @@ class _NativeBase:
             if getattr(buf[group[-1]], "wrapped", False):
                 rows[-1].wrapped = True
             out.extend(rows)
-        drop = max(0, len(out) - self.lines)
+        drop = max(0, len(out) - lines)
+        if new_cur is not None:
+            drop = min(drop, new_cur[0])    # 커서 행까지는 남긴다
         if drop:
             hist = getattr(self, "history", None)
             if hist is not None:
@@ -636,7 +646,7 @@ class _NativeBase:
                     hist.top.append(row)
             self.scrolled += drop
         buf.clear()
-        for i, row in enumerate(out[drop:]):
+        for i, row in enumerate(out[drop:drop + max(lines, self.lines)]):
             buf[i] = row
         if new_cur is not None:
             cur.y = max(0, new_cur[0] - drop)

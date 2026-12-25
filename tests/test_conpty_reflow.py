@@ -160,3 +160,70 @@ def test_an_explicit_line_feed_clears_a_stale_wrap_mark():
         assert not getattr(p._main.buffer[0], "wrapped", False)
         p.resize(40, 6)
         assert _rows(p)[:2] == ["redrawn", "next"], _rows(p)
+
+
+# ── 높이 (pytmux-1071) ─────────────────────────────────────────────────────────────
+# 아래 수치도 실기에서 떴다(2026-12-25 alienware · OpenConsole 1.24). 패널 안의 자식이
+# `GetConsoleScreenBufferInfo`·`ReadConsoleOutputCharacterW` 로 **호스트 버퍼 자체**를 읽어 떨군
+# 것이 오라클이다. 종전 규칙(행을 줄이면 아래에서 버린다)은 커서 아래에 글이 있으면 호스트와
+# 갈렸다 — 호스트는 위를 버리고 커서 아래 글을 지킨다. 단 커서 행보다 위까지만 버린다.
+
+def _lines(n, fill="x" * 20):
+    return [f"line {i:02d} {fill}" for i in n]
+
+
+def _below(cols=98, rows=40):
+    p = _pane(cols, rows)
+    p.feed(("".join(f"line {i:02d} " + "x" * 20 + "\r\n" for i in range(30))
+            + "\x1b[16;6H").encode())    # 커서를 15줄 위로(자식은 SetConsoleCursorPosition)
+    return p
+
+
+def test_shrinking_the_height_keeps_the_text_below_the_cursor():
+    p = _below()
+    assert _cursor(p) == (5, 15)
+    p.resize(98, 20)
+    assert _rows(p) == _lines(range(10, 30)) and _cursor(p) == (5, 5)
+    assert p._main.history.top and "line 09" in "".join(
+        c.data for c in p._main.history.top[-1].values())
+
+
+def test_the_cursor_row_is_the_lowest_top_the_host_keeps():
+    p = _below()
+    p.resize(98, 20)
+    p.resize(58, 13)          # 끝을 지키면 커서가 위로 나간다 — 커서 행이 맨 윗줄이 된다
+    assert _rows(p) == _lines(range(15, 28)) and _cursor(p) == (5, 0)
+    p.resize(98, 40)          # 넓힐 때는 위에 붙인 채다 — 스크롤백을 되가져오지 않는다
+    assert _rows(p) == _lines(range(15, 28)) + [""] * 27 and _cursor(p) == (5, 0)
+    p.resize(38, 10)
+    assert _rows(p) == _lines(range(15, 25)) and _cursor(p) == (5, 0)
+
+
+def test_a_screen_with_nothing_below_the_cursor_is_unchanged():
+    p = _pane(98, 40)
+    p.feed(("".join(f"line {i:02d} " + "x" * 20 + "\r\n" for i in range(30)) + "$ ").encode())
+    for cols, rows, top, cur in ((98, 20, 11, (2, 19)), (58, 13, 18, (2, 12)),
+                                 (98, 40, 18, (2, 12)), (38, 10, 21, (2, 9))):
+        p.resize(cols, rows)
+        want = _lines(range(top, 30)) + ["$"]
+        assert _rows(p)[:len(want)] == want and _cursor(p) == cur, (cols, rows)
+
+
+def test_folded_lines_below_the_cursor_keep_with_the_height():
+    w = 98
+    longs = [f"long {i:02d} " + "y" * (w + 20) for i in range(14)]
+    p = _pane(w, 40)
+    p.feed(("".join(s + "\r\n" for s in longs) + "\x1b[20;4H").encode())
+    assert _cursor(p) == (3, 19)
+    p.resize(98, 20)
+    want = []
+    for s in longs[4:]:
+        want += [s[:98], s[98:]]
+    assert _rows(p) == want and _cursor(p) == (3, 11)
+    # 58×13: 커서가 long 09 의 둘째 행이라 그 행이 맨 윗줄이 된다. 실 1.24 는 여기서 화면을 한 줄
+    # 돌려 놓았다(그 행이 바닥에 · 커서 (43, 12)) — 원형 버퍼 결함으로 보고 따르지 않는다.
+    p.resize(58, 13)
+    want = [longs[9][58:116], longs[9][116:]]
+    for s in longs[10:]:
+        want += [s[:58], s[58:116], s[116:]]
+    assert _rows(p) == want[:13] and _cursor(p) == (43, 0)

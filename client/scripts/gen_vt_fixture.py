@@ -597,6 +597,16 @@ def build_cases(mods, root, fuzz, seed):
         for cols in (8, 30, 5, 20):
             d.resize(cols, 6)
             d.dump()
+        # 높이(pytmux-1071): 커서 아래에 글이 있다 · 접힌 줄 · 커서 행이 맨 윗줄이 되는 자리 · 넓은 글자.
+        d = case(f"reflow_height{tag}", 30, 16, history=50, forwards=forwards)
+        d.feed(b"".join(("%02d " % i + "h" * 12 + "\r\n").encode() for i in range(14))
+               + "가나다라마바사아자차카타파하 끝".encode() + b"\r\n" + b"\x1b[6;4H")
+        d.dump()
+        for cols, rows in ((30, 10), (13, 7), (30, 16), (9, 4), (40, 3), (30, 12)):
+            d.resize(cols, rows)
+            d.dump()
+        d.feed(b"\x1b[Kafter")
+        d.dump()
         d = case(f"reflow_alt{tag}", 30, 6, forwards=forwards)
         d.feed(("main " + "M" * 40 + "\x1b[?1049h\x1b[H" + "alt " + "Q" * 20).encode())
         d.dump()
