@@ -1180,8 +1180,9 @@ class _GuiCtx(_RecCtx):
 class _FakeGui:
     """`gui_frame` 만 있는 가짜 세션. `plan` 이 프레임을 정하는 뮤테이션 손잡이다."""
 
-    def __init__(self, plan, refuse=None):
+    def __init__(self, plan, refuse=None, scale=1):
         self.plan = plan
+        self.scale = scale
         self.refuse = refuse
         self.calls = []
 
@@ -1191,11 +1192,12 @@ class _FakeGui:
         if self.refuse:
             raise NotSupported(self.refuse)
         self.calls.append((os.path.basename(path), keys))
-        rows = self.plan[len(self.calls) - 1]
+        rows = _blow_up(self.plan[len(self.calls) - 1], self.scale)
+        w, h = _W * self.scale, _H * self.scale
         with open(path, "wb") as fh:
-            fh.write(_encode_png(_W, _H, rows, filt=4))
-        return GuiShot(binary="fake-gui", rc=0, stdout=f"frame-dump: {path} ({_W}x{_H})",
-                       stderr="", path=path, said=(_W, _H))
+            fh.write(_encode_png(w, h, rows, filt=4))
+        return GuiShot(binary="fake-gui", rc=0, stdout=f"frame-dump: {path} ({w}x{h})",
+                       stderr="", path=path, said=(w, h))
 
     def control(self, line):
         return "ok"
@@ -1207,13 +1209,24 @@ class _FakeGui:
         pass
 
 
-def _run_t3(plan=None, refuse=None):
+def _run_t3(plan=None, refuse=None, scale=1, window=(_W, _H)):
+    from harness import patched
     from qa.scenarios import t3_gui_window as t3
 
-    with tempfile.TemporaryDirectory() as d:
-        ctx = _GuiCtx(_FakeGui(plan or [], refuse=refuse), d)
+    # 합성 프레임은 작다 — 그 크기를 「배율 1 의 창」으로 삼는다.
+    with tempfile.TemporaryDirectory() as d, patched(t3, WINDOW=window):
+        ctx = _GuiCtx(_FakeGui(plan or [], refuse=refuse, scale=scale), d)
         t3.run(ctx)
         return ctx
+
+
+def _blow_up(rows, scale):
+    """같은 창을 배율 `scale` 모니터에서 뜬 것 — 논리 픽셀 하나가 scale×scale 이 된다."""
+    out = []
+    for row in rows:
+        wide = [c for x in range(len(row) // 3) for c in row[x * 3:x * 3 + 3] * scale]
+        out.extend([wide] * scale)
+    return out
 
 
 def test_t3_is_quiet_when_the_window_behaves():
@@ -1237,6 +1250,33 @@ def test_t3_bites_when_the_tree_never_reaches_the_window():
     ctx = _run_t3([_session_frame(1), _session_frame(1), _session_frame(1), _palette_frame()])
     hit = [(o, s) for o, s, _k, _a in ctx.findings]
     assert hit == [("gui/tree_reaches_window", "S1")], ctx.findings
+
+
+def test_t3_measures_the_same_bands_on_a_hidpi_monitor():
+    """★ pytmux-1092 — 배율 2 모니터에서 탭바 띠가 머리줄을 재 멀쩡한 창을 S1 로 신고했다.
+
+    세 방향을 다 잰다: 멀쩡하면 조용하고 · 안 따라오면 물고 · 배너도 여전히 문다."""
+    ok = [_session_frame(1), _session_frame(1), _session_frame(2), _palette_frame()]
+    ctx = _run_t3(ok, scale=2)
+    assert ctx.findings == [], ctx.findings
+    assert [n for n, _r in ctx.skips] == ["mouse"], ctx.skips
+
+    stuck = [_session_frame(1), _session_frame(1), _session_frame(1), _palette_frame()]
+    hit = [(o, s) for o, s, _k, _a in _run_t3(stuck, scale=2).findings]
+    assert hit == [("gui/tree_reaches_window", "S1")], hit
+
+    banner = [_session_frame(1), _session_frame(1), _banner_frame(2), _palette_frame()]
+    hit = [(o, s) for o, s, _k, _a in _run_t3(banner, scale=2).findings]
+    assert hit == [("gui/no_alarm_banner", "S1")], hit
+
+
+def test_t3_does_not_guess_the_scale_of_an_odd_sized_window():
+    """창이 기본 크기의 배수가 아니면 띠를 어디서 잴지 모른다 — 결함도 통과도 아닌 미검증."""
+    plan = [_session_frame(1), _session_frame(1), _session_frame(2), _palette_frame()]
+    ctx = _run_t3(plan, window=(_W, _H - 40))
+    assert ctx.findings == [], ctx.findings
+    assert [n for n, _r in ctx.skips][:1] == ["first-attach"], ctx.skips
+    assert "배율을 못 정한다" in dict(ctx.skips)["first-attach"], ctx.skips
 
 
 def test_t3_bites_when_keys_never_reach_the_window():

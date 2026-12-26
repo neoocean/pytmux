@@ -25,6 +25,11 @@ OCR 은 없다(의존성 0 · 폰트가 바뀌는 날 전건이 붉어진다). �
 ⛔ **눈대중으로 고르지 않는다** — 문턱 하나가 어긋나면 이 층은 늑대소년이 되거나(원칙 ⓓ)
    공허해진다. 상수마다 그 옆에 잰 값을 적어 뒀고, 고칠 때는 **다시 재서** 고친다.
 
+★ **픽셀 상수는 전부 「배율 1」의 값이고, 쓸 때 프레임의 배율로 늘린다**(pytmux-1092 ·
+   2026-12-26). 프레임은 드로어블의 **장치 픽셀**이라 같은 창이 Retina 모니터에서는
+   2560x1600 으로 나온다. 그대로 썼더니 탭바 띠가 **머리줄**을 재서 멀쩡한 창을 S1 로
+   신고했고, 알림 띠는 배너가 설 자리의 절반만 봤다. 비율 문턱은 배율과 무관하다.
+
 ## 마우스 — 조용히 덮지 않는다
 
 키는 제품 안으로 넣는다(`--frame-keys`). **클릭·휠·드래그는 넣을 길이 없다** —
@@ -48,15 +53,21 @@ TITLE = "실 GUI 창 — 프레임 오라클(부착·트리 반영·키 배선)"
 
 #: 창 머리줄 아래 **탭바가 사는 띠**(픽셀 줄). 머리줄 높이는 `titlebar::band_height`
 #: 가 배율 1 에서 30px 이고 탭 알약이 그 바로 아래에 앉는다(실측: 탭 글자가 y≈46~62).
-#: ⚠ 이 값이 어긋나도 **없는 결함을 만들지는 않는다** — 여기서 재는 것은 「탭이 늘면
-#: 이 띠가 바뀐다」라 띠가 빗나가면 판정이 약해질 뿐이다(그때는 다시 재서 고친다).
+#: ⛔ 이 값이 어긋나면 **없는 결함이 선다**(pytmux-1092) — 재는 것이 「탭이 늘면 이 띠가
+#: 바뀐다」라, 띠가 탭바를 비켜 가면 멀쩡한 창에서도 0.00% 가 나온다.
 TAB_BAND = (34, 74)
+
+#: 갓 뜬 창의 **논리** 크기. 정본은 상류 창 코드다(`warpui/src/platform/mac/window.rs`
+#: `INITIAL_WINDOW_*` · `windowing/winit/window.rs` `DEFAULT_WINDOW_SIZE`). 슬롯이 매번
+#: 새 홈이라 기억된 창 자리(pytmux-690)가 끼어들지 않는다.
+WINDOW = (1280, 800)
 
 #: 아래쪽 알림 띠 — GUI 가 오류 배너를 그리는 자리.
 NOTICE_BAND_H = 80
 
 #: 경보색 픽셀이 이만큼 넘으면 **배너가 떴다**고 본다.
 #: 실측: 건강한 프레임 0 · 「Disconnected: Frame too large …」 배너가 뜬 프레임 1226~1259.
+#: 넓이라서 배율의 **제곱**으로 늘린다.
 #: ⛔ 문턱을 더 낮추면 빨간 글자 한두 자(셸 출력)가 걸린다 — 그건 제품의 오류가 아니다.
 ALARM_PIXELS = 300
 
@@ -94,6 +105,23 @@ WHEN = {
     "layout-mirror": "트리가 바뀐 뒤에 붙으면",
     "key-wiring": "키를 넣으면",
 }
+
+
+def window_scale(frame) -> float | None:
+    """프레임이 논리 픽셀 하나에 장치 픽셀 몇을 썼나. 창이 기본 크기가 아니면 `None`.
+
+    ⛔ 모를 때 1 로 접지 않는다 — 그러면 띠가 엉뚱한 줄을 재고, 그 판정은 틀렸다는 표도
+    안 난다(pytmux-1092). 가로·세로가 같은 배율을 말할 때만 믿는다(반올림 한 픽셀은 봐준다).
+    """
+    scale = frame.width / WINDOW[0]
+    if scale <= 0 or abs(frame.height - WINDOW[1] * scale) > 1:
+        return None
+    return scale
+
+
+def _px(value: float, scale: float) -> int:
+    """배율 1 의 줄 수 → 이 프레임의 줄 수."""
+    return round(value * scale)
 
 
 def run(ctx) -> None:
@@ -146,13 +174,15 @@ def run(ctx) -> None:
         #   뒤따르는 오라클이 통째로 미검증이 된다(하나 깨지면 나머지가 안 도는 도미노).
         before = warm or first
         if grown and before:
-            band = grown.diff_ratio(before, *TAB_BAND)
+            scale = window_scale(grown)          # `_judged` 를 지났으니 None 이 아니다
+            top, bottom = (_px(y, scale) for y in TAB_BAND)
+            band = grown.diff_ratio(before, top, bottom)
             if band < TREE_DIFF_MIN:
                 ctx.fail(
                     oracle="gui/tree_reaches_window", key="tabbar-unchanged",
                     severity="S1",
                     title="탭이 늘어도 실 GUI 창의 탭바가 그대로다",
-                    expected=f"탭바 띠(y {TAB_BAND[0]}~{TAB_BAND[1]})가 "
+                    expected=f"탭바 띠(y {top}~{bottom} · 배율 {scale:g})가 "
                              f"{TREE_DIFF_MIN:.1%} 이상 바뀐다",
                     actual=f"바뀐 픽셀 {band:.2%} — 서버는 {tabs} tabs/{panes} panes 라고 "
                            f"답했는데 창은 따라오지 않았다 (프레임: {_rel(grown.path)})")
@@ -266,11 +296,17 @@ def _judged(ctx, st, s, shots_dir, name, keys=None):
     # ★ 이 하나가 이 시나리오의 첫 수확이다 — GUI 가 사용자에게 「무언가 잘못됐다」고
     #   말하는 유일한 그림 신호를, 이제 사람 대신 오라클이 본다. T0 이 실 클라 화면에서
     #   트레이스백을 찾는 자리와 같다(거기는 글자, 여기는 색).
-    alarm = frame.alarm(frame.height - NOTICE_BAND_H, frame.height)
-    if alarm >= ALARM_PIXELS:
+    scale = window_scale(frame)
+    if scale is None:
+        st.skip(f"프레임이 {frame.width}x{frame.height} 라 배율을 못 정한다(기본 창 "
+                f"{WINDOW[0]}x{WINDOW[1]} 의 배수가 아니다) — 띠를 어디서 잴지 모른다")
+        return None
+    alarm = frame.alarm(frame.height - _px(NOTICE_BAND_H, scale), frame.height)
+    alarm_min = round(ALARM_PIXELS * scale * scale)
+    if alarm >= alarm_min:
         ctx.fail(oracle="gui/no_alarm_banner", key=f"{st.name}-alarm", severity="S1",
                  title=f"{when} 실 GUI 창이 오류 배너를 띄운 채로 그려진다",
-                 expected=f"아래 알림 띠에 경보색 픽셀이 {ALARM_PIXELS} 미만",
+                 expected=f"아래 알림 띠에 경보색 픽셀이 {alarm_min} 미만",
                  actual=f"경보색 픽셀 {alarm}개 — 이 창을 띄운 사용자가 화면 아래에서 "
                         f"오류 배너를 본다는 뜻이다 (프레임: {_rel(path)})")
         return None
