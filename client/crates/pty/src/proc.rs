@@ -25,7 +25,8 @@ pub struct ProcessIdentity {
     pub started: u64,
 }
 
-/// pid 가 살아 있나. 권한이 없어 못 물으면 프로세스 표로 본다.
+/// pid 가 살아 있나. 권한이 없어 못 물으면 프로세스 표로 본다. **좀비는 죽은 것이다**(pytmux-1093) —
+/// `kill(pid, 0)` 은 좀비에도 성공해서, 남의 자식인 옛 서버를 pty-host 가 영영 «산다» 로 봤다.
 pub fn is_alive(pid: u32) -> bool {
     #[cfg(windows)]
     {
@@ -33,13 +34,13 @@ pub fn is_alive(pid: u32) -> bool {
     }
     #[cfg(unix)]
     {
-        os::pid_arg(pid).is_some_and(crate::signal::exists)
+        os::pid_arg(pid).is_some_and(crate::signal::exists) && !os::is_zombie(pid)
     }
 }
 
 /// **내가 방금 띄운** 자식이 아직 사나. 모르면 `None`.
 ///
-/// POSIX 에서 죽은 자식은 거두기 전까지 좀비라 [`is_alive`] 가 «산다» 고 답한다. 그래서 여기서 거둔다.
+/// POSIX 에서 죽은 자식은 거두기 전까지 좀비로 남는다. 여기서 거둔다.
 pub fn spawned_alive(pid: u32) -> Option<bool> {
     os::spawned_alive(pid)
 }

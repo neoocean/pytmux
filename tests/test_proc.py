@@ -6,8 +6,10 @@
 """
 import asyncio
 import os
+import subprocess
 import sys
 import tempfile
+import time
 
 import harness  # noqa: F401 (sys.path 설정)
 from harness import wait_for
@@ -203,6 +205,24 @@ async def test_spawn_detached_lifecycle():
             proc.terminate(pid, force=True)
         if os.path.exists(marker):
             os.unlink(marker)
+
+
+def test_an_unreaped_child_is_not_alive():
+    """pytmux-1093 — 좀비는 `kill(pid, 0)` 에 성공하지만 죽은 것이다."""
+    if proc.IS_WINDOWS:
+        skip("좀비는 POSIX 에만 있다")
+    child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        assert proc.is_alive(child.pid) and not proc._is_zombie(child.pid)
+        child.stdin.close()                       # 스스로 끝난다 — 우리는 일부러 안 거둔다
+        deadline = time.monotonic() + 10
+        while proc.is_alive(child.pid) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(child.pid, 0)                     # 전제: 아직 안 거둔 pid 라 «있다»
+        assert proc._is_zombie(child.pid) and not proc.is_alive(child.pid)
+    finally:
+        child.wait(10)
+    assert not proc.is_alive(child.pid)
 
 
 async def test_is_alive_false_for_bogus_pid():

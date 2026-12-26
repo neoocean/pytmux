@@ -28,6 +28,7 @@ import tempfile
 import types
 
 import harness  # noqa: F401  (경로 설정)
+from pytmuxlib import proc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -121,7 +122,9 @@ async def _specs():
         os.makedirs(os.path.join(tmp, "sub"))
         with open(os.path.join(tmp, "a.txt"), "w") as f:
             f.write("x")
-        out["ncd"] = _mod("ncd")._open_tree({"path": tmp, "cwd": tmp})
+        # 제품처럼 편 경로를 준다 — Windows 의 TEMP 는 8.3 단축 표기일 수 있다(`proc.long_path`).
+        cwd = proc.long_path(tmp)
+        out["ncd"] = _mod("ncd")._open_tree({"path": cwd, "cwd": cwd})
     p4 = _mod("p4-show-submitted-changelists")
     rows = [{"change": "1", "when": "2026/11/13 00:00", "user": "u", "desc": "d\nmore"}]
     with harness.patched(_mod("p4-show-submitted-changelists", "server"),

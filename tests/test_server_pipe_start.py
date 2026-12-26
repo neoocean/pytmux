@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
 import harness  # noqa: F401
-from pytmuxlib import server
+from pytmuxlib import proc, server
 from pytmuxlib.model import ClientConn, Pane, Session
 from pytmuxlib.pipesink import PipeSink
 
@@ -44,7 +44,10 @@ class _Launch:
 
     def __call__(self, argv, **kwargs):
         assert threading.get_ident() != self.loop_thread, "Popen이 루프에서 실행됐다"
-        self.commands.append(argv[-1])
+        # Windows 의 argv 는 리스트가 아니라 명령 줄 문자열이다(pytmux-1072) — 모양을 풀지 않고
+        # 제품이 그 명령으로 만들었을 값과 맞댄다.
+        self.commands.append(next(c for c in ("one", "two", "obsolete", "too late")
+                                  if argv == proc.shell_argv(c)))
         self.entered.set()
         assert self.release.wait(10)
         child = _Child()

@@ -4,6 +4,7 @@ import builtins
 import errno
 import os
 import subprocess
+import sys
 from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -643,6 +644,29 @@ async def test_cold_restart_replaces_real_server_host_and_pane():
         await asyncio.wait_for(attach_one_pane(new_token), 25)
 
 
+async def test_cold_restart_from_another_process_while_the_parent_never_reaps():
+    """pytmux-1093 — 서버를 띄운 쪽이 거두지 않는 동안 **다른 프로세스**가 콜드 재시작을 시킨다.
+    옛 서버는 좀비로 남고, pty-host 가 그것을 «산다» 로 보면 서버 없이 시간 초과로 끝난다."""
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from pytmuxlib import ipc, launcher; "
+            "ok, msg = launcher.restart_cold(sys.argv[2], timeout=10, "
+            "expected_token=ipc.read_token(sys.argv[2])); print(msg.encode('ascii', 'replace')); "
+            "sys.exit(not ok)")
+    root = str(Path(launcher.__file__).resolve().parent.parent)
+    with _server_children("1"):
+        assert await asyncio.to_thread(launcher.run_start_server, ENDPOINT, quiet=True) == 0
+        old = ipc.read_server_pid(ENDPOINT)
+        done = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", code, root, ENDPOINT],
+                                       capture_output=True, timeout=60)
+        new = ipc.read_server_pid(ENDPOINT)
+        # 새 서버는 우리 자식이 아니다 — 여기서 내린다(그 pty-host 까지 거둔다).
+        if new and new != old:
+            await asyncio.to_thread(launcher.control_request, ENDPOINT, {
+                "t": "kill-server", "token": ipc.read_token(ENDPOINT)}, timeout=3.0)
+            assert await harness.wait_for(lambda: not proc.is_alive(new))
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert new and new != old
+
+
 def test_cold_reservation_waits_and_rechecks_without_spawning():
     from threading import Event, Thread
 
@@ -680,11 +704,14 @@ def test_cold_reservation_ignores_dead_stale_and_clears_after_exception():
                         encoding="ascii")
         assert not ipc.cold_reserved(ENDPOINT)
         path.write_text(f"222 {time.time()}", encoding="ascii")
-        with harness.patched(proc, spawned_alive=lambda pid: False):
-            assert not ipc.cold_reserved(ENDPOINT)
         generation = ipc.cold_generation(ENDPOINT)
+        # 222 는 이 상자에 실제로 있는 pid 일 수 있다 — 예약이 그 표식을 볼 때도 «죽었다» 여야 한다.
+        real = proc.spawned_alive
         try:
-            with ipc.reserve_cold_start(ENDPOINT) as acquired:
+            with (harness.patched(proc, spawned_alive=lambda pid: pid != 222 and real(pid)),
+                  ExitStack() as stack):
+                assert not ipc.cold_reserved(ENDPOINT)
+                acquired = stack.enter_context(ipc.reserve_cold_start(ENDPOINT))
                 assert acquired and ipc.cold_reserved(ENDPOINT)
                 assert ipc.cold_generation(ENDPOINT) != generation
                 raise ValueError("startup failed")

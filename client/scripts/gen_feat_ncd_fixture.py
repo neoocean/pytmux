@@ -242,11 +242,24 @@ def nt_case(p):
     return want
 
 
+def splitroot(pm, p):
+    """`pm.splitroot(p)` — 파이썬 3.11 에는 없다(3.12 신설 · pytmux-1094). 있으면 그것을 쓴다."""
+    if hasattr(pm, "splitroot"):
+        return pm.splitroot(p)
+    if pm is posixpath:
+        n = len(p) - len(p.lstrip("/"))
+        n = n if n == 2 else min(n, 1)           # POSIX: 정확히 둘일 때만 `//` 가 뿌리다
+        return "", p[:n], p[n:]
+    drive, tail = pm.splitdrive(p)
+    n = int(tail[:1] in ("\\", "/"))
+    return drive, tail[:n], tail[n:]
+
+
 def paths():
     out = []
     for nt, pm, items in ((True, ntpath, NT_PATHS), (False, posixpath, PX_PATHS)):
         for p in items:
-            out.append({"nt": nt, "p": p, "split": list(pm.splitroot(p)), "norm": pm.normpath(p),
+            out.append({"nt": nt, "p": p, "split": list(splitroot(pm, p)), "norm": pm.normpath(p),
                         "case": nt_case(p) if nt else pm.normcase(p),
                         "base": pm.basename(p), "dir": pm.dirname(p),
                         "join": [pm.join(p, q) for q in ("x", "", "/r", "C:y", "c:\\z", "D:w")]})

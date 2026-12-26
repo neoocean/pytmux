@@ -232,7 +232,10 @@ async def test_executor_refresh_dirties_an_unchanged_screen_after_a_delayed_appe
             pane.dirty = False
             with patch.object(servermixin, "_XC_ANCHOR_INTERVAL", 0):
                 assert srv._scan_claude(sess, sess.tabs[0].window) is False
-            await asyncio.wait_for(asyncio.shield(pane._xc_anchor_job), timeout=5)
+            # 작업이 아니라 **반영**을 기다린다 — 이미 끝난 future 를 await 하면 루프에 양보하지
+            # 않아 완료 콜백이 돌기 전에 단언한다(pytmux-1096 · 부하에서 절반 넘게 떨어졌다).
+            assert pane._xc_anchor_job is not None
+            assert await harness.wait_for(lambda: pane._xc_anchor_job is None, timeout=5, step=0)
 
         await refresh()
         assert pane.dirty and promptblocks.wire(pane) == []

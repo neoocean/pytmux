@@ -659,7 +659,8 @@ pub(crate) fn spawned_alive(pid: u32) -> Option<bool> {
         return Some(r == 0);
     }
     match io::Error::last_os_error().raw_os_error() {
-        Some(libc::ECHILD) => Some(signal::exists(pid)), // 내 자식이 아니거나 이미 거뒀다
+        // 내 자식이 아니거나 이미 거뒀다. 남의 자식은 그 부모가 거두기 전까지 좀비일 수 있다.
+        Some(libc::ECHILD) => Some(signal::exists(pid) && !is_zombie(pid.cast_unsigned())),
         _ => None,
     }
 }
@@ -848,6 +849,21 @@ pub(crate) fn process_table() -> Option<ProcessTable> {
 mod query {
     use super::*;
 
+    /// 끝났는데 부모가 아직 안 거둔 프로세스인가. 모르면 `false`(산 것을 죽었다고 하지 않는다).
+    pub(crate) fn is_zombie(pid: u32) -> bool {
+        let Ok(stat) = std::fs::read(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let stat = String::from_utf8_lossy(&stat);
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            return false;
+        };
+        let mut fields = rest.split_whitespace();
+        // 3번째 칸이 상태, 20번째가 스레드 수다. 주 스레드만 먼저 끝난 프로세스도 `Z` 라 함께 본다.
+        fields.next() == Some("Z")
+            && fields.nth(16).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n <= 1)
+    }
+
     pub(crate) fn process_cwd(pid: u32) -> Option<PathBuf> {
         std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
     }
@@ -895,21 +911,29 @@ mod query {
     ///
     /// # Safety
     /// `T` 는 `flavor` 가 정한 C 구조체이고 0 이 올바른 값이어야 한다.
-    unsafe fn pid_info<T>(pid: u32, flavor: libc::c_int) -> Option<T> {
+    unsafe fn pid_info<T>(pid: u32, flavor: libc::c_int, arg: u64) -> Option<T> {
         let pid = pid_arg(pid)?;
         let size = libc::c_int::try_from(size_of::<T>()).ok()?;
         // SAFETY: 위 조건. 버퍼와 그 크기를 함께 준다.
         unsafe {
             let mut info: T = std::mem::zeroed();
             let p = (&raw mut info).cast::<c_void>();
-            (libc::proc_pidinfo(pid, flavor, 0, p, size) == size).then_some(info)
+            (libc::proc_pidinfo(pid, flavor, arg, p, size) == size).then_some(info)
         }
+    }
+
+    /// 끝났는데 부모가 아직 안 거둔 프로세스인가. 모르면 `false`(산 것을 죽었다고 하지 않는다).
+    pub(crate) fn is_zombie(pid: u32) -> bool {
+        // arg 1 이라야 커널이 좀비도 찾아 준다.
+        // SAFETY: 이 flavor 의 구조체다.
+        unsafe { pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO, 1) }
+            .is_some_and(|i| i.pbi_status == libc::SZOMB)
     }
 
     pub(crate) fn process_cwd(pid: u32) -> Option<PathBuf> {
         // SAFETY: 이 flavor 의 구조체다.
         let info =
-            unsafe { pid_info::<libc::proc_vnodepathinfo>(pid, libc::PROC_PIDVNODEPATHINFO) }?;
+            unsafe { pid_info::<libc::proc_vnodepathinfo>(pid, libc::PROC_PIDVNODEPATHINFO, 0) }?;
         let path = &info.pvi_cdir.vip_path;
         // SAFETY: [[c_char; 32]; 32] 은 이어진 1024 바이트다.
         let bytes =
@@ -960,14 +984,14 @@ mod query {
     /// `pid` 의 제어 단말의 전경 그룹(`e_tpgid`). 단말이 없으면 `None`.
     pub(crate) fn terminal_group(pid: u32) -> Option<u32> {
         // SAFETY: 이 flavor 의 구조체다.
-        let info = unsafe { pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO) }?;
+        let info = unsafe { pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO, 0) }?;
         // 단말이 없으면 0 이나 -1(u32 로는 최댓값)이다.
         Some(info.e_tpgid).filter(|&g| g > 1 && pid_arg(g).is_some())
     }
 
     pub(crate) fn identity(pid: u32) -> Option<ProcessIdentity> {
         // SAFETY: 이 flavor 의 구조체다.
-        let info = unsafe { pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO) }?;
+        let info = unsafe { pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO, 0) }?;
         let mut path = vec![0u8; 4096];
         // SAFETY: 버퍼와 그 크기를 함께 준다.
         let n = unsafe {
@@ -999,6 +1023,23 @@ mod tests {
         let mut out = Vec::new();
         pty.take_reader().unwrap().read_to_end(&mut out).unwrap();
         String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// pytmux-1093 — 안 거둔 자식은 `kill(pid, 0)` 에 «있다» 고 답하지만 죽은 것이다.
+    #[test]
+    fn an_unreaped_child_is_not_alive() {
+        let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let pid = child.id();
+        assert!(crate::proc::is_alive(pid) && !is_zombie(pid));
+        child.kill().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while crate::proc::is_alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(signal::exists(pid_arg(pid).unwrap()), "전제: 아직 안 거뒀다");
+        assert!(is_zombie(pid) && !crate::proc::is_alive(pid));
+        child.wait().unwrap();
+        assert!(!crate::proc::is_alive(pid));
     }
 
     #[test]

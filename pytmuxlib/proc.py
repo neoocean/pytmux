@@ -366,19 +366,36 @@ def spawned_alive(pid) -> Optional[bool]:
 
 
 def is_alive(pid: int) -> bool:
-    """pid 프로세스가 살아 있는지 확인."""
+    """pid 프로세스가 살아 있는지 확인. **좀비는 죽은 것이다**(pytmux-1093) — 부모가 아직 안
+    거뒀을 뿐인데 `kill(pid, 0)` 은 성공한다. 그대로 믿으면 남의 자식인 옛 서버를 pty-host 가
+    영영 «산다» 로 보고 안 내려가, 콜드 재시작이 서버 없이 시간 초과로 끝난다."""
     if pid <= 0:
         return False
     if IS_WINDOWS:
         return _win_is_alive(pid)
     try:
         os.kill(pid, 0)
-        return True
+        return not _is_zombie(pid)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True  # 존재하지만 시그널 권한 없음 → 살아 있음
     except OSError:
+        return False
+
+
+def _is_zombie(pid: int) -> bool:
+    """끝났는데 부모가 아직 안 거둔 프로세스인가(POSIX). ⛔ 모르면 False — 산 것을 죽었다고
+    하면 부르는 쪽이 살아 있는 셸을 치운다."""
+    if sys.platform == "darwin":
+        return _mac_is_zombie(pid)
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            # 이름 칸(괄호)에는 공백도 `)` 도 들 수 있다 — 마지막 `)` 뒤부터 센다.
+            fields = f.read().rpartition(b")")[2].split()
+        # 주 스레드만 먼저 끝난 프로세스도 `Z` 다. 스레드가 남아 있으면 아직 산다.
+        return fields[0] == b"Z" and int(fields[17]) <= 1
+    except (OSError, ValueError, IndexError):
         return False
 
 
@@ -622,6 +639,40 @@ _VNODE_INFO_PAD = 152          # struct vnode_info(vinfo_stat+fsid+vid) 크기
 _libproc = None                 # 지연 로드 캐시(미로드=None, 로드실패=False)
 
 
+_PROC_PIDTBSDINFO = 3
+_PROC_BSDINFO_SIZE = 136       # sizeof(struct proc_bsdinfo)
+_SZOMB = 5                     # <sys/proc.h>
+
+
+def _mac_libproc():
+    """libproc 핸들(지연 로드 · 실패하면 False)."""
+    global _libproc
+    if _libproc is None:
+        import ctypes                 # 지연 import(_win_process_cwd 와 동일 관례)
+        try:
+            import ctypes.util
+            path = ctypes.util.find_library("proc") or "/usr/lib/libproc.dylib"
+            _libproc = ctypes.CDLL(path, use_errno=True)
+        except OSError:
+            _libproc = False
+    return _libproc
+
+
+def _mac_is_zombie(pid: int) -> bool:
+    lib = _mac_libproc()
+    if not lib:
+        return False
+    import ctypes
+    try:
+        buf = (ctypes.c_uint32 * (_PROC_BSDINFO_SIZE // 4))()
+        # arg=1 이라야 커널이 좀비도 찾아 준다(0 이면 ESRCH). 둘째 칸이 pbi_status 다.
+        n = lib.proc_pidinfo(pid, _PROC_PIDTBSDINFO, ctypes.c_uint64(1),
+                             ctypes.byref(buf), _PROC_BSDINFO_SIZE)
+        return n == _PROC_BSDINFO_SIZE and buf[1] == _SZOMB
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _mac_process_cwd(pid: int) -> Optional[str]:
     """macOS 전용: libproc 로 대상 프로세스의 cwd 를 **시스템콜 한 번**에 읽는다.
 
@@ -634,16 +685,8 @@ def _mac_process_cwd(pid: int) -> Optional[str]:
     "동기지만 무시할 만한" 경로가 되어, 호출부 시그니처를 바꾸지 않고 원인을 없앤다.
 
     실패(권한·레이아웃 차이·미지원)는 전부 None → 호출부의 lsof 폴백이 받는다."""
-    global _libproc
     import ctypes                     # 지연 import(_win_process_cwd 와 동일 관례)
-    if _libproc is None:
-        try:
-            import ctypes.util
-            path = ctypes.util.find_library("proc") or "/usr/lib/libproc.dylib"
-            _libproc = ctypes.CDLL(path, use_errno=True)
-        except OSError:
-            _libproc = False
-    if not _libproc:
+    if not _mac_libproc():
         return None
 
     class _VnodeInfo(ctypes.Structure):
