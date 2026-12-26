@@ -21609,18 +21609,20 @@ fn dropdown_geometry(menu: usize, locale: &'static str) -> (f32, f32, Vec<(f32, 
     keys.push((Key::Enter, Mods::NONE));
     base::i18n::with_locale(locale, || {
         painted_scene(vec![layout_one_pane()], &keys, |scene| {
-            let b = scene
-                .layers()
-                .flat_map(|layer| layer.rects.iter())
-                .find(|r| {
-                    matches!(r.background, warpui::elements::Fill::Solid(c) if c == theme::ELEV)
-                        && r.bounds.origin_y() == 26.
-                        && r.bounds.height() > 60.
-                })
-                .expect("풀다운 상자가 안 그려졌다")
-                .bounds;
+            let is_box = |r: &&warpui_core::scene::Rect| {
+                matches!(r.background, warpui::elements::Fill::Solid(c) if c == theme::ELEV)
+                    && r.bounds.origin_y() == 26.
+                    && r.bounds.height() > 60.
+            };
+            // 상자의 층과 **그 위** 층의 글만 모은다(줄은 상자 위의 잘린 층에 그려진다). 상자 밑에 깔린
+            // 층의 글(빈 탭 막대의 «(탭 없음)» · 패널의 빈 줄)은 자리가 겹쳐도 메뉴 줄이 아니다 —
+            // 창 장식을 스스로 그리는 Windows 에서는 그 글이 상자 자리에 온다(pytmux-1111).
+            let has_box = |layer: &&warpui_core::scene::Layer| layer.rects.iter().any(|r| is_box(&r));
+            let b = scene.layers().find(has_box).expect("풀다운 상자가 안 그려졌다").rects.iter().find(is_box).unwrap().bounds;
             let texts = scene
-                .painted_texts()
+                .layers()
+                .skip_while(|layer| !has_box(layer))
+                .flat_map(|layer| layer.texts.iter())
                 .filter(|t| t.bounds.origin_y() > 26. && b.contains_point(t.bounds.origin()))
                 .map(|t| (t.bounds.origin_x(), t.text.clone()))
                 .collect();

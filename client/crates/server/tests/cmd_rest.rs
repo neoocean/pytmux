@@ -342,8 +342,10 @@ fn folding_a_block_hides_its_rows_for_this_client_only() {
     other.cmd("redraw", json!({}));
     settle(&mut other, 3);
     c.cmd("fold", json!({"pane": pane, "op": "clear"}));
-    let f = c.until("편 화면", |m| m["t"] == "screen");
-    assert!(f["rows"].to_string().contains("hide-2") && f.get("view").is_none_or(Value::is_null), "{f}");
+    // 접힌 동안 밀려 온 화면(다른 클라의 redraw 가 부른 다시 그리기 · 배치가 끝난 뒤의 프롬프트)이
+    // 답보다 먼저 줄에 서 있을 수 있다 — 그것들은 아직 `view` 를 달고 있다. 편 화면은 `view` 가 없다.
+    let f = c.until("편 화면", |m| m["t"] == "screen" && m["pane"] == pane && m.get("view").is_none_or(Value::is_null));
+    assert!(f["rows"].to_string().contains("hide-2"), "{f}");
     s.quiet();
 }
 
