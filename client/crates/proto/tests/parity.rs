@@ -149,7 +149,7 @@ static COMMANDS: &[Item] = &[
     i("kill-pane", Done, "prefix x → 확인 화면 → y"),
     i("kill-server", Done, "팔레트 → 확인 화면 → y"),
     i("kill-tab", Done, "prefix & → 확인 화면 → y"),
-    i("close-tab", Done, "팔레트·명령 줄 → close_window(확인 없음 · 원격은 서버 거부)"),
+    i("close-tab", Done, "팔레트·명령 줄 → close_window(앱이 돌면 서버가 묻는다 · 원격 탭은 원격 서버로 중계)"),
     i("lang", Done, "팔레트 → 인자 폼(한국어/English) · 즉시 적용 · .lang 영속(파이썬과 같은 파일)"),
     i("last-tab", Done, "prefix l · esc shift-G"),
     i("layout-load", Done, "팔레트 → 이름 입력(현재 탭 덮어쓰기)"),

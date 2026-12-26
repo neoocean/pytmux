@@ -31,6 +31,7 @@ from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
                          MENU_ITEMS, MENU_TOGGLES, MENU_TOPLEVEL,
                          PANE_SCOPED_CMDS, PREFIX_KEYS, REMOTE_PINK,
                          REMOTE_PINK_DIM, SET_OPTION_CHOICES,
+                         set_option_desc, set_option_matches,
                          SETTINGS, SETTINGS_CATS,
                          ALL_COMMANDS, ALL_COMMAND_OPTIONS, ALL_PANE_SCOPED_CMDS,
                          TOOL_MENU_ITEMS, tool_option_current,
@@ -2135,6 +2136,7 @@ class PromptScreen(ModalScreen):
         # 인자 추천 상태를 매번 초기화(명령 이름 치는 중이면 명령-이름 후보로 동작).
         self._arg_mode = False
         self._arg_cmd = None
+        self._arg_kind = None
         # 완성된 arghist 명령(remote-attach 등) 뒤 인자 자리면 이전 입력 인자를 추천한다.
         if self._arg_candidates(raw, lbl):
             return
@@ -2195,7 +2197,9 @@ class PromptScreen(ModalScreen):
             return False
         # set <옵션> 값 자리면 그 옵션의 선택지(narrow|wide|auto·on|off)를 추천한다 —
         # arghist(이전 입력)보다 먼저 가로챈다(set 은 자유텍스트 옵션도 많아 arghist
-        # 대상이 아니라 canon 이 None 이 되기도 한다).
+        # 대상이 아니라 canon 이 None 이 되기도 한다). 아직 옵션 이름 자리면 옵션 목록이다.
+        if self._set_name_candidates(stripped, lbl):
+            return True
         if self._set_value_candidates(stripped, lbl):
             return True
         app = getattr(self, "app", None)
@@ -2204,6 +2208,7 @@ class PromptScreen(ModalScreen):
             return False
         self._arg_mode = True
         self._arg_cmd = first
+        self._arg_kind = "recent"
         ap = stripped[len(first):].strip()       # 지금까지 친 부분 인자(없으면 "")
         apl = ap.lower()
         hist = app._arghist_list(first)
@@ -2222,6 +2227,32 @@ class PromptScreen(ModalScreen):
         else:
             self._cand_shown = True
             lbl.display = True
+            self._render_cands()
+        return True
+
+    def _set_name_candidates(self, stripped, lbl):
+        """`set ` 뒤 **옵션 이름 자리**면 쓸 수 있는 옵션을 설명과 함께 띄운다(pytmux-1112).
+        친 글로 좁히고(접두 일치가 먼저), 고르면 이름을 채운 뒤 값 자리로 이어진다. 이름을 다 쳐서
+        남은 것이 그 옵션뿐이면 공백을 기다리지 않고 바로 값 후보를 띄운다."""
+        parts = stripped.split()
+        if not parts or parts[0].lower() not in ("set", "set-option") or len(parts) > 2:
+            return False
+        if len(parts) == 2 and stripped.endswith((" ", "\t")):
+            return False                       # 값 자리
+        partial = parts[1] if len(parts) == 2 else ""
+        names = set_option_matches(partial)
+        if len(names) == 1 and norm_sep(names[0]) == norm_sep(partial.lower()):
+            if self._set_value_candidates(stripped + " ", lbl):
+                return True
+            names = []                         # 자유 텍스트 옵션 — 더 제안할 것이 없다
+        self._arg_mode = True
+        self._arg_cmd = parts[0]
+        self._arg_kind = "option"
+        self._cand = [(n, set_option_desc(n)) for n in names]
+        self._sel = 0
+        self._cand_shown = bool(self._cand)
+        lbl.display = self._cand_shown
+        if self._cand_shown:
             self._render_cands()
         return True
 
@@ -2249,6 +2280,7 @@ class PromptScreen(ModalScreen):
             matches = []                       # 정확히 입력과 같으면 더 제안 없음
         self._arg_mode = True
         self._arg_cmd = parts[0] + " " + parts[1]
+        self._arg_kind = "choice"
         self._cand = [(c, i18n.t("screen.arg_choice")) for c in matches]
         self._sel = 0
         if not self._cand:
@@ -2332,8 +2364,14 @@ class PromptScreen(ModalScreen):
         inp = self.query_one(Input)
         name = self._cand[self._sel][0]
         # 인자 추천이면 'cmd arg' 로 채운다(뒤 공백 없음 — 완성된 인자라 Enter 로 실행).
-        # 명령 이름 후보면 'name ' 으로 채워(공백) 인자 입력을 이어가게 한다.
-        inp.value = f"{self._arg_cmd} {name}" if self._arg_mode else name + " "
+        # 명령 이름 후보면 'name ' 으로 채워(공백) 인자 입력을 이어가게 한다. `set` 의 옵션
+        # 이름도 뒤에 값이 와야 하므로 공백까지 채운다 — 그 자리에서 값 후보가 이어진다.
+        if not self._arg_mode:
+            inp.value = name + " "
+        elif self._arg_kind == "option":
+            inp.value = f"{self._arg_cmd} {name} "
+        else:
+            inp.value = f"{self._arg_cmd} {name}"
         inp.cursor_position = len(inp.value)
         inp.focus()
         self._refresh_cands()
@@ -2444,11 +2482,16 @@ class PromptScreen(ModalScreen):
         # 추천으로 실행, 부분 인자를 쳤으면 친 그대로 실행(오선택 방지 — 추천은 Tab 으로만
         # 채운다). 명령-이름 후보(아래)와 달리 인자는 자유 텍스트라 Enter 를 가로채지 않는다.
         if self._purpose == "command" and self._arg_mode and self._cand_shown and self._cand:
+            if self._arg_kind == "option":
+                # `set` 의 옵션 이름은 값이 없으면 실행할 것이 없다 — 채우고 값 자리로 간다.
+                self._accept_cand()
+                return
             inp = self.query_one(Input)
-            stripped = inp.value.lstrip()
-            first = stripped.split(None, 1)[0] if stripped else ""
-            ap = stripped[len(first):].strip()
-            if not ap:
+            # 부분 인자 = 후보가 서는 자리(`_arg_cmd` 의 낱말들) **뒤**에 친 글이다. 첫 낱말만
+            # 떼면 `set mouse ` 의 `mouse` 를 부분 인자로 읽어 값 없는 줄을 실행했다.
+            ap = inp.value.split()[len(self._arg_cmd.split()):]
+            # 값 선택지는 닫힌 목록이라 덜 친 값(`set mouse o`)을 그대로 실행하면 엉뚱한 값이 된다.
+            if not ap or self._arg_kind == "choice":
                 self.dismiss(f"{self._arg_cmd} {self._cand[self._sel][0]}")
             else:
                 self.dismiss(inp.value)
@@ -2456,7 +2499,8 @@ class PromptScreen(ModalScreen):
         if self._purpose == "command" and self._cand_shown and self._cand:
             name = self._cand[self._sel][0]
             cur = self.query_one(Input).value.strip().lower()
-            if norm_sep(cur) == norm_sep(name.lower()):
+            # 맨 `set` 은 실행해도 아무 일이 없다 — 채워서 옵션 목록을 편다(pytmux-1112).
+            if norm_sep(cur) == norm_sep(name.lower()) and name != "set":
                 self.dismiss(self.query_one(Input).value)
                 return
             self._accept_cand()

@@ -50,7 +50,7 @@ pub const TABLE: &[Row] = &[
     row("request_content", H, &["_req_token", "pane"]),
     row("ime-fix", H, &["_req_token", "check_left", "check_prompt", "expect", "fallback", "id", "pane", "replace", "then", "wait_ms"]),
     row("split", F, &["orient", "path"]),
-    row("kill_pane", D, &["ask"]),
+    row("kill_pane", D, &["_req_token", "ask"]),
     row("select_pane", F, &["dir"]),
     row("select_pane_id", F, &["id"]),
     row("cycle_pane", F, &[]),

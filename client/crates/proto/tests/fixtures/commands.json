@@ -186,6 +186,7 @@
       "direction"
     ],
     "kill_pane": [
+      "_req_token",
       "ask"
     ],
     "kill_server": [],

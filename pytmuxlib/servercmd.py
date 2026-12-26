@@ -173,7 +173,8 @@ class ServerCmdMixin:
                 return FULL      # 기다리는 사이 사라졌다 — 닫을 것이 없다
             if procs:
                 await self._ask_close(client, "kill_pane", procs,
-                                      wid=tab.wid if tab else None, pane=pane.id)
+                                      wid=tab.wid if tab else None, pane=pane.id,
+                                      token=msg.get("_req_token"))
                 return HANDLED
         if pane:
             self.kill_pane(sess, pane)
@@ -210,12 +211,16 @@ class ServerCmdMixin:
             return False
         return pane is None or any(p is pane for p in tab.window.panes())
 
-    async def _ask_close(self, client, action, procs, *, wid, pane=None):
-        """그 클라에게만 확인 판을 보낸다(남의 화면에 뜨면 안 된다)."""
+    async def _ask_close(self, client, action, procs, *, wid, pane=None, token=None):
+        """그 클라에게만 확인 판을 보낸다(남의 화면에 뜨면 안 된다). `token` 은 하류 서버가 중계한
+        요청의 표식(`_req_token`)이다 — 되돌려 주면 하류가 명령을 친 클라에게만 전한다."""
         state = getattr(client, "plugin_state", None)
         if isinstance(state, dict):
             state[self.CLOSE_ASK_ID] = {"action": action, "wid": wid, "pane": pane}
-        await self._send_to(client, closeask.spec(action, procs))
+        spec = closeask.spec(action, procs)
+        if token is not None:
+            spec["_req_token"] = token
+        await self._send_to(client, spec)
 
     async def _close_ask_answered(self, client, sess, do) -> None:
         """확인 판의 답(`apply` = 닫기). 대기 중인 대상이 없거나 사라졌으면 아무것도 안 한다."""
@@ -1329,7 +1334,8 @@ class ServerCmdMixin:
         if not procs or not self._close_target_alive(sess, tab.wid):
             return False
         # 기다리는 사이 활성 탭이 바뀌었으면 «그 탭»을 묻는다 — 답에서도 wid 로 찾는다.
-        await self._ask_close(client, action, procs, wid=tab.wid)
+        await self._ask_close(client, action, procs, wid=tab.wid,
+                              token=msg.get("_req_token"))
         return True
 
     @_cmd("kill_window", HANDLED)
@@ -1346,8 +1352,8 @@ class ServerCmdMixin:
         await self._close_window_now(client, sess)
 
     async def _close_window_now(self, client, sess):
-        # close-tab(pytmux-722): kill_window 와 같되 앱·셸·손자까지 끝낸다. 원격 탭은
-        # serverremote._REMOTE_BLOCK_ACTIONS 가 여기 오기 전에 거부한다.
+        # close-tab(pytmux-722): kill_window 와 같되 앱·셸·손자까지 끝낸다. 원격 탭을 보는
+        # 클라의 것은 여기 오기 전에 상류로 중계된다(pytmux-1113) — 상류의 이 자리가 닫는다.
         shell_only = self.close_window(sess) or 0
         await self._after_window_closed(client, sess)
         if shell_only:

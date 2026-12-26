@@ -716,6 +716,42 @@ async def test_set_option_value_completion_and_candidates():
     assert cands("split-window ")[0] is False     # set 아님
 
 
+async def test_set_option_menu_walks_to_a_value():
+    """pytmux-1112 — `set ` 뒤에 쓸 수 있는 옵션이 설명과 함께 뜨고, 고르면 값 후보로, 거기서
+    Enter 면 실행까지 이어진다. 맨 `set` + Enter 도 그 목록을 편다."""
+    from pytmuxlib.clientscreens import PromptScreen
+    from pytmuxlib.clientutil import _SET_OPTION_NAMES, set_option_desc
+    for name in _SET_OPTION_NAMES:
+        assert set_option_desc(name), "%s: 설명이 없다" % name
+
+    async def body(app, pilot, srv):
+        ran = []
+        app._run_command = lambda line, *a, **k: ran.append(line)
+        app.open_prompt("command", "")
+        assert await wait_until(pilot, lambda: isinstance(app.screen, PromptScreen)
+                                and bool(app.screen.query(Input)))
+        scr = app.screen
+        inp = scr.query_one(Input)
+        names = lambda: [c[0] for c in scr._cand]
+        inp.value = "set"
+        await wait_until(pilot, lambda: names()[:1] == ["set"])
+        await pilot.press("enter")
+        assert await wait_until(pilot, lambda: names() == list(_SET_OPTION_NAMES)), names()
+        assert inp.value == "set "
+        inp.value = "set title"
+        assert await wait_until(pilot, lambda: names() == [
+            "set-titles", "set-titles-string", "remote-title"]), names()
+        await pilot.press("up", "enter")
+        assert await wait_until(pilot, lambda: names() == ["full", "host", "name"]), names()
+        assert inp.value == "set remote-title "
+        inp.value = "set remote-title"           # 공백을 안 쳐도 값이 뜬다
+        assert await wait_until(pilot, lambda: names() == ["full", "host", "name"]), names()
+        await pilot.press("down", "enter")
+        assert await wait_until(pilot, lambda: ran), "실행되지 않았다"
+        assert ran == ["set remote-title host"], ran
+    await _with_app(body)
+
+
 async def test_resize_pane_directional_command():
     """resize-pane -L/-R/-U/-D [N] 이 resize_dir 로 매핑된다(#17 — 키·명령·마우스
     리사이즈 대칭). 과거엔 -Z(줌)만 처리해 명령/팔레트로 분할선 이동이 불가했다."""

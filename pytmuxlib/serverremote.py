@@ -244,6 +244,9 @@ _REMOTE_RELAY_ACTIONS = set(_RELAY_ACTIONS_BEFORE_CAPS) | {
     # 패널 화면으로 한다. 옛 상류(광고에 없음)는 중계하지 않고 `serverio._handle_cmd` 가 G11 거절로
     # 떨어뜨려 사용자의 스페이스를 평소 입력으로 한 번 보낸다(알림 갈래가 아니다 — 키가 사라진다).
     "ime-fix",
+    # close-tab(pytmux-1113): 원격 탭의 앱·셸까지 **원격 서버가** 끝내고 닫는다. 종전에는 거부였다
+    # (pytmux-722 의 첫 구현이 로컬 한정). `remote_detach` 는 숨김일 뿐이라 갈음이 못 된다.
+    "close_window",
 }
 
 
@@ -266,7 +269,10 @@ def upstream_knows(caps, action) -> bool:
 # `copy_range` 도 그렇다 — 회신(`selection`)이 그 링크의 모든 뷰어에게 가면 한 사람의
 # 드래그 복사가 **다른 사람의 OS 클립보드**를 덮었다(pytmux-34 클라 검수 #5).
 # `ime-fix` 도 — 회신(`ime_fix`)은 요청한 클라의 되돌리기 창·배지를 움직인다(pytmux-961).
-_REMOTE_REQ_TOKEN_ACTIONS = {"request_buffers", "copy_range", "request_content", "ime-fix"}
+# `kill_pane`·`close_window` 도 — 앱이 돌면 상류가 확인 판(`closeask`)으로 답하는데, 그 판이
+# 명령을 안 친 다른 뷰어에 뜨면 안 된다(pytmux-1113).
+_REMOTE_REQ_TOKEN_ACTIONS = {"request_buffers", "copy_range", "request_content", "ime-fix",
+                             "kill_pane", "close_window"}
 
 # §1.7-c 원격 탭을 보는 동안 거부하는 경계 횡단 조작(notice 회신). 로컬 트리에
 # 조용히 실행되지도, 업스트림으로 릴레이되지도 않는다 — 원격 탭은 원격 패널만,
@@ -275,9 +281,6 @@ _REMOTE_REQ_TOKEN_ACTIONS = {"request_buffers", "copy_range", "request_content",
 # 탭끼리 드래그 머지) — serverio 의 블록 분기 참조.
 _REMOTE_BLOCK_ACTIONS = {
     "break_pane", "join_pane", "move_pane_to_tab", "kill_window",
-    # close-tab(pytmux-722): 첫 구현은 로컬 한정. remote_detach 는 숨김일 뿐 원격 앱이
-    # 계속 돌아 «앱까지 끝낸다» 는 약속을 못 지키므로 조용히 갈음하지 않고 거부한다.
-    "close_window",
     "move_tab", "move_window", "swap_window", "move_current_tab",
     # ⛔ 전역 검색(search_all·search_goto)은 **여기 없다** — pytmux-27 ② 에서 뺐다.
     # ①에서는 "원격 탭을 보는 중엔 거부"였다(로컬 탭만 훑는 명령이라 보이지 않는

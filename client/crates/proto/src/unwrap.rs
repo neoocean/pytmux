@@ -180,3 +180,79 @@ pub fn unwrap_copy_text(text: &str, width: usize, first_col: usize) -> String {
     }
     out.join("\n")
 }
+
+/// 명령 머리 줄을 찾아 올라가는 한계(정본 `_CMD_MAX_ROWS`).
+const CMD_MAX_ROWS: usize = 40;
+/// Claude 가 패널 오른쪽에 남기고 접는 여백(정본 `_CMD_WRAP_MARGIN`).
+const CMD_WRAP_MARGIN: usize = 6;
+/// 입력칸 아래 안내줄(정본 `_CMD_HINTS`).
+const CMD_HINTS: &[&str] = &["! for shell mode", "! for bash mode"];
+
+/// 패널에서 찾은 `! 명령` 하나 — 줄 번호는 패널 안의 것이고 `at` 은 머리 줄의 `!` 글자 자리다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellCommand {
+    pub top: usize,
+    pub last: usize,
+    pub at: usize,
+    pub text: String,
+}
+
+fn is_rule_line(s: &str) -> bool {
+    let t = s.trim_start();
+    t.chars().take(8).filter(|c| *c == '─').count() == 8
+}
+
+fn command_head(s: &str) -> Option<usize> {
+    let mut i = line_indent(s);
+    let mut t = s.trim_start_matches(' ');
+    if let Some(rest) = ["⏺ ", "● ", "❯ ", "> "].iter().find_map(|m| t.strip_prefix(m)) {
+        i += 2 + line_indent(rest);
+        t = rest.trim_start_matches(' ');
+    }
+    let body = t.strip_prefix("! ")?;
+    (!body.trim().is_empty() && !CMD_HINTS.contains(&t.trim())).then_some(i)
+}
+
+/// `row` 줄이 든 Claude 의 `! 명령`(정본 `clientutil.shell_command_at` · pytmux-1114).
+///
+/// 접힌 줄은 한 명령으로 잇고 `\` 로 끝난 줄은 줄바꿈을 남긴다. 입력칸에 치고 있는 줄은
+/// 대상이 아니다(바로 위가 가로줄이다).
+pub fn shell_command_at(rows: &[String], row: usize, width: usize) -> Option<ShellCommand> {
+    rows.get(row)?;
+    let mut top = row;
+    let at = loop {
+        if let Some(at) = command_head(&rows[top]) {
+            break at;
+        }
+        if top == 0 || row - (top - 1) > CMD_MAX_ROWS || rows[top].trim().is_empty() {
+            return None;
+        }
+        top -= 1;
+    };
+    if top > 0 && is_rule_line(&rows[top - 1]) {
+        return None;
+    }
+    let mut prev = rows[top].trim_end();
+    let head: String = prev.chars().skip(at + 2).collect();
+    let mut text = format!("! {}", head.trim());
+    let mut last = top;
+    for (k, line) in rows.iter().enumerate().skip(top + 1) {
+        let cur = line.trim_end();
+        let indent = line_indent(cur);
+        if indent == 0 || indent > HANG_MAX || is_rule_line(cur) || command_head(cur).is_some() {
+            break;
+        }
+        let body = cur.trim();
+        let word = body.split(' ').next().unwrap_or("");
+        if prev.ends_with('\\') {
+            text.push('\n');
+        } else if display_width(prev) + 1 + display_width(word) + CMD_WRAP_MARGIN > width {
+            text.push(' ');
+        } else {
+            break;
+        }
+        text.push_str(body);
+        (prev, last) = (cur, k);
+    }
+    (row <= last).then_some(ShellCommand { top, last, at, text })
+}

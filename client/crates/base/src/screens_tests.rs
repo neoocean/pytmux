@@ -1191,6 +1191,57 @@ fn set_offers_the_value_choices() {
     assert_eq!(screens.typed(), "set ambiguous-width narrow");
 }
 
+/// `set ` 뒤에는 옵션 목록이 서고, 고르면(Enter·Tab) 값 자리로, 거기서 Enter 면 실행까지
+/// 이어진다(pytmux-1112).
+#[test]
+fn set_walks_from_the_option_list_to_a_value() {
+    for fill in [Key::Enter, Key::Tab] {
+        let mut screens = Screens::new();
+        screens.open_palette_at("set");
+        assert_eq!(screens.palette_args().map(|a| a.items[0].0.clone()), Some("prefix".into()));
+        type_str(&mut screens, "remote-ti");
+        assert_eq!(screens.press(fill, Mods::NONE), Some(ScreenKey::Consumed));
+        assert_eq!(screens.typed(), "set remote-title ");
+        assert_eq!(screens.top(), Some(Screen::Commands), "채우기만 하고 판은 남는다");
+        screens.press(Key::Down, Mods::NONE);
+        assert_eq!(
+            screens.press(Key::Enter, Mods::NONE),
+            Some(ScreenKey::RunLine("set remote-title host".into()))
+        );
+    }
+}
+
+/// 이름을 다 치면 공백 없이도 값이 서고, 덜 친 값은 고른 선택지로 실행한다.
+#[test]
+fn a_finished_option_name_offers_values_at_once() {
+    let mut screens = Screens::new();
+    screens.open_palette();
+    type_str(&mut screens, "set remote-title");
+    let words: Vec<String> =
+        screens.palette_args().unwrap().items.into_iter().map(|(s, _)| s).collect();
+    assert_eq!(words, ["full", "host", "name"]);
+    type_str(&mut screens, " na");
+    assert_eq!(
+        screens.press(Key::Enter, Mods::NONE),
+        Some(ScreenKey::RunLine("set remote-title name".into()))
+    );
+}
+
+/// 판보다 긴 후보는 고른 줄을 따라 굴린다.
+#[test]
+fn a_long_candidate_list_scrolls_with_the_pick() {
+    let mut screens = Screens::new();
+    screens.open_palette_at("set");
+    let args = screens.palette_args().unwrap();
+    let n = args.items.len();
+    assert!(n > 10);
+    for pick in 0..n {
+        let top = args.window_top(pick, 10);
+        assert!((top..top + 10).contains(&pick) && top + 10 <= n, "{pick} → {top}");
+    }
+    assert_eq!(args.window_top(3, n + 5), 0);
+}
+
 /// 끝에 친 `?` 는 필터에 안 붙는다 — 정본은 그것을 떼고 명령 목록을 연다(우리 팔레트는 이미
 /// 그 목록이다). 붙이면 「맞는 명령이 없다」가 됐다.
 #[test]

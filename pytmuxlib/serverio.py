@@ -18,7 +18,7 @@ import time
 import traceback
 from functools import partial
 
-from . import featurecalls_io, featurecalls_life, foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
+from . import closeask, featurecalls_io, featurecalls_life, foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
 from . import issue_focus, issue_pane_context, tooltable
 from . import featurecalls_screens
 from . import serveralert
@@ -2447,6 +2447,13 @@ class ServerIOMixin:
                 return
             await _imefix.refuse(self, client, msg, "remote")
             return
+        elif (client.remote_view and action == "plugin_action"
+                and msg.get("id") == closeask.ID):
+            # 닫기 확인 판의 답(pytmux-1113): 원격 보기 중의 판은 **상류가** 냈고 닫을 대상도 상류가
+            # 쥐고 있다. 로컬로 보내면 대기 중인 대상이 없어 «닫기» 가 조용히 사라진다. 대기가 없는
+            # 서버는 이 답에 아무것도 안 하므로, 링크가 죽어 아래 로컬 길로 떨어져도 무해하다.
+            if self.remote_relay(client, msg):
+                return
         elif client.remote_view and action in _REMOTE_RELAY_ACTIONS:
             # 릴레이 화이트리스트(기능 액션 8개 포함 — 종전 플러그인 기여분을 pytmux-809 S10
             # 에서 정적 집합으로 옮겼다 · serverremote 참조).

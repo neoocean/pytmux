@@ -147,8 +147,13 @@ def test_ptyhost_signal_tree_closes_pane_with_tree():
     assert calls == ["t"] and 8 in host.panes
 
 
-def test_close_window_refused_on_remote_tab():
-    assert "close_window" in serverremote._REMOTE_BLOCK_ACTIONS
+def test_close_window_relays_on_remote_tab():
+    """pytmux-1113 — 원격 탭의 close-tab 은 원격 서버가 닫는다. 광고가 없는 옛 상류는 모른다고 본다."""
+    assert "close_window" not in serverremote._REMOTE_BLOCK_ACTIONS
+    assert "close_window" in serverremote._REMOTE_RELAY_ACTIONS
+    assert not serverremote.upstream_knows(None, "close_window")
+    # 확인 판이 명령을 안 친 다른 뷰어에 안 뜬다.
+    assert {"close_window", "kill_pane"} <= serverremote._REMOTE_REQ_TOKEN_ACTIONS
 
 
 def test_canonical_client_close_tab_sends_close_window():

@@ -21510,3 +21510,81 @@ fn minimized_pump_keeps_pending_sends_and_reconnects_fast() {
     assert_eq!(rate(&view), crate::pump_rate::PUMP);
     view.supervisor.cancel_reconnect();
 }
+
+// ── Claude 의 `! 명령` 줄(pytmux-1114) ────────────────────────────────────────────
+
+static COMMAND_COPIES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn keeping_copier(text: &str) -> bool {
+    COMMAND_COPIES.lock().unwrap().push(text.to_owned());
+    true
+}
+
+/// 올리면 접힌 줄까지 명령 전체가 켜지고, 누르고 떼면 그 명령이 복사된다. 끌면 종전 선택이고,
+/// 화면 위에 얹은 글자(한/영 배지)는 복사에 안 섞이며, Claude 패널이 아니면 존이 없다.
+#[test]
+fn a_shell_command_line_lights_up_and_copies_on_click() {
+    let (mut view, tx, _sent) = harness();
+    view.config.mouse = true;
+    view.os_copier = keeping_copier;
+    let lines = ["  ! cd /srv/app && bash tools/drill.sh --all", "    --verbose B", "", "  글"];
+    for msg in [
+        serde_json::json!({"t": "layout", "cols": 50, "rows": 8, "active": 1,
+            "panes": [{"id": 1, "x": 0, "y": 0, "w": 50, "h": 8, "active": true, "mouse": 3, "mouse_sgr": true}]}),
+        serde_json::json!({"t": "screen", "pane": 1, "cursor": [0, 0], "wrap": [], "top": 0,
+            "rows": lines.iter().map(|l| serde_json::json!([[l, {}]])).collect::<Vec<_>>()}),
+        serde_json::json!({"t": "plugin_cells", "id": "ime", "runs": [[46, 0, "[EN]", {}]]}),
+    ] {
+        tx.send(LinkEvent::Message(Box::new(serde_json::from_value(msg).unwrap()))).unwrap();
+    }
+    view.pump_headless();
+    assert!(view.span_at(4, 0).is_none(), "Claude 패널이 아닌데 명령 존이 섰다");
+
+    tx.send(LinkEvent::Message(Box::new(claude_status()))).unwrap();
+    view.pump_headless();
+    let want = "! cd /srv/app && bash tools/drill.sh --all --verbose B";
+    // 둘째 줄(접힌 줄)에 올려도 전체가 켜진다 — 들여쓰기는 안 칠한다.
+    assert!(view.handle_mouse_move(Some((6, 1))));
+    let marks: Vec<_> = view.span_marks().iter().map(|m| (m.y, m.x0, m.x1, m.fill)).collect();
+    assert_eq!(marks, [(0, 2, 44, true), (1, 4, 15, true)]);
+
+    // 마우스를 둔 채 화면이 바뀌면 강조도 사라진다.
+    let screen = |rows: serde_json::Value| -> LinkEvent {
+        LinkEvent::Message(Box::new(serde_json::from_value(serde_json::json!(
+            {"t": "screen", "pane": 1, "cursor": [0, 0], "wrap": [], "top": 0, "rows": rows})).unwrap()))
+    };
+    tx.send(screen(serde_json::json!([[["새 출력", {}]]]))).unwrap();
+    view.pump_headless();
+    assert!(view.span_marks().is_empty(), "글이 바뀌었는데 강조가 남았다");
+    tx.send(screen(serde_json::json!(lines.map(|l| serde_json::json!([[l, {}]]))))).unwrap();
+    view.pump_headless();
+
+    // 끌면 선택이다 — 명령은 복사되지 않는다.
+    view.handle_mouse_down((4, 0), false);
+    view.handle_mouse_drag(Some((14, 0)));
+    assert!(view.selection.is_some(), "명령 위에서 끌어 고를 수 없다");
+    view.handle_mouse_up(Some((14, 0)));
+
+    view.handle_mouse_down((6, 1), false);
+    view.handle_mouse_up(Some((6, 1)));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while COMMAND_COPIES.lock().unwrap().is_empty() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(*COMMAND_COPIES.lock().unwrap(), [want]);
+}
+
+/// `set` 옵션 목록은 판보다 길다 — 아래로 내려가도 고른 줄이 보이는 창 안에 있다(pytmux-1112).
+#[test]
+fn set_opens_the_palette_with_the_option_list() {
+    let (mut view, _tx, _sent) = harness();
+    view.screens.open_palette_at("set");
+    let args = view.screens.palette_args().expect("옵션 목록이 안 떴다");
+    assert!(args.items.len() > 30, "옵션이 {}개뿐이다", args.items.len());
+    for budget in [5usize, 12] {
+        for pick in 0..args.items.len() {
+            let top = args.window_top(pick, budget);
+            assert!((top..top + budget).contains(&pick), "{pick} 번째를 골랐는데 안 보인다");
+        }
+    }
+}

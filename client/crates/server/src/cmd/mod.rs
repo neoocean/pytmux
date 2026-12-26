@@ -25,7 +25,7 @@ pub mod table;
 
 pub use claude::CORE_ACTIONS;
 pub use control::handle_control;
-pub use dispatch::{Ctx, Locale, UNIMPLEMENTED, dispatch};
+pub use dispatch::{CLOSE_ASK_ID, Ctx, Locale, UNIMPLEMENTED, dispatch};
 pub use host::{
     ClientId, ClientState, CloseAsk, CloseScope, Host, Outcome, Report, SpawnReq, Stop,
 };

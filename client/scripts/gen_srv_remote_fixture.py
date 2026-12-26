@@ -437,9 +437,10 @@ def scripts():
     msgs += [{"action": a, "redraw": r, **i} for a in ("select_window", "next_window", "prev_window", "last_window")
              for r in (True, 1) for i in ({}, {"index": 1}, {"index": 2}, {"index": 6}, {"index": 99}, {"index": "3"},
                                           {"index": "x"}, {"index": -1})]
-    acts = ["split", "fold", "copy_range", "zoom", "request_buffers", "request_content", "paste"]
+    acts = ["split", "fold", "copy_range", "zoom", "request_buffers", "request_content", "paste", "kill_pane", "close_window"]
+    msgs += [{"action": "plugin_action", "id": i, "do": "apply"} for i in ("close-busy", "ncd", None)]
     msgs += [{"action": a, "x": 1} for a in acts]
-    msgs += [{"action": a, **i} for a in ("break_pane", "join_pane", "move_pane_to_tab", "kill_window", "close_window",
+    msgs += [{"action": a, **i} for a in ("break_pane", "join_pane", "move_pane_to_tab", "kill_window",
                                           "move_tab", "move_window", "swap_window", "move_current_tab")
              for i in ({}, {"src": 1}, {"src": 2, "to": 0}, {"src": 5}, {"index": 4}, {"src": "x"}, {"to": True},
                        {"src": None})]

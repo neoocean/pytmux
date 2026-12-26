@@ -1409,6 +1409,12 @@ impl Screens {
         self.palette_choice_pick = None;
     }
 
+    /// 팔레트를 `명령 ` 까지 친 채로 연다 — 인자 자리 후보가 바로 선다(맨 `set` · pytmux-1112).
+    pub fn open_palette_at(&mut self, command: &str) {
+        self.open_palette();
+        self.typed = format!("{command} ");
+    }
+
     /// 뷰가 해석한 이름과 새 결과에서 같은 항목의 위치를 받는다.
     pub fn complete_palette(&mut self, name: &str, row: usize, total: usize) {
         self.typed = format!("{name} ");
@@ -3626,17 +3632,23 @@ impl Screens {
                     return ScreenKey::Consumed;
                 }
                 Key::Tab => {
-                    self.typed = format!("{} {}", args.cmd, args.items[pick].0);
+                    self.typed = args.filled(pick);
                     self.palette_name_end = None;
                     self.palette_arg_pick = 0;
                     self.palette_choice_pick = None;
                     return ScreenKey::Consumed;
                 }
                 Key::Enter => {
-                    let line = if crate::promptargs::has_partial_arg(&self.typed) {
-                        self.typed.clone()
-                    } else {
-                        format!("{} {}", args.cmd, args.items[pick].0)
+                    let line = match args.enter(&self.typed, pick) {
+                        crate::promptargs::ArgEnter::Run(line) => line,
+                        // `set` 의 옵션 이름 — 채우고 그 자리에서 값 후보로 이어진다.
+                        crate::promptargs::ArgEnter::Fill(line) => {
+                            self.typed = line;
+                            self.palette_name_end = None;
+                            self.palette_arg_pick = 0;
+                            self.palette_choice_pick = None;
+                            return ScreenKey::Consumed;
+                        }
                     };
                     self.close_top();
                     return ScreenKey::RunLine(line);

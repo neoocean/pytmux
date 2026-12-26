@@ -42,7 +42,7 @@ pub const RELAY_BEFORE_CAPS: &[&str] = &[
 ];
 
 /// 광고 뒤에 더한 중계 action. 광고로 안다고 밝힌 상류에게만 간다.
-pub const RELAY_ADDED: &[&str] = &[IME_FIX];
+pub const RELAY_ADDED: &[&str] = &[IME_FIX, "close_window"];
 
 /// 한/영 교정. 사용자의 스페이스를 싣고 있어서, 못 보내면 알림이 아니라 거절 바이트로 떨어진다.
 pub const IME_FIX: &str = "ime-fix";
@@ -54,7 +54,9 @@ pub(super) const IME_CHECKS: [(&str, &str); 2] = [
 ];
 
 /// 회신을 **요청한 클라에게만** 보내야 하는 action. `_req_token` 을 실어 보낸다.
-pub const REQ_TOKEN: &[&str] = &["request_buffers", "copy_range", "request_content", IME_FIX];
+/// `kill_pane`·`close_window` 의 회신은 확인 판이다(앱이 돌 때) — 다른 뷰어에 뜨면 안 된다.
+pub const REQ_TOKEN: &[&str] =
+    &["request_buffers", "copy_range", "request_content", IME_FIX, "kill_pane", "close_window"];
 
 /// 원격 보기 중 거부하는 명령. 탭 경계를 넘거나 로컬 트리를 고친다.
 pub const BLOCK: &[&str] = &[
@@ -62,7 +64,6 @@ pub const BLOCK: &[&str] = &[
     "join_pane",
     "move_pane_to_tab",
     "kill_window",
-    "close_window",
     "move_tab",
     "move_window",
     "swap_window",

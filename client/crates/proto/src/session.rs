@@ -1207,6 +1207,8 @@ pub struct SpanHit {
     pub y: u16,
     pub x0: u16,
     pub x1: u16,
+    /// 첫 줄 다음으로 덮는 `(y, x0, x1)` 들 — 접힌 명령([`base::spans::SpanKind::Command`])만 있다.
+    pub more: Vec<(u16, u16, u16)>,
 }
 
 /// 전역 검색(`search_all`) 히트 한 줄(pytmux-27). 정본 `_search_scan_pane` /
@@ -3404,6 +3406,12 @@ impl SessionState {
             return None;
         }
         let canvas = self.composite()?;
+        // 명령 줄이 맨 먼저다(pytmux-1114) — 그 안의 경로·주소는 명령의 일부다.
+        if self.is_claude_pane(pane)
+            && let Some(hit) = self.command_span(pane, (px, py, w, h), (x, y))
+        {
+            return Some(hit);
+        }
         // ★ OSC 8 링크가 먼저다(pytmux-783) — 앱이 「여기는 이 주소」라고 **선언한** 것이
         //   글에서 추측한 것보다 낫다. 범위는 같은 주소가 이어진 칸들이다(그 패널 안 · 그 행).
         //   ⛔ 허용 목록 밖이면 **존을 안 만들고 글 추측으로도 안 내려간다** — 보이는 글이
@@ -3424,7 +3432,7 @@ impl SessionState {
             while x1 < px + w && same(x1) {
                 x1 += 1;
             }
-            return Some(SpanHit { pane, kind: base::spans::SpanKind::Url, text: link.to_string(), y, x0, x1 });
+            return Some(SpanHit { pane, kind: base::spans::SpanKind::Url, text: link.to_string(), y, x0, x1, more: Vec::new() });
         }
         // 칸 → 글자. 넓은 글자의 뒤 칸(`continuation`)은 앞 글자에 붙는다.
         let mut text = String::new();
@@ -3449,7 +3457,46 @@ impl SessionState {
         let x0 = *cell_of_char.get(span.start)?;
         // 끝 칸은 **다음 글자의 칸**이다(마지막 글자면 패널 오른쪽 끝).
         let x1 = cell_of_char.get(span.end).copied().unwrap_or(px + w);
-        Some(SpanHit { pane, kind: span.kind, text: span.text, y, x0, x1 })
+        Some(SpanHit { pane, kind: span.kind, text: span.text, y, x0, x1, more: Vec::new() })
+    }
+
+    /// Claude 패널의 `! 명령` 위면 그 범위(pytmux-1114 · 정본 `_command_span`).
+    ///
+    /// ⛔ 합성된 캔버스가 아니라 **서버가 준 줄**을 읽는다 — 한/영 배지처럼 그 위에 얹은 셀
+    /// (`plugin_cells`)의 글자가 복사한 명령에 섞여 들어간다.
+    fn command_span(
+        &self,
+        pane: i64,
+        (px, py, w, h): (u16, u16, u16, u16),
+        (x, y): (u16, u16),
+    ) -> Option<SpanHit> {
+        let mut canvas = Canvas::new(w as usize, h as usize);
+        canvas.blit_pane(&self.screens.get(&pane)?.rows, 0, 0, w as usize, h as usize);
+        // 줄마다 (글자, 그 글자의 칸). 넓은 글자의 뒤 칸은 앞 글자에 붙는다.
+        let grid: Vec<Vec<(u16, char)>> = (0..h)
+            .map(|cy| {
+                (0..w)
+                    .filter_map(|cx| canvas.cell(cx as usize, cy as usize).map(|c| (px + cx, c)))
+                    .filter(|(_, c)| !c.continuation)
+                    .map(|(cx, c)| (cx, c.ch))
+                    .collect()
+            })
+            .collect();
+        let rows: Vec<String> = grid.iter().map(|r| r.iter().map(|(_, c)| c).collect()).collect();
+        let found = crate::unwrap::shell_command_at(&rows, (y - py) as usize, w as usize)?;
+        let mut marks = Vec::new();
+        for r in found.top..=found.last {
+            let row = &grid[r];
+            let first = if r == found.top { found.at } else { row.iter().position(|(_, c)| !c.is_whitespace())? };
+            let end = row.iter().rposition(|(_, c)| !c.is_whitespace())? + 1;
+            let x1 = row.get(end).map_or(px + w, |(cx, _)| *cx);
+            marks.push((py + r as u16, row.get(first)?.0, x1));
+        }
+        if !marks.iter().any(|&(my, x0, x1)| my == y && (x0..x1).contains(&x)) {
+            return None;
+        }
+        let (y, x0, x1) = marks.remove(0);
+        Some(SpanHit { pane, kind: base::spans::SpanKind::Command, text: found.text, y, x0, x1, more: marks })
     }
 
     /// 캔버스 좌표 (x, y) 에 있는 패널의 id.

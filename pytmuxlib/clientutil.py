@@ -226,6 +226,65 @@ def unwrap_copy_text(text: str, width: int, first_col: int = 0) -> str:
     return "\n".join(out)
 
 
+# ── Claude 의 `! 명령` 줄 — 올리면 강조 · 누르면 복사(pytmux-1114) ─────────────
+# 네이티브 클라의 동형은 `client/crates/proto/src/unwrap.rs` `shell_command_at` 이고 픽스처
+# `gen_spans_fixture.py` 가 같은 화면으로 둘을 대조한다.
+_CMD_MAX_ROWS = 40          # 머리 줄을 찾아 올라가는 한계
+# Claude 는 패널 오른쪽에 이만큼까지 남기고 접는다. 다음 낱말이 이 여백 안으로 못 들어갔어야
+# 접힌 줄이다 — 복사(`unwrap_copy_text`)와 달리 폭을 화면에서 추정하지 않는다: 추정하면 명령
+# 바로 아래 붙은 들여쓴 설명까지 명령으로 이어진다.
+_CMD_WRAP_MARGIN = 6
+_CMD_HINTS = ("! for shell mode", "! for bash mode")   # 입력칸 아래 안내줄
+
+
+def _is_rule_line(s: str) -> bool:
+    """입력칸 위아래의 가로줄인가(끝에 세션 이름이 끼기도 한다)."""
+    return s.strip().startswith("─" * 8)
+
+
+def _cmd_head(s: str):
+    """명령 머리 줄이면 `!` 의 글자 자리, 아니면 `None`. 앞의 표식(`⏺` 등) 하나는 지나친다."""
+    i = _line_indent(s)
+    if s[i:i + 2] in ("⏺ ", "● ", "❯ ", "> "):
+        i += 2
+        i += _line_indent(s[i:])
+    if s[i:i + 2] != "! " or not s[i + 2:].strip() or s[i:].strip() in _CMD_HINTS:
+        return None
+    return i
+
+
+def shell_command_at(rows, row: int, width: int):
+    """`rows`(패널의 줄들) 중 `row` 줄이 든 `! 명령` → `(머리 줄, 끝 줄, ! 의 글자 자리, 명령)`.
+
+    접힌 줄은 한 명령으로 잇고, `\\` 로 끝난 줄은 줄바꿈을 남긴다. 입력칸에 치고 있는 줄은
+    대상이 아니다(바로 위가 가로줄이다). 명령이 아니면 `None`."""
+    if not 0 <= row < len(rows):
+        return None
+    top = row
+    while (at := _cmd_head(rows[top])) is None:
+        top -= 1
+        if top < 0 or row - top > _CMD_MAX_ROWS or not rows[top + 1].strip():
+            return None
+    if top > 0 and _is_rule_line(rows[top - 1]):
+        return None
+    prev = rows[top].rstrip()
+    out, last = "! " + prev[at + 2:].strip(), top
+    for k in range(top + 1, len(rows)):
+        cur = rows[k].rstrip()
+        if (not 0 < _line_indent(cur) <= _UNWRAP_HANG_MAX or _is_rule_line(cur)
+                or _cmd_head(cur) is not None):
+            break
+        body = cur.strip()
+        if prev.endswith("\\"):
+            out += "\n" + body
+        elif _vis_width(prev) + 1 + _vis_width(body.split(" ", 1)[0]) + _CMD_WRAP_MARGIN > width:
+            out += " " + body
+        else:
+            break
+        prev, last = cur, k
+    return (top, last, at, out) if row <= last else None
+
+
 # 셀 폭은 cellwidth.char_cells 한 곳이 권위다(모호폭 wide 모드를 일관 반영). 종전
 # 로컬 `_char_cells` 는 그 별칭 — 임포트 경로(`from .clientutil import _char_cells`)와
 # lru 메모이즈(C1 PERFORMANCE_REVIEW 2026-06-07: 합성 셀 루프·TabBar·상태줄에서 문자
@@ -1465,7 +1524,7 @@ COMMANDS = [
     ("new-tab", "새 탭 (새 윈도우 1개 생성, = new-window)", "탭"),
     ("new-claude-tab", "새 탭에서 Claude Code 실행 (현재 디렉토리 · esc c · 실행할 명령은 set claude-command)", "탭"),
     ("kill-tab", "탭 삭제 (= kill-window)", "탭"),
-    ("close-tab", "탭 닫기 — 탭 안 앱·셸까지 끝낸다 (로컬 탭)", "탭"),
+    ("close-tab", "탭 닫기 — 탭 안 앱·셸까지 끝낸다", "탭"),
     ("next-tab", "다음 탭", "탭"),
     ("previous-tab", "이전 탭", "탭"),
     ("last-tab", "직전 탭", "탭"),
@@ -1587,8 +1646,27 @@ _SET_OPTION_NAMES = (
     "set-titles", "set-titles-string", "tab-bar", "default-path",
     "remote-title", "claude-command", "strip-box-drawing",
     "claude-edit-keys", "claude-edit-undo-key",
-    "claude-edit-select", "claude-edit-ctrl-a",
+    "claude-edit-select", "claude-edit-ctrl-a", "desktop-notify",
 )
+
+
+def set_option_desc(name):
+    """`set` 옵션의 설명 — 설정 화면의 이름(`setting.*`), 그 화면에 없는 넷은 `setopt.*`
+    (pytmux-1112)."""
+    return i18n.t(f"setting.{name}", default=i18n.t(f"setopt.{name}", default=""))
+
+
+def set_option_matches(partial):
+    """`set ` 뒤에 친 `partial` 에 맞는 옵션 이름들(pytmux-1112). 정확 일치 · 접두 일치 ·
+    중간 일치 차례이고 같은 등급 안에서는 표의 차례다. 비면 전부."""
+    q = norm_sep(partial.lower())
+    ranked = []
+    for name in _SET_OPTION_NAMES:
+        n = norm_sep(name)
+        if q in n:
+            ranked.append((0 if n == q else 1 if n.startswith(q) else 2, name))
+    return [name for _rank, name in sorted(ranked, key=lambda r: r[0])]
+
 
 # `set <옵션> <값>` 의 선택지(enum/bool) — 값 자동완성(ghost)·후보 추천(↑↓)용.
 # 자유 텍스트 옵션(status-bg/-fg/-left/prefix 등)은 정해진 값이 없어 제외(이력 추천만).
@@ -2137,7 +2215,7 @@ i18n.register({
         "cmd.new-tab": "New tab (creates one new window, = new-window)",
         "cmd.new-claude-tab": "New tab running Claude Code (current dir · esc c · command from set claude-command)",
         "cmd.kill-tab": "Delete tab (= kill-window)",
-        "cmd.close-tab": "Close tab — also ends the apps and shells in it (local tabs)",
+        "cmd.close-tab": "Close tab — also ends the apps and shells in it",
         "cmd.next-tab": "Next tab",
         "cmd.previous-tab": "Previous tab",
         "cmd.last-tab": "Last (previous) tab",

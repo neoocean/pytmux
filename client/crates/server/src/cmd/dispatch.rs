@@ -450,7 +450,7 @@ impl Ctx<'_> {
         if let Some(c) = self.client(client) {
             c.close_ask = Some(CloseAsk { action, wid, pane });
         }
-        self.host.send(client, close_ask_msg(self.locale, action, &procs));
+        self.host.send(client, echo(msg, close_ask_msg(self.locale, action, &procs)));
         true
     }
 

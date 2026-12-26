@@ -164,6 +164,14 @@ pub fn route_command(
             _ => stay(Route::RefuseImeFix(msg)),
         };
     }
+    // 닫기 확인 판의 답. 원격 보기 중의 판은 상류가 냈고 닫을 대상도 상류가 쥐고 있다(pytmux-1113).
+    // 링크가 죽었으면 로컬로 가도 대기 중인 판이 없어 아무 일도 안 한다.
+    if action == "plugin_action" && msg["id"] == crate::cmd::CLOSE_ASK_ID {
+        return match link {
+            Some(_) => stay(Route::Upstream(msg)),
+            None => leave(local(msg, window_switch)),
+        };
+    }
     if is_relayed(action) {
         return match link {
             // 옛 상류는 모르는 명령을 조용히 버린다. 보내지 않고 알린다.

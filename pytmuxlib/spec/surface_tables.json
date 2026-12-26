@@ -17,7 +17,7 @@
   ["new-tab", "새 탭 (새 윈도우 1개 생성, = new-window)", "탭"],
   ["new-claude-tab", "새 탭에서 Claude Code 실행 (현재 디렉토리 · esc c · 실행할 명령은 set claude-command)", "탭"],
   ["kill-tab", "탭 삭제 (= kill-window)", "탭"],
-  ["close-tab", "탭 닫기 — 탭 안 앱·셸까지 끝낸다 (로컬 탭)", "탭"],
+  ["close-tab", "탭 닫기 — 탭 안 앱·셸까지 끝낸다", "탭"],
   ["next-tab", "다음 탭", "탭"],
   ["previous-tab", "이전 탭", "탭"],
   ["last-tab", "직전 탭", "탭"],
@@ -205,7 +205,7 @@
   {"key": "status-fg", "cat": "상태줄", "type": "str", "cmd": "set status-fg", "backend": "config"},
   {"key": "list-keys", "cat": "고급", "type": "link", "link": "list-keys"}
  ],
- "set_option_names": ["prefix", "mouse", "mouse-drag-copy", "mouse-drag-threshold", "copy-unwrap", "mouse-debug", "alt-scroll", "set-clipboard", "ambiguous-width", "status", "status-bg", "status-fg", "status-left", "status-right", "status-format", "status-position", "status-interval", "mode-keys", "set-titles", "set-titles-string", "tab-bar", "default-path", "remote-title", "claude-command", "strip-box-drawing", "claude-edit-keys", "claude-edit-undo-key", "claude-edit-select", "claude-edit-ctrl-a"],
+ "set_option_names": ["prefix", "mouse", "mouse-drag-copy", "mouse-drag-threshold", "copy-unwrap", "mouse-debug", "alt-scroll", "set-clipboard", "ambiguous-width", "status", "status-bg", "status-fg", "status-left", "status-right", "status-format", "status-position", "status-interval", "mode-keys", "set-titles", "set-titles-string", "tab-bar", "default-path", "remote-title", "claude-command", "strip-box-drawing", "claude-edit-keys", "claude-edit-undo-key", "claude-edit-select", "claude-edit-ctrl-a", "desktop-notify"],
  "set_option_choices": {
   "ambiguous-width": ["auto", "narrow", "wide"],
   "alt-scroll": ["on", "off"],

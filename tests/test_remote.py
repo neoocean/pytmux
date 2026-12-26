@@ -1869,6 +1869,74 @@ async def test_remote_reply_only_to_requester_not_other_viewers():
         await teardown(srvB, taskB, sockB)
 
 
+async def test_remote_close_tab_ends_the_remote_tab():
+    """pytmux-1113 — 원격 탭에서 친 close-tab(`close_window`)은 원격 서버가 닫는다.
+
+    셸뿐인 탭은 바로 닫고, 앱이 도는 탭은 원격 서버가 물은 뒤 그 **답도 원격으로** 가서 닫힌다
+    (종전에는 답을 로컬 서버가 받아 버려, 이미 중계하던 `kill_pane` 도 앱이 돌면 안 닫혔다).
+    판은 명령을 친 클라에게만 뜨고, 로컬 탭은 그대로다."""
+    if os.name == "nt":
+        skip("POSIX 전용(2-서버 페더레이션 E2E — Windows 는 실 PTY/ssh 경로 미보증)")
+    srvA, taskA, sockA = await server_only()     # 로컬(다운스트림)
+    srvB, taskB, sockB = await server_only()     # 원격(업스트림)
+    conns = []
+    try:
+        sessB = srvB.ensure_default_session(80, 24)
+        for _ in range(3):
+            srvB.new_window(sessB)
+        sessA = srvA.ensure_default_session(80, 24)
+        local_wids = [t.wid for t in sessA.tabs]
+        busy = set()                             # 앱이 도는 것으로 볼 원격 패널
+        srvB._fg_command_cached = lambda p: "claude" if p.id in busy else "zsh"
+
+        def merged(m):
+            return m.get("t") == "status" and any(
+                w["name"].startswith("⇄") for w in m["windows"])
+
+        async def view(first):
+            r, w = await _attach_client(sockA)
+            conns.append(w)
+            if first:
+                await _read_until(r, lambda m: m.get("t") == "status", what="status")
+                await write_msg(w, {"t": "cmd", "action": "remote_attach", "endpoint": sockB})
+            stm = await _read_until(r, merged, what="merged status")
+            gidx = next(x["index"] for x in stm["windows"] if x["name"].startswith("⇄"))
+            await write_msg(w, {"t": "cmd", "action": "select_window", "index": gidx})
+            await _read_until(r, lambda m: m.get("t") == "layout", what="layout")
+            return r, w
+
+        r1, w1 = await view(True)
+        r2, _w2 = await view(False)
+
+        # ① 셸뿐인 탭 — 묻지 않고 닫힌다.
+        gone = sessB.active_tab.wid
+        await write_msg(w1, {"t": "cmd", "action": "close_window", "ask": True})
+        assert await wait_for(lambda: gone not in [t.wid for t in sessB.tabs], 8)
+        assert len(sessB.tabs) == 3
+
+        # ②③ 앱이 도는 탭·패널 — 묻고, 답이 원격으로 가서 닫힌다.
+        for action in ("close_window", "kill_pane"):
+            gone = sessB.active_tab.wid
+            busy.add(sessB.active_tab.window.active_pane.id)
+            await write_msg(w1, {"t": "cmd", "action": action, "ask": True})
+            ask = await _read_until(r1, lambda m: m.get("t") == "plugin_screen",
+                                    what=f"{action} 확인 판")
+            assert ask["id"] == "close-busy" and "claude" in ask["title"], ask
+            assert "_req_token" not in ask, ask
+            await _assert_no(r2, lambda m: m.get("t") == "plugin_screen", what="남의 화면에 뜬 판")
+            assert gone in [t.wid for t in sessB.tabs], "답하기 전에 닫혔다"
+            await write_msg(w1, {"t": "cmd", "action": "plugin_action",
+                                 "id": "close-busy", "do": "apply"})
+            assert await wait_for(lambda: gone not in [t.wid for t in sessB.tabs], 8), action
+        assert len(sessB.tabs) == 1
+        assert [t.wid for t in sessA.tabs] == local_wids, "로컬 탭을 건드렸다"
+    finally:
+        for w in conns:
+            w.close()
+        await teardown(srvA, taskA, sockA)
+        await teardown(srvB, taskB, sockB)
+
+
 async def test_remote_choose_buffer_lists_remote_buffers():
     """원격 탭을 보는 중 `choose-buffer`(request_buffers)는 **원격 서버의** 버퍼 목록을
     회신한다(감사 2026-07-26).

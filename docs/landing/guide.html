@@ -92,6 +92,21 @@
               <li><span class="inline-code nb">rust</span> 를 골랐는데 실행 파일이 없으면 실패로 끝납니다 — 조용히 파이썬 서버로 바꿔 띄우지 않습니다.</li>
               <li>이미 도는 서버는 그대로입니다. <span class="inline-code nb">restart-server</span> 는 돌던 구현을 다시 띄우고, 구현을 바꾸려면 <span class="inline-code nb">kill-server</span> 뒤 새로 띄웁니다. 자세한 것은 <a href="/guide/config">13장</a>의 «서버 구현 고르기» 에 있습니다.</li>
             </ul></li>
+          <li><span class="pill stable">명령</span> <strong><span class="inline-code nb">set</span> 뒤에 쓸 수 있는 옵션이 목록으로 뜹니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
+            <ul>
+              <li>옵션마다 설명이 붙고, 글자를 치면 좁혀집니다. 고르면 그 옵션이 받는 값(<span class="inline-code nb">on</span> · <span class="inline-code nb">off</span> 등)이 이어서 뜹니다.</li>
+              <li>GUI 는 글꼴 · 테마 · 커서처럼 GUI 에만 있는 옵션도 함께 보여 줍니다.</li>
+            </ul></li>
+          <li><span class="pill stable">마우스</span> <strong>Claude Code 화면의 <span class="inline-code nb">! 명령</span> 줄을 클릭하면 그 명령이 복사됩니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
+            <ul>
+              <li>마우스를 올리면 명령 전체가 강조됩니다. 화면 폭에 접혀 여러 줄이 된 명령도 한 줄로 복사됩니다.</li>
+              <li>그 위에서 끌면 종전대로 원하는 만큼만 선택해 복사합니다.</li>
+            </ul></li>
+          <li><span class="pill stable">원격</span> <strong>원격 탭에서도 <span class="inline-code nb">close-tab</span> 이 탭을 닫습니다.</strong>
+            <ul>
+              <li>원격 서버가 그 탭의 앱과 셸까지 끝내고 닫습니다. 앱이 돌고 있으면 먼저 묻습니다.</li>
+              <li>원격 탭에서 앱이 도는 패널을 <span class="inline-code nb">kill-pane</span> 으로 닫을 때, 확인에 답해도 안 닫히던 것도 고쳤습니다.</li>
+            </ul></li>
           <li><span class="pill stable">패널</span> <strong>명령으로 친 <span class="inline-code nb">kill-pane</span> · <span class="inline-code nb">kill-tab</span> · <span class="inline-code nb">close-tab</span> 이 앱이 돌고 있으면 닫기 전에 묻습니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
             <ul>
               <li>패널이나 탭 안에서 에디터 · Claude Code · 빌드 같은 앱이 돌고 있으면, 무엇이 도는지 보여 주며 정말 닫을지 묻습니다. 셸뿐이면 종전대로 바로 닫습니다.</li>

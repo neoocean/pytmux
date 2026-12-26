@@ -43,7 +43,8 @@ pub enum Action {
     NewClaudeTab,
     /// 지금 탭을 닫는다.
     KillTab,
-    /// 지금 탭을 닫되 탭 안 앱·셸·손자까지 끝낸다(pytmux-722 `close-tab` · 확인 없음 · 로컬 탭).
+    /// 지금 탭을 닫되 탭 안 앱·셸·손자까지 끝낸다(pytmux-722 `close-tab` · 앱이 돌면 서버가
+    /// 묻는다 · 원격 탭은 원격 서버가 닫는다 — pytmux-1113).
     CloseTab,
     NextTab,
     PrevTab,

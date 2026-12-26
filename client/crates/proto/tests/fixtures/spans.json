@@ -106,5 +106,154 @@
    "line": "",
    "paths": []
   }
+ ],
+ "screens": [
+  {
+   "width": 60,
+   "rows": [
+    "",
+    "  ! cd /srv/app && bash tools/x.sh B",
+    "",
+    "  무엇을 하나: 설명이다"
+   ],
+   "commands": [
+    null,
+    {
+     "top": 1,
+     "last": 1,
+     "at": 2,
+     "text": "! cd /srv/app && bash tools/x.sh B"
+    },
+    null,
+    null
+   ]
+  },
+  {
+   "width": 40,
+   "rows": [
+    "⏺ ! cd /srv/app && bash tools/deploy.sh",
+    "  --all; echo done && ls -la /tmp/out",
+    "  /var/log",
+    "  설명 줄"
+   ],
+   "commands": [
+    {
+     "top": 0,
+     "last": 2,
+     "at": 2,
+     "text": "! cd /srv/app && bash tools/deploy.sh --all; echo done && ls -la /tmp/out /var/log"
+    },
+    {
+     "top": 0,
+     "last": 2,
+     "at": 2,
+     "text": "! cd /srv/app && bash tools/deploy.sh --all; echo done && ls -la /tmp/out /var/log"
+    },
+    {
+     "top": 0,
+     "last": 2,
+     "at": 2,
+     "text": "! cd /srv/app && bash tools/deploy.sh --all; echo done && ls -la /tmp/out /var/log"
+    },
+    null
+   ]
+  },
+  {
+   "width": 40,
+   "rows": [
+    "  ! 한글 인자를 받는 명령 하나를 여기에",
+    "    적어 둔다",
+    ""
+   ],
+   "commands": [
+    {
+     "top": 0,
+     "last": 1,
+     "at": 2,
+     "text": "! 한글 인자를 받는 명령 하나를 여기에 적어 둔다"
+    },
+    {
+     "top": 0,
+     "last": 1,
+     "at": 2,
+     "text": "! 한글 인자를 받는 명령 하나를 여기에 적어 둔다"
+    },
+    null
+   ]
+  },
+  {
+   "width": 60,
+   "rows": [
+    "  ! docker run \\",
+    "      --rm alpine",
+    "  끝"
+   ],
+   "commands": [
+    {
+     "top": 0,
+     "last": 1,
+     "at": 2,
+     "text": "! docker run \\\n--rm alpine"
+    },
+    {
+     "top": 0,
+     "last": 1,
+     "at": 2,
+     "text": "! docker run \\\n--rm alpine"
+    },
+    null
+   ]
+  },
+  {
+   "width": 60,
+   "rows": [
+    "────────────────────────────────────────────────── issue ─",
+    "!  cd /srv/app && ls",
+    "────────────────────────────────────────────────────────────",
+    "  ! for shell mode"
+   ],
+   "commands": [
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "width": 60,
+   "rows": [
+    "! ls -la",
+    "  ⎿  total 0",
+    "  ! a",
+    "  ! b",
+    "  와! 좋다",
+    "  !important",
+    "  ! "
+   ],
+   "commands": [
+    {
+     "top": 0,
+     "last": 0,
+     "at": 0,
+     "text": "! ls -la"
+    },
+    null,
+    {
+     "top": 2,
+     "last": 2,
+     "at": 2,
+     "text": "! a"
+    },
+    {
+     "top": 3,
+     "last": 3,
+     "at": 2,
+     "text": "! b"
+    },
+    null,
+    null,
+    null
+   ]
+  }
  ]
 }

@@ -123,6 +123,8 @@ pub static EN: &[(&str, &str)] = &[
     ("링크를 열지 못했습니다: {url}", "Could not open the link: {url}"),
     ("경로를 복사했다: {path}", "Copied the path: {path}"),
     ("경로를 복사하지 못했습니다: {path}", "Could not copy the path: {path}"),
+    ("명령을 복사했습니다: {command}", "Copied the command: {command}"),
+    ("명령을 복사하지 못했습니다: {command}", "Could not copy the command: {command}"),
     // ── session_view.rs · 알림 이력 `c`(pytmux-539) ──
     // ── session_view.rs · 재시작(§10-21ⓓ3) ──
     (

@@ -361,6 +361,8 @@ pub struct SpanMark {
     pub y: u16,
     pub x0: u16,
     pub x1: u16,
+    /// 배경까지 칠하나 — `! 명령` 만이다(pytmux-1114). 줄 전체가 한 덩어리로 눌린다는 표시다.
+    pub fill: bool,
 }
 
 /// **그 앱이 그은** 선(SGR 4 밑줄 · SGR 9 취소선) — 캔버스 셀 좌표 `[x0, x1)` 와 그
@@ -949,6 +951,13 @@ impl SplitterOverlay {
     /// 마우스가 올라온 범위에 밑줄을 긋는다(§10-21ⓥ2·ⓧ2).
     fn paint_marks(&self, origin: Vector2F, cw: f32, ch: f32, ctx: &mut PaintContext) {
         for mark in &self.marks {
+            if mark.fill {
+                let at = origin + Vector2F::new(mark.x0 as f32 * cw, mark.y as f32 * ch);
+                let size = Vector2F::new((mark.x1 - mark.x0) as f32 * cw, ch);
+                ctx.scene
+                    .draw_rect_without_hit_recording(RectF::new(at, size))
+                    .with_background(Fill::Solid(ColorU { a: 56, ..theme::FOCUS }));
+            }
             Self::rule_rect(
                 origin, cw, ch, mark.y, mark.x0, mark.x1, theme::FOCUS, RuleAt::Under,
                 proto::style::UnderlineKind::Single, ctx,

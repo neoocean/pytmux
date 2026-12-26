@@ -4037,7 +4037,8 @@ impl SessionView {
                 return true;
             }
             Action::SetOption => {
-                self.screens.ask(Prompt::SetOption, "");
+                // 빈 물음 판 대신 팔레트를 `set ` 까지 친 채로 편다 — 옵션 목록이 선다(pytmux-1112).
+                self.screens.open_palette_at("set");
                 return true;
             }
             Action::ShowOptions => {
@@ -5987,7 +5988,9 @@ impl SessionView {
         //   맥은 상류가 Ctrl+왼쪽을 우클릭(Ctrl 쥔 채)으로 바꿔 주는데, 그것도 버튼 3 + Ctrl 로
         //   여기 와서 같이 삼켜진다 — 우클릭이 메뉴를 안 여니(pytmux-689) 맥만 갈릴 자리가 없다.
         if mods.ctrl && self.mode.mode() == InputMode::Normal {
-            let span_first = left && !shift && self.span_at(x, y).is_some();
+            let span_first = left
+                && !shift
+                && self.span_at(x, y).is_some_and(|s| s.kind != base::spans::SpanKind::Command);
             let app_first = shift
                 && self.config.mouse_drag_copy != base::config::DragCopy::Shift
                 && self.mouse_target(x, y).is_some();
@@ -6083,6 +6086,16 @@ impl SessionView {
         //   선택 드래그가 시작되면 그 밑줄이 거짓말이 된다. 경계보다는 뒤다 — 저건
         //   잡는 자리이고 이건 글 위다(겹치지 않는다).
         if left && !shift && let Some(hit) = self.span_at(x, y) {
+            // 명령은 길어서 그 위에서 끌어 고르는 일이 흔하다(pytmux-1114) — 평드래그가 복사인
+            // 자리면 누름을 미결로 두어 끌면 선택, 그냥 떼면 복사([`Self::handle_mouse_up`])다.
+            if hit.kind == base::spans::SpanKind::Command
+                && self.config.mouse_drag_copy == base::config::DragCopy::On
+                && matches!(self.mode.mode(), InputMode::Normal | InputMode::Scroll)
+            {
+                self.selection = None;
+                self.press = Some(CanvasPress { pane: hit.pane, at, fold_band: None });
+                return true;
+            }
             self.act_on_span(&hit);
             return true;
         }
@@ -6221,6 +6234,9 @@ impl SessionView {
                     // "안 열렸다"이고, 스킴 때문이면 그건 **일부러** 안 연 것이다.
                     self.state.note_error(tf("링크를 열지 못했습니다: {url}", &[("url", &hit.text)]));
                 }
+            }
+            SpanKind::Command => {
+                self.spawn_os_copy(hit.text.clone(), OsCopyWhat::Command(hit.text.clone()));
             }
             SpanKind::Path => {
                 // 존을 만들 때 이미 풀 수 있음을 확인했다(`span_at`) — 여기서 `None` 이면
@@ -7075,6 +7091,10 @@ impl SessionView {
             return true;
         }
         let _ = at;
+        if let Some(hit) = self.span_at(px, py).filter(|h| h.kind == base::spans::SpanKind::Command) {
+            self.act_on_span(&hit);
+            return true;
+        }
         // 비활성 패널이면 먼저 포커스를 옮긴다 — 앱을 조작하는 중인데 키가 딴 데로 가면
         // 안 된다(정본과 같은 순서). 이미 활성이면 아무 프레임도 안 나간다.
         self.focus_pane(id);
@@ -11703,7 +11723,9 @@ impl SessionView {
         if let Some(args) = self.screens.palette_args().filter(|a| !a.items.is_empty()) {
             let pick = self.screens.palette_arg_pick().min(args.items.len() - 1);
             let mut drawn = 0usize;
-            for (i, (word, kind)) in args.items.iter().enumerate().take(budget) {
+            // 판보다 긴 목록(`set` 의 옵션들)은 고른 줄을 따라 굴린다(pytmux-1112).
+            let top = args.window_top(pick, budget);
+            for (i, (word, kind)) in args.items.iter().enumerate().skip(top).take(budget) {
                 let line = Flex::row()
                     .with_main_axis_size(MainAxisSize::Min)
                     .with_spacing(12.)
@@ -13629,6 +13651,12 @@ impl SessionView {
                 (OsCopyWhat::Path(full), true) => self
                     .state
                     .note_notice(tf("경로를 복사했다: {path}", &[("path", full)])),
+                (OsCopyWhat::Command(text), true) => self
+                    .state
+                    .note_notice(tf("명령을 복사했습니다: {command}", &[("command", text)])),
+                (OsCopyWhat::Command(text), false) => self
+                    .state
+                    .note_error(tf("명령을 복사하지 못했습니다: {command}", &[("command", text)])),
                 (OsCopyWhat::Path(full), false) => self
                     .state
                     .note_error(tf("경로를 복사하지 못했습니다: {path}", &[("path", full)])),
@@ -16220,14 +16248,23 @@ impl SessionView {
     }
 
     fn hovered_span(&self) -> Option<&proto::SpanHit> {
-        self.span_hover.as_ref().filter(|hit| self.block_band_at(hit.x0, hit.y).is_none())
+        // 마우스가 가만히 있어도 그 밑의 글이 바뀌면(스크롤 · 새 출력) 강조도 간다(pytmux-1114) —
+        // `span_at` 은 접힌 블록 띠도 함께 거른다.
+        self.span_hover.as_ref().filter(|hit| {
+            self.last_mouse_cell.and_then(|(x, y)| self.span_at(x, y)).as_ref() == Some(*hit)
+        })
     }
 
     /// 마우스가 올라온 범위의 밑줄(§10-21ⓥ2·ⓧ2). 없으면 빈 목록이다.
     fn span_marks(&self) -> Vec<crate::splitter::SpanMark> {
         self.hovered_span()
             .into_iter()
-            .map(|hit| crate::splitter::SpanMark { y: hit.y, x0: hit.x0, x1: hit.x1 })
+            .flat_map(|hit| {
+                let fill = hit.kind == base::spans::SpanKind::Command;
+                std::iter::once((hit.y, hit.x0, hit.x1))
+                    .chain(hit.more.iter().copied())
+                    .map(move |(y, x0, x1)| crate::splitter::SpanMark { y, x0, x1, fill })
+            })
             .collect()
     }
 
@@ -18855,6 +18892,8 @@ const THUMB_MARGIN: f32 = 12.;
 enum OsCopyWhat {
     /// 경로 범위(`act_on_span`) — 풀어 낸 전체 경로.
     Path(String),
+    /// Claude 의 `! 명령`(pytmux-1114).
+    Command(String),
     /// 알림 이력의 `c` — 그 전문의 글자 수.
     Notice(usize),
 }

@@ -25,6 +25,9 @@ pub enum SpanKind {
     /// 파일처럼 보이는 경로. 전체 경로로 푸는 것은 부르는 쪽의 일이다(기준 디렉터리를
     /// 아는 쪽이 서버라서 — `SessionState::pane_cwd`, **그 범위가 있던 패널의** cwd).
     Path,
+    /// Claude 가 부탁한 `! 명령`(pytmux-1114). 한 줄을 넘을 수 있어 여기가 아니라
+    /// `proto::unwrap::shell_command_at` 이 패널의 줄들을 보고 찾는다.
+    Command,
 }
 
 /// 줄 안의 범위 — `[start, end)` 는 **글자 인덱스**다.

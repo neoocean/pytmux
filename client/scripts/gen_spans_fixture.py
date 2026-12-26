@@ -43,6 +43,20 @@ LINES = [
     "",
 ]
 
+# Claude 화면의 `! 명령`(pytmux-1114) — `(폭, 줄들)`. 모든 줄에서 무엇을 짚는지 뽑는다.
+SCREENS = [
+    (60, ["", "  ! cd /srv/app && bash tools/x.sh B", "", "  무엇을 하나: 설명이다"]),
+    # 접힌 명령(`;` 뒤에서 접힌 것 포함) · 빈 줄 없이 붙은 짧은 설명은 명령이 아니다.
+    (40, ["⏺ ! cd /srv/app && bash tools/deploy.sh", "  --all; echo done && ls -la /tmp/out",
+          "  /var/log", "  설명 줄"]),
+    (40, ["  ! 한글 인자를 받는 명령 하나를 여기에", "    적어 둔다", ""]),
+    (60, ["  ! docker run \\", "      --rm alpine", "  끝"]),
+    # 입력칸에 치는 줄과 안내줄.
+    (60, ["─" * 50 + " issue ─", "!  cd /srv/app && ls", "─" * 60, "  ! for shell mode"]),
+    # 이미 실행한 명령의 메아리(열 0) · 연달은 두 명령 · 명령이 아닌 느낌표.
+    (60, ["! ls -la", "  ⎿  total 0", "  ! a", "  ! b", "  와! 좋다", "  !important", "  ! "]),
+]
+
 
 def _utf8_stdout():
     if hasattr(sys.stdout, "reconfigure"):
@@ -57,7 +71,7 @@ def main():
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.abspath(args.pytmux))
-    from pytmuxlib.clientutil import find_paths
+    from pytmuxlib.clientutil import find_paths, shell_command_at
 
     cases = []
     for line in LINES:
@@ -74,6 +88,11 @@ def main():
         "_comment": "python3 scripts/gen_spans_fixture.py 로 생성. 출처 = "
                     "pytmuxlib/clientutil.find_paths. 손으로 고치지 말 것.",
         "cases": cases,
+        "screens": [{
+            "width": width, "rows": rows,
+            "commands": [None if c is None else dict(zip(("top", "last", "at", "text"), c))
+                         for c in (shell_command_at(rows, r, width) for r in range(len(rows)))],
+        } for width, rows in SCREENS],
     }
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=1)

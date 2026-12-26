@@ -515,6 +515,11 @@ pub static EN: &[(&str, &str)] = &[
     // 팔레트 인자 자리 후보의 부류(pytmux-621) — 정본 `screen.arg_recent`·`screen.arg_choice`.
     ("arg\u{0004}이전 입력", "recent"),
     ("arg\u{0004}선택지", "choice"),
+    // `set` 뒤 옵션 목록의 설명(pytmux-1112) — 정본 `setopt.*`. 나머지 옵션은 설정 이름을 쓴다.
+    ("setopt\u{0004}상태줄 표시·줄 수", "Status bar on/off or line count"),
+    ("setopt\u{0004}상태줄 추가 줄 포맷(번호 포맷)", "Format of an extra status line (number format)"),
+    ("setopt\u{0004}마우스 진단 로그", "Mouse diagnostic log"),
+    ("setopt\u{0004}터미널 제목 포맷", "Terminal title format"),
     // `debug-stats` 서버 절반의 「세션」 — 정본 `diag.sessions` 는 복수형이다(pytmux-627 ②).
     ("diag\u{0004}세션", "Sessions"),
     ("(←→ 값 · Enter 실행 · Esc 취소)", "(←→ value · Enter run · Esc cancel)"),

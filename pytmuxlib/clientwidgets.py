@@ -23,6 +23,7 @@ from . import clientcontent, clientfeatures, clientnotices, i18n, links
 from .cellwidth import cluster_cells
 from .clientutil import (_DATE_STRFTIME, _TIME_STRFTIME, REMOTE_PINK,
                          _char_cells, _deemoji_text, norm_sep, path_at,
+                         _char_advance, shell_command_at,
                          remote_title_display, theme_color)
 from .keymap import drag_copy_policy
 
@@ -104,6 +105,7 @@ class MultiplexerView(Widget):
         # §10-21ⓧ2 마우스가 올라온 경로 범위 `(y, x0, x1, 전체경로)`. 밑줄을 그 자리에
         # 긋고, 클릭하면 전체 경로를 복사한다.
         self._span_hover = None
+        self._span_xy = None       # 그 강조를 잰 마우스 자리 — 화면이 바뀌면 여기서 다시 잰다
         self._dragging = None  # (split_id, orient, rect)
         self._hover_divider = None  # 마우스가 올라간 경계선 rect (x,y,w,h)
         self._sel = None       # 선택 영역 (x0,y0,x1,y1) 전역 좌표
@@ -318,6 +320,14 @@ class MultiplexerView(Widget):
         dirty = [y for y in range(H) if cells[y] != prev[y]]
         if not dirty:
             return                      # 시각적 변화 없음 — 재렌더 불필요
+        # 마우스가 가만히 있어도 그 밑의 글이 바뀌면 강조를 다시 잰다(pytmux-1114) — 안 그러면
+        # 스크롤·새 출력 뒤 빈 자리에 배경이 남는다.
+        if self._span_hover and self._span_xy:
+            old = self._span_hover
+            self._span_hover = self._span_at(*self._span_xy)
+            if self._span_hover != old:
+                dirty = sorted({*dirty, *(m[0] for s in (old, self._span_hover)
+                                          for m in self._span_rows(s) if m[0] < H)})
         if len(dirty) * 2 >= H:         # 절반 이상 바뀌면 region 분할 이득이 적다
             self.refresh()
             return
@@ -333,7 +343,12 @@ class MultiplexerView(Widget):
         # (드래그 복사)처럼 보이고 그 앱이 칠한 색을 우리가 덮기 때문이다 — 밑줄은
         # 글자를 안 건드리고 링크 관습과도 맞는다(네이티브 클라도 같은 모양).
         mark = self._span_hover
-        under = range(mark[1], mark[2]) if (mark and mark[0] == y) else ()
+        under = next((range(x0, x1) for my, x0, x1 in self._span_rows(mark) if my == y), ())
+        mark_st = Style(underline=True)
+        if under and mark[4] == "cmd":
+            # 명령은 배경까지 칠한다(pytmux-1114) — 줄 전체가 한 덩어리로 눌린다는 표시다.
+            dark = getattr(getattr(self.app, "current_theme", None), "dark", True)
+            mark_st = Style(underline=True, bgcolor="#33405c" if dark else "#c9d6f2")
         segs = []
         run = []
         run_st = None
@@ -343,7 +358,7 @@ class MultiplexerView(Widget):
             if len(ch) > 1:
                 ch = _term_cluster(ch)
             if cx in under:
-                st = st + Style(underline=True) if st else Style(underline=True)
+                st = st + mark_st if st else mark_st
             if st is run_st:
                 run.append(ch)
             else:
@@ -362,6 +377,41 @@ class MultiplexerView(Widget):
     # `client/scripts/gen_spans_fixture.py` 가 그 함수를 직접 불러 대조한다). 여기서
     # 하는 일은 그 규칙에 줄을 떠먹이고 자리를 **칸**으로 되돌리는 것뿐이다 —
     # 한 글자가 두 칸인 글이 있어 그 산수는 셀 격자를 아는 이쪽만 안다.
+    @staticmethod
+    def _span_rows(span):
+        """범위가 덮는 `(y, x0, x1)` 들 — 접힌 명령만 여러 줄이다(여섯째 칸)."""
+        if not span:
+            return ()
+        return span[5] if len(span) > 5 else ((span[0], span[1], span[2]),)
+
+    def _command_span(self, x, y, pane):
+        """Claude 패널의 `! 명령` 위면 그 범위(pytmux-1114). 판정은 `shell_command_at` 이다."""
+        px, py, pw, ph = pane["x"], pane["y"], pane["w"], pane["h"]
+        entry = getattr(self.app, "pane_claude", {}).get(pane.get("id")) or {}
+        if not entry.get("claude"):
+            return None
+        # ⛔ 합성된 셀이 아니라 **서버가 준 줄**을 읽는다 — 한/영 배지처럼 우리가 그 위에 얹은
+        #   글자가 복사한 명령에 섞여 들어간다(실측).
+        content = getattr(self.app, "pane_content", {}).get(pane.get("id"))
+        rows = ["".join(run[0] for run in row) for row in (content[0] if content else ())[:ph]]
+        found = shell_command_at(rows, y - py, pw)
+        if found is None:
+            return None
+        top, last, at, command = found
+
+        def col(text):
+            return px + min(pw, sum(_char_advance(ch) for ch in text))
+        marks = []
+        for r in range(top, last + 1):
+            # 글자가 있는 칸만 — 머리 줄은 `!` 부터, 이어진 줄은 들여쓰기 다음부터.
+            line = rows[r].rstrip()
+            start = at if r == top else len(line) - len(line.lstrip())
+            marks.append((py + r, col(line[:start]), col(line)))
+        here = next(m for m in marks if m[0] == y)
+        if not here[1] <= x < here[2]:
+            return None
+        return (marks[0][0], marks[0][1], marks[0][2], command, "cmd", tuple(marks))
+
     def _span_at(self, x, y):
         """(x, y) 칸에 걸린 경로 범위 → `(y, x0, x1, 전체경로)`. 없으면 None.
 
@@ -382,6 +432,10 @@ class MultiplexerView(Widget):
         px, py, pw, ph = pane["x"], pane["y"], pane["w"], pane["h"]
         if not (px <= x < px + pw and py <= y < py + ph):
             return None                     # 테두리는 글이 아니다
+        # 명령 줄이 맨 먼저다(pytmux-1114) — 그 안의 경로·주소는 명령의 일부다.
+        command = self._command_span(x, y, pane)
+        if command is not None:
+            return command
         row = self._cells[y]
         # ★ OSC 8 링크가 먼저다(pytmux-783) — 앱이 «여기는 이 주소» 라고 선언한 칸이다. 링크는
         #   셀 스타일의 `link` 로 온다(`clientutil.make_style` 이 와이어 `ln` 을 허용 목록으로
@@ -635,8 +689,20 @@ class MultiplexerView(Widget):
                     event.stop()
                     return
             span = self._span_at(event.x, event.y)
+            if span is not None and span[4] == "cmd":
+                # 명령은 길어서 그 위에서 끌어 고르는 일이 흔하다(pytmux-1114) — 평드래그가
+                # 복사인 자리면 누름을 미결로 흘려 끌면 선택, 그냥 떼면 복사(`on_mouse_up`)다.
+                if any(getattr(event, k, False) for k in ("shift", "ctrl", "meta")):
+                    span = None
+                elif drag_pol == "on" and self.app.mode in ("normal", "scroll"):
+                    self._sel_pending = (event.x, event.y)
+                    self.capture_mouse()
+                    event.stop()
+                    return
             if span is not None:
-                if span[4] == "link":
+                if span[4] == "cmd":
+                    self._copy_command(span[3])
+                elif span[4] == "link":
                     # pytmux-783: 여는 자리에서 허용 목록을 **다시 본다**(`links.open_link`).
                     # 결과는 알림으로 — 눌렀는데 아무 일도 없으면 안 눌린 것과 구분이 안 된다.
                     key = "span.link_opened" if links.open_link(span[3]) else "span.link_failed"
@@ -817,6 +883,11 @@ class MultiplexerView(Widget):
             self.app.send_cmd("select_pane_id", id=p["id"])
         event.stop()
 
+    def _copy_command(self, command):
+        """누른 `! 명령` 을 복사하고 알린다(pytmux-1114)."""
+        self.app.copy_text(command)
+        self.app.display_message(i18n.t("span.command_copied", command=command))
+
     def on_mouse_move(self, event: events.MouseMove):
         # 입력박스 안에서 잡은 누름의 끌기(pytmux-859) — 놓을 때 몸짓 하나가 된다.
         if clientfeatures.prompt_mouse_move(self.app, event.x, event.y):
@@ -914,12 +985,13 @@ class MultiplexerView(Widget):
             # 밑줄은 우리 것이고 모션은 그 앱의 것이라 겹치지 않는다.
             if self.app.mouse_enabled and self._sel is None:
                 span = self._span_at(event.x, event.y)
+                self._span_xy = (event.x, event.y)
                 if span != self._span_hover:
                     old_mark, self._span_hover = self._span_hover, span
                     w = self.size.width
                     for mark in (old_mark, span):
-                        if mark:
-                            self.refresh(Region(0, mark[0], w, 1))
+                        for my, _x0, _x1 in self._span_rows(mark):
+                            self.refresh(Region(0, my, w, 1))
             # 버튼 없는 모션 — any-motion(1003) 앱에만 전달.
             # ★ `set mouse off` 면 안 보낸다(pytmux-581) — 누름·휠은 첫 줄에서 막는데 이
             #   자리만 빠져 있어, 마우스를 꺼도 1003 앱에는 모션이 계속 흘렀다.
@@ -1011,6 +1083,11 @@ class MultiplexerView(Widget):
                 if clientfeatures.band_click(self.app, psx, psy, 1):
                     event.stop()
                     return
+            span = self._span_at(psx, psy)
+            if span is not None and span[4] == "cmd":
+                self._copy_command(span[3])
+                event.stop()
+                return
             tp = self._mouse_target(psx, psy)
             if tp is not None:
                 if not tp.get("active"):

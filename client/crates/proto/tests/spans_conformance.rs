@@ -19,6 +19,23 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 struct Fx {
     cases: Vec<Case>,
+    screens: Vec<Screen>,
+}
+
+/// Claude 화면 하나와 줄마다 짚이는 `! 명령`(pytmux-1114).
+#[derive(Deserialize)]
+struct Screen {
+    width: usize,
+    rows: Vec<String>,
+    commands: Vec<Option<WantCommand>>,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct WantCommand {
+    top: usize,
+    last: usize,
+    at: usize,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -65,5 +82,18 @@ fn every_line_yields_the_same_paths_as_canon() {
             "정본과 다른 자리를 짚는다 — 줄: {:?}",
             case.line
         );
+    }
+}
+
+#[test]
+fn every_row_yields_the_same_command_as_canon() {
+    let screens = fixture().screens;
+    assert!(screens.iter().flat_map(|s| &s.commands).flatten().count() >= 8, "명령을 거의 안 쟀다");
+    for s in screens {
+        for (row, want) in s.commands.iter().enumerate() {
+            let got = proto::unwrap::shell_command_at(&s.rows, row, s.width)
+                .map(|c| WantCommand { top: c.top, last: c.last, at: c.at, text: c.text });
+            assert_eq!(&got, want, "줄 {row}: {:?}", s.rows);
+        }
     }
 }
