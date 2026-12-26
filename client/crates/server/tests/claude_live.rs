@@ -69,6 +69,19 @@ fn below(server: u32, name: &str) -> Option<u32> {
     rows.iter().find(|r| is(&r.2) && mine(r.0)).map(|r| r.0)
 }
 
+/// 명령줄이 `claude …` 인 프로세스를 띄우고 그 pid 를 준다(POSIX). 셸을 그 이름으로 부른다 —
+/// `sleep` 은 안 된다: 불린 이름으로 동작을 고르는 coreutils(Ubuntu 26.04)에서는 바로 끝난다.
+fn run_fake_claude(s: &Server, c: &mut live::Client) -> u32 {
+    let fake = s.state("claude");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/bin/sh", &fake).unwrap();
+    // 뒤의 `:` 가 셸을 붙들어 둔다 — 없으면 셸이 `sleep` 으로 갈아탄다.
+    std::fs::write(s.state("wait"), "sleep 300\n:\n").unwrap();
+    c.type_line(&format!("{} {}", fake.display(), s.state("wait").display()));
+    wait("가짜 claude 가 안 떴다", s, || below(s.pid(), "claude").is_some());
+    below(s.pid(), "claude").unwrap()
+}
+
 /// 붙을 때 이미 화면에 있던 글은 다시 오지 않는다.
 fn shows(c: &mut live::Client, pane: i64, want: &str) {
     if !c.seen.iter().any(|m| m["pane"] == pane && m["rows"].to_string().contains(want)) {
@@ -114,12 +127,7 @@ fn sessions_come_back_after_a_crash_and_not_after_a_kill() {
     let shell = if cfg!(windows) {
         below(s.pid(), "cmd.exe").unwrap()
     } else {
-        let fake = s.state("claude");
-        #[cfg(unix)]
-        std::os::unix::fs::symlink("/bin/sleep", &fake).unwrap();
-        c.type_line(&format!("PATH={}:$PATH claude 300", fake.parent().unwrap().display()));
-        wait("가짜 claude 가 안 떴다", &s, || below(s.pid(), "claude").is_some());
-        below(s.pid(), "claude").unwrap()
+        run_fake_claude(&s, &mut c)
     };
     let born = pty::proc::process_identity(shell).unwrap().started.to_string();
     let mark = json!({"pid": shell, "sessionId": "s9", "cwd": s.state(""), "kind": "interactive", "startedAt": 1, "procStart": born});
@@ -165,11 +173,7 @@ fn a_running_claude_is_written_down_and_forgotten_when_turned_off() {
     let pid = if cfg!(windows) {
         below(s.pid(), "cmd.exe").unwrap()
     } else {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink("/bin/sleep", s.state("claude")).unwrap();
-        c.type_line(&format!("PATH={}:$PATH claude 300", s.state("").display()));
-        wait("가짜 claude 가 안 떴다", &s, || below(s.pid(), "claude").is_some());
-        below(s.pid(), "claude").unwrap()
+        run_fake_claude(&s, &mut c)
     };
     let born = pty::proc::process_identity(pid).unwrap().started.to_string();
     let mark = json!({"pid": pid, "sessionId": "run-1", "cwd": "/w", "startedAt": 1, "procStart": born});
@@ -275,11 +279,7 @@ fn the_ledger_starts_when_restore_is_turned_on_later() {
         c.until(|m| m["rows"].to_string().contains("up-1-"));
         below(s.pid(), "cmd.exe").unwrap()
     } else {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink("/bin/sleep", s.state("claude")).unwrap();
-        c.type_line(&format!("PATH={}:$PATH claude 300", s.state("").display()));
-        wait("가짜 claude 가 안 떴다", &s, || below(s.pid(), "claude").is_some());
-        below(s.pid(), "claude").unwrap()
+        run_fake_claude(&s, &mut c)
     };
     let born = pty::proc::process_identity(pid).unwrap().started.to_string();
     let mark = json!({"pid": pid, "sessionId": "late-1", "cwd": "/w", "startedAt": 1, "procStart": born});

@@ -267,9 +267,8 @@ fn pid_file(sock: &Path) -> Option<u32> {
     read_pid(&with_suffix(sock, ".server.pid"))
 }
 
-fn down(sock: &Path) {
-    let ep = endpoint::parse(sock.to_str().unwrap());
-    let _ = crate::client::control_request(&ep, serde_json::json!({"t": "kill-server"}));
+fn down(ep: &Endpoint, sock: &Path) {
+    let _ = crate::client::control_request(ep, serde_json::json!({"t": "kill-server"}));
     let pid = pid_file(sock);
     for _ in 0..100 {
         if pid.is_none_or(|p| pid_alive(p) == Some(false)) {
@@ -285,9 +284,40 @@ fn the_real_server_starts_is_idempotent_and_survives_cold_restart() {
         eprintln!("건너뜀: pytmux-server 이진이 없다(cargo build -p server 또는 PYTMUX_TEST_SERVER_BIN)");
         return;
     };
-    let dir = scratch("real");
-    let sock = dir.join("a.sock");
-    let spec = sock.to_str().unwrap();
+    // Windows 에는 유닉스 소켓이 없다. TCP 의 상태 파일 자리는 환경이 정하므로, 격리한 홈을 준 자식에서
+    // 같은 시험을 돌린다(이 프로세스의 환경은 안 바꾼다 — 형제 시험과 경합한다).
+    const CHILD: &str = "PYTMUX_TEST_REAL_CHILD";
+    if cfg!(windows) && std::env::var_os(CHILD).is_none() {
+        let home = scratch("real");
+        std::fs::write(home.join("config"), "").unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("native_start::tests::the_real_server_starts_is_idempotent_and_survives_cold_restart")
+            .env(CHILD, "1")
+            .env("PYTMUX_HOME", &home)
+            .env("PYTMUX_CONFIG", home.join("config"))
+            .env("LOCALAPPDATA", home.join("local"))
+            .env("PYTMUX_CLAUDE_USAGE_API", "0")
+            .output()
+            .unwrap();
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+        let _ = std::fs::remove_dir_all(&home);
+        return;
+    }
+    let (dir, sock, spec) = if cfg!(windows) {
+        let home = PathBuf::from(std::env::var_os("PYTMUX_HOME").unwrap());
+        let spec = "tcp:127.0.0.1:0".to_owned();
+        let base = state_base(&endpoint::parse(&spec));
+        assert!(base.starts_with(&home), "격리한 홈 밖이다: {}", base.display());
+        (None, base, spec)
+    } else {
+        let dir = scratch("real");
+        let sock = dir.join("a.sock");
+        let spec = sock.to_str().unwrap().to_owned();
+        (Some(dir), sock, spec)
+    };
+    let spec = spec.as_str();
     let ep = endpoint::parse(spec);
 
     // 1. 시작 — 돌아오면 인증까지 된다.
@@ -318,8 +348,10 @@ fn the_real_server_starts_is_idempotent_and_survives_cold_restart() {
     assert_eq!(cold_generation(&sock), 1);
     assert_ne!(endpoint::read_token(&ep), Some(token), "새 서버는 새 토큰이다");
 
-    down(&sock);
-    let _ = std::fs::remove_dir_all(&dir);
+    down(&ep, &sock);
+    if let Some(dir) = dir {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(unix)]
@@ -360,7 +392,7 @@ fn a_listener_that_refuses_auth_is_healed_or_replaced_never_left() {
     result.expect("replace the zombie");
     assert!(took >= Duration::from_millis(1800), "자가 복구를 2초 기다리지 않았다: {took:?}");
     assert!(auth_ok(&ep));
-    down(&sock);
+    down(&ep, &sock);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

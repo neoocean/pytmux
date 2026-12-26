@@ -345,6 +345,9 @@ impl ColdReservation {
         let tmp = with_suffix(base, &format!(".server.cold.tmp-{}", std::process::id()));
         std::fs::write(&tmp, &mine)?;
         std::fs::rename(&tmp, cold_marker(base))?;
+        // 닫는 것만으로는 모자란다: 그 사이 다른 스레드가 fork 한 자식이 exec 하기 전까지 같은 락을 쥐고
+        // 있다. 푸는 것은 그 사본까지 푼다(pytmux-1105).
+        let _ = lock.unlock();
         Ok(Some(Self { base: base.to_path_buf(), mine }))
     }
 }
@@ -365,6 +368,7 @@ impl Drop for ColdReservation {
             if std::fs::read_to_string(cold_marker(&self.base)).is_ok_and(|t| t == self.mine) {
                 let _ = std::fs::remove_file(cold_marker(&self.base));
             }
+            let _ = lock.unlock();
             return;
         }
     }
