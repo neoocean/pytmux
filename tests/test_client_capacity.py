@@ -93,7 +93,8 @@ async def test_one_slow_client_does_not_stall_others():
 
 
 async def test_broadcast_cost_is_linear_in_clients():
-    """클라 수 2배 → 비용 **2배 근처**(선형). 이차면 여기서 3배를 훌쩍 넘는다.
+    """클라 수 4배 → 비용 **4배 근처**(선형). 이차면 16배로 간다 — 문턱은 그 사이의 8배다.
+    (2배로 재면 이차라도 4배가 끝이라 소음과 안 갈린다.)
 
     절대 시간이 아니라 비율을 본다(느린 러너 내인성). 그래도 표본이 **하나**면 공유
     러너가 그 순간 우리를 디스케줄한 것만으로 비율이 튄다 — GHA 에서 7.6배까지 봤다
@@ -104,11 +105,12 @@ async def test_broadcast_cost_is_linear_in_clients():
         sess = srv.ensure_default_session(80, 24)
 
         async def _rounds(cs, n_rounds=20):
-            t0 = time.monotonic()
+            # monotonic 은 안 된다 — Windows 3.11 에서 눈금이 15.6 ms 라 작은 쪽이 0 이 된다.
+            t0 = time.perf_counter()
             for _ in range(n_rounds):
                 await asyncio.gather(*(srv._flush_to_client(c, [b"x" * 512])
                                        for c in cs))
-            return time.monotonic() - t0
+            return time.perf_counter() - t0
 
         async def run(n):
             cs = [_attach(srv, sess, _W()) for _ in range(n)]
@@ -121,9 +123,9 @@ async def test_broadcast_cost_is_linear_in_clients():
                         srv.clients.remove(c)
 
         t_small = await run(8)
-        t_big = await run(16)
+        t_big = await run(32)
         ratio = t_big / max(t_small, 1e-6)
-        assert ratio < 4.0, "클라 수 2배에 비용 %.1f배 — 이차 의심" % ratio
+        assert ratio < 8.0, "클라 수 4배에 비용 %.1f배 — 이차 의심" % ratio
 
 
 async def test_dropped_client_state_is_released():
