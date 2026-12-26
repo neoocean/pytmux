@@ -103,6 +103,9 @@ class _Server(serverio.ServerIOMixin, *_MIXINS):
 
     _reset_view = Server._reset_view
 
+    def _session_of_pane(self, pane):
+        return None                 # 붙은 세션이 없다 — status 방송은 여기서 안 잰다
+
     def _claude_really_exited(self, pane):
         return self.exited
 

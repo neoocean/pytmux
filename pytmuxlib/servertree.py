@@ -1013,7 +1013,7 @@ class ServerTreeMixin:
             return True
         return False
 
-    def _broadcast_status(self, sess: Session):
+    def _broadcast_status(self, sess: Session, *, full: bool = True):
         """세션의 모든 클라에 현재 status 를 방송한다. **반드시 per-client**
         (`_status_msg(sess, client=c)`)로 빌드해, 원격 탭을 보는 클라(remote_view)가
         `_remote_status_override`(원격 탭 active 보존·로컬 탭 비활성)를 받게 한다.
@@ -1023,7 +1023,7 @@ class ServerTreeMixin:
         for c in self.clients:
             if c.session is sess:
                 self._spawn(
-                    self._send_to(c, self._status_msg(sess, client=c)),
+                    self._send_to(c, self._status_msg(sess, full=full, client=c)),
                     "status_broadcast")
 
     def kill_window(self, sess: Session, *, tree: bool = False):

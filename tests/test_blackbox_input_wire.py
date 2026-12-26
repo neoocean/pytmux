@@ -52,3 +52,14 @@ async def test_keys_sent_one_frame_at_a_time_make_the_same_prompt():
             await c.send_input(chunk)
             await c.pump(0.1)
         assert await _wait_prompt(c, "echo P1066B"), f"prompt={_prompt(c)!r}"
+
+
+async def test_every_changed_command_is_sent_without_another_reason():
+    """확정된 줄은 그 자체로 status 를 부른다 — 내장 명령(echo)은 전경도 탭 이름도 안 바꾸므로
+    다른 계기에 얹혀 가지 못한다. 같은 줄을 되풀이하면 바뀐 것이 없다."""
+    async with cmd_server() as bb:
+        c = await bb.connect(cols=80, rows=24)
+        await ready(c)
+        for text in ("echo Q0", "echo Q1", "echo Q2"):
+            await c.send_input(text + ENTER)
+            assert await _wait_prompt(c, text), f"{text!r} 뒤 prompt={_prompt(c)!r}"

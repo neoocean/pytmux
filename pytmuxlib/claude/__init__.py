@@ -839,9 +839,20 @@ def server_pane_overview(server, pane, info):
     info["usage"] = pane._claude_usage
 
 
+def _track_typed(server, pane, data):
+    """친 바이트로 프롬프트를 모으고, Enter 가 그것을 바꿨으면 status 로 알린다(pytmux-1097 ·
+    Rust `note_fast_keys` 와 같은 규칙). 셸 패널의 명령은 화면 상태를 안 바꿔 스캔이 못 알린다."""
+    was = pane.last_prompt
+    server._track_prompt(pane, data)
+    if pane.last_prompt != was:
+        sess = server._session_of_pane(pane)
+        if sess is not None:
+            server._broadcast_status(sess, full=False)
+
+
 def server_input(server, pane, data):
     """사용자 입력 1건의 Claude 부수효과: 프롬프트 추적(헤더용) + 프롬프트 직접 선택 해제."""
-    server._track_prompt(pane, data)
+    _track_typed(server, pane, data)
     # 사용자가 직접 친 입력은 프롬프트 직접 선택을 지운다(pytmux-853 · 다른 클라가 쳐도).
     from . import promptsel
     promptsel.server_input(server, pane)
@@ -854,7 +865,7 @@ def server_input(server, pane, data):
 
 def server_paste(server, pane, data):
     """붙여넣기(모바일 받아쓰기·자동완성 포함)도 프롬프트 추적에 반영(헤더용)."""
-    server._track_prompt(pane, data)
+    _track_typed(server, pane, data)
     from . import promptsel
     promptsel.server_input(server, pane)
 
