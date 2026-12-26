@@ -439,6 +439,23 @@ def _feed_unterminated_csi(sink, n):
         sink.feed(big[i:i + 65536])
 
 
+def _win_thread_cycles():
+    """이 스레드가 쓴 CPU 사이클을 **대략 초**로 돌려주는 시계. 비를 낼 때만 쓰므로 주파수는
+    어림(3GHz)이면 된다 — 표본의 최소 길이(`_CSI_GROWTH_MIN_SAMPLE`)만 그 어림에 기댄다."""
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentThread.restype = ctypes.c_void_p
+    k32.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
+    me = k32.GetCurrentThread()
+
+    def clock():
+        n = ctypes.c_uint64()
+        if not k32.QueryThreadCycleTime(me, ctypes.byref(n)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return n.value / 3e9
+    return clock
+
+
 def _work_clock():
     """「이 스레드가 실제로 일한 시간」을 재는 시계(pytmux-1055).
 
@@ -450,11 +467,14 @@ def _work_clock():
     재려는 것이 「입력 2배에 **일**이 몇 배인가」라 CPU 시간이 더 맞는 축이기도 하다. 시계만으로
     끝나지는 않는다(둘째 줄의 2번) — 나머지는 `_csi_growth` 의 회차·크기 규칙이 받는다.
 
-    ⚠ Windows 는 벽시계를 쓴다 — `thread_time`(GetThreadTimes)이 15.625ms 눈금으로만 올라
-    100ms 짜리 표본에 ±16% 의 양자화 오차를 얹는다(실측). 그쪽의 흔들림은 아래 `_csi_growth`
-    의 「최선 표본끼리의 비 + 모호하면 더 잰다」가 받는다.
+    ⚠ Windows 의 `thread_time`(GetThreadTimes)은 15.625ms 눈금으로만 올라 100ms 짜리 표본에
+    ±16% 의 양자화 오차를 얹는다(실측). 그래서 그쪽은 스레드가 쓴 **CPU 사이클**을 센다
+    (`QueryThreadCycleTime` — 눈금이 없다). 벽시계를 쓰던 동안에는 이차를 2.4배로 읽은 적이
+    있다(pytmux-1101).
     """
-    if sys.platform == "win32" or not hasattr(time, "thread_time"):
+    if sys.platform == "win32":
+        return _win_thread_cycles()
+    if not hasattr(time, "thread_time"):
         return time.perf_counter
     return time.thread_time
 
@@ -654,9 +674,8 @@ async def test_csi_growth_clock_does_not_count_time_spent_off_cpu():
     부하가 하는 일이 그것이다 — 표본 한가운데서 이 스레드를 내려놓는다. `sleep` 으로 같은 일을
     결정적으로 일으켜, 그 시간이 표본에 안 들어가는지 본다(벽시계면 0.2초가 그대로 든다).
     """
-    if sys.platform == "win32" or not hasattr(time, "thread_time"):
-        skip("스레드 CPU 시계를 못 쓰는 플랫폼 — 벽시계로 잰다(Windows 는 눈금이 15.6ms · "
-             "_work_clock 머리말)")
+    if sys.platform != "win32" and not hasattr(time, "thread_time"):
+        skip("스레드 CPU 시계를 못 쓰는 플랫폼 — 벽시계로 잰다")
     clock = _work_clock()
     t0 = clock()
     time.sleep(0.2)
