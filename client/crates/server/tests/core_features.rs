@@ -399,7 +399,7 @@ fn key_of(s: &Server) -> Key {
 #[test]
 fn a_pane_proves_who_it_is_with_the_install_key() {
     let s = Server::start("who");
-    let (mut c, pane) = s.attach(&["native_overlay"]);
+    let (mut c, pane) = s.attach(&["issue_focus"]);
     assert!(
         c.seen
             .iter()

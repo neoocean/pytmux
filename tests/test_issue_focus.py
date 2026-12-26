@@ -210,6 +210,20 @@ async def test_move_during_process_lookup_with_unchanged_selection_is_rejected()
     assert selection(fixture.session) == before and not gui.writer.frame
 
 
+async def test_the_gui_offer_goes_to_both_names_and_to_nobody_else():
+    """`native_overlay` 는 `issue_focus` 라는 이름이 따로 없던 때의 GUI 다(pytmux-1098)."""
+    async with running_server() as (server, _, endpoint):
+        for cap, want in (("issue_focus", True), ("native_overlay", True), ("img", False)):
+            reader, writer = await ipc.open_connection(endpoint)
+            try:
+                await protocol.write_msg(writer, {"t": "hello", "token": server.auth_token,
+                                                  "caps": [cap]})
+                status = await _read_until(reader, lambda msg: msg.get("t") == "status")
+                assert (status.get(focus.GUI_COMMAND) is True) == want, cap
+            finally:
+                writer.close()
+
+
 async def _read_until(reader, predicate):
     async with asyncio.timeout(4):
         while (message := await protocol.read_msg(reader)) is not None:
@@ -242,7 +256,7 @@ async def test_authenticated_ipc_handshake_and_ordinary_selection_fallback():
         reader, writer = await ipc.open_connection(endpoint)
         try:
             await protocol.write_msg(writer, {"t": "hello", "token": server.auth_token,
-                                               "caps": ["native_overlay"]})
+                                               "caps": ["issue_focus"]})
             await _read_until(reader, lambda msg: msg.get(focus.GUI_COMMAND) is True)
 
             async def gui_reply(*args):

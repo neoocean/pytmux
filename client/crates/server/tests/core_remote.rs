@@ -583,7 +583,7 @@ fn a_hostile_upstream_cannot_hurt_the_local_server() {
     near.host("evil", &format!("tcp {} tok", door.local_addr().unwrap()));
     let mut local = near.attach();
     let mut c = near.open(json!({"t": "hello", "proto": 1, "cols": 80, "rows": 24,
-        "caps": ["blocks", "claude", "cwd", "img", "native_overlay"]}));
+        "caps": ["blocks", "claude", "cwd", "img", "issue_focus"]}));
     c.cmd("remote_attach", json!({"host": "evil"}));
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     // 보는 클라가 무엇을 받는지는 안 본다. 안 읽으면 느린 클라로 끊긴다.

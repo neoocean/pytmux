@@ -955,46 +955,12 @@ pub const CAPS: &[&str] = &[
     // 클라만 광고한다: 정본 Textual 은 못 그려(허용 갈림 ⓑ) 광고하지 않고, 그래서 저쪽
     // 프레임은 한 바이트도 안 바뀐다(`test_kitty_graphics` 의 S2 대조군).
     "img",
-    // **네이티브 탈출구**(Tier D · pytmux-458): 아래 [`NATIVE_OVERLAYS`] 에 적힌
-    // 오버레이는 서버가 격자 런 대신 **상태**를 준다. 정본은 이것을 광고하지 않는다 —
-    // 격자 안에 살아서 그릴 다른 방법이 없기 때문이고, 그래서 저쪽 프레임의 바이트는
-    // 종전 그대로다(대조군 시험이 그것을 잰다).
-    "native_overlay",
+    // 이슈 포커스(이 창을 앞으로 꺼내 달라는 요청)를 받는다. ⛔ `native_overlay` 는 광고하지
+    // 않는다 — 광고하면 서버가 시계·달력의 글자 런을 안 보낸다(pytmux-1098).
+    "issue_focus",
     // 아래 둘은 역사적 이름이다 — 와이어 이름이라 개명하지 않는다(모듈 머리말 · D1).
     "plugin_surface",
     "plugin_screen",
-];
-
-/// **우리가 직접 그리는 오버레이의 등록표**(설계 §4.4 Tier D · pytmux-458).
-///
-/// # 왜 표가 있어야 하나
-///
-/// [`CAPS`] 의 `native_overlay` 는 *"내가 그리는 것이 있다"* 만 말한다. **무엇을** 그리고
-/// **왜** 서버가 못 그리는지, 그리고 **그 클라가 아닌 곳에서는 무엇이 보이는지**는 그
-/// 문자열이 못 나른다. 그 셋을 안 적으면 다음 사람은 「왜 이 오버레이만 다르게 오나」를
-/// 코드로 되짚어야 하고, 그 사이 표는 조용히 는다.
-///
-/// ⛔ 이 표와 실제로 그리는 것이 갈리면 `native_escape_ledger.rs` 가 운다.
-pub struct NativeOverlay {
-    /// 서버가 보내는 `plugin_cells.native` 의 키(= 기능 이름).
-    pub name: &'static str,
-    /// **왜** 서버가 이것을 격자로 그리면 안 되나.
-    pub why: &'static str,
-    /// 이것을 광고하지 **않는** 클라에서는 무엇이 보이나 — 곧 정본의 그림이다.
-    pub without: &'static str,
-}
-
-pub const NATIVE_OVERLAYS: &[NativeOverlay] = &[
-    NativeOverlay {
-        name: "calendar",
-        why: "정본은 달 격자를 격자 글자로 그린다(블록 폰트 두 단 + 일반 그리드 + 좁으면 날짜 문자열 폴백). GUI 는 캔버스 위에 진짜 위젯을 얹을 수 있고 — 픽셀 단위 그림이라 pytmux-185 의 허용 갈림 ⓑ 다 — `‹ ›` 도 그려진 글자가 아니라 **실제 단추**가 된다. ⛔ 그래도 `offset` 은 서버 상태다: 단추는 종전과 같은 `plugin_overlay_action` 을 올리고, 몇 달인지는 서버가 정해 다음 프레임으로 되돌려준다(pytmux-460)",
-        without: "종전대로 격자 글자 달력 + 서버가 준 `zones` 위의 `‹ ›` — 정본이 그리는 그것",
-    },
-    NativeOverlay {
-        name: "clock",
-        why: "정본은 격자 안에 살아 「큰 시계」를 블록 글자로밖에 못 만든다(70×12 큰 폰트 · 40×6 반칸 · 14×3 폴백). GUI 는 캔버스 위에 그릴 수 있고, 그것이 pytmux-185 의 허용 갈림 ⓑ(픽셀 단위 그림)다. 뜻·상태·입구는 그대로다 — 서버가 시각을 정하고(`clock_time`) 딤도 서버가 정한다(pytmux-459)",
-        without: "종전대로 블록 글자 시계(서버 `plugin_cells.runs`) — 정본이 그리는 그것",
-    },
 ];
 
 /// 클라 → 서버 첫 프레임.
@@ -1178,10 +1144,7 @@ mod tests {
                 "cwd",
                 // kitty 그림 배치(pytmux-793 S2) — 정본은 광고하지 않는다(갈림 ⓑ).
                 "img",
-                // Tier D 탈출구(pytmux-458) — 이것을 광고하면 서버가 등록표
-                // ([`NATIVE_OVERLAYS`])의 오버레이에 대해 **런 대신 상태**를 준다.
-                // 정본은 광고하지 않는다.
-                "native_overlay",
+                "issue_focus",
                 "plugin_surface",
                 "plugin_screen"
             ])

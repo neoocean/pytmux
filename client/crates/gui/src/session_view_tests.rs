@@ -2650,7 +2650,7 @@ fn the_pane_numbers_are_drawn_by_us_not_by_the_compositor() {
         "합성기가 번호를 아직 칸으로 찍는다 — 같은 번호가 두 벌 뜬다"
     );
     // 그리고 우리 배지가 실제로 막대를 낸다.
-    let drawn = crate::splitter::SplitterOverlay::for_clock_test(Vec::new())
+    let drawn = crate::splitter::SplitterOverlay::for_test()
         .with_numbers(badges)
         .number_rects(vec2f(0., 0.), 9., 18.)
         .len();
@@ -2710,302 +2710,30 @@ fn held_escape_repeats_inside_the_debounce_window_are_dropped() {
     assert!(pane_bytes(&sent).is_empty());
 }
 
-// ── 네이티브 시계(pytmux-458 장치 · 459 그림) ────────────────────────────────
-//
-// ⛔ 여기서 재는 것은 **그림이 실제로 서나**다. 「상태를 받았다」로 초록을 만들면 그리기
-// 배선이 통째로 빠져도 통과한다 — 이 저장소가 두 번 밟은 그 자리(§슬라이스 규칙 ①).
-
-/// 서버가 네이티브 시계 상태를 실어 보내는 프레임.
-fn native_clock_frame(time: &str) -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_cells", "layer": "overlay",
-        "dim": [1], "runs": [], "zones": [], "keys": [],
-        "native": {"clock": {"1": {"time": time}}}
-    }))
-    .unwrap()
-}
-
-/// 종전(격자 글자) 시계 프레임 — 네이티브를 안 광고한 클라가 받는 그것.
-fn run_clock_frame() -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_cells", "layer": "overlay", "dim": [1],
-        "runs": [{"x": 2, "y": 1, "text": "12:34:56", "style": {}}],
-        "zones": [], "keys": []
-    }))
-    .unwrap()
-}
-
-/// 그 시각의 시계가 **실제로 그리는 막대 수**.
-///
-/// ⚠ 씬에서 못 잰다 — 헤드리스 글꼴은 칸 폭이 0 이라 오버레이 그리기가 통째로
-/// 건너뛰어진다(`SplitterOverlay::clock_rects` 머리말이 그 사정을 적는다). 그래서 뷰가
-/// 만든 판을 **그리는 함수**에 진짜 칸 크기와 함께 넣어 같은 코드를 부른다.
-fn clock_strokes(time: &str) -> usize {
-    let (mut view, tx, _sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(native_clock_frame(time)))).unwrap();
-    view.pump_headless();
-    crate::splitter::SplitterOverlay::for_clock_test(view.clock_faces())
-        .clock_rects(vec2f(0., 0.), 9., 18.)
-        .len()
-}
-
-#[test]
-fn the_native_clock_actually_draws_something() {
-    // 양성 오라클 — 「시계를 안 켜면 없다」만 재면 배선이 빠져도 통과한다.
-    let none = {
-        let (mut view, tx, _sent) = harness();
-        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-        view.pump_headless();
-        crate::splitter::SplitterOverlay::for_clock_test(view.clock_faces())
-            .clock_rects(vec2f(0., 0.), 9., 18.)
-            .len()
-    };
-    assert_eq!(none, 0, "시계를 안 켰는데 무언가 그려졌다");
-    let some = clock_strokes("01:23:45");
-    // 숫자 여섯 + 점 넷은 최소 이만큼을 낸다(`1` 이 획 둘로 가장 적다).
-    assert!(
-        some >= 6 * 2 + 4,
-        "그려진 막대가 {some}뿐이다 — 숫자를 다 안 그렸다"
-    );
-}
-
-#[test]
-fn a_different_time_draws_a_different_number_of_strokes() {
-    // ⛔ 「무언가 그렸다」로 접지 않는다 — **받은 글자를** 그렸나를 잰다.
-    //    `11:11:11`(획 2×6) 과 `88:88:88`(획 7×6) 는 획 수가 정확히 갈린다.
-    let few = clock_strokes("11:11:11");
-    let many = clock_strokes("88:88:88");
-    assert_eq!(
-        many - few,
-        6 * (7 - 2),
-        "일곱 획 표대로 안 그렸다(1 은 획 둘 · 8 은 일곱): {few} vs {many}"
-    );
-}
-
-#[test]
-fn the_run_shaped_clock_still_paints_for_a_client_without_the_cap() {
-    // 대조군 — 네이티브를 안 받는 프레임(종전 런)은 종전대로 **글자**로 뜬다.
-    // 그래야 이 장치가 정본의 그림을 안 건드렸다고 말할 수 있다.
-    let painted = painted_after(vec![layout_one_pane(), run_clock_frame()], &[]);
-    assert!(
-        painted.iter().any(|t| t.contains("12:34:56")),
-        "격자 글자 시계가 안 떴다 — 네이티브 전환이 종전 경로를 깨뜨렸다: {painted:?}"
-    );
-}
-
-#[test]
-fn a_screen_on_top_hides_the_native_clock() {
-    // 판이 캔버스를 덮는 자리라, 시계가 그 위로 뚫고 나오면 안 된다(한/영 배지와 같은 판단).
-    let (mut view, tx, _sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(native_clock_frame("88:88:88")))).unwrap();
-    view.pump_headless();
-    assert!(!view.clock_faces().is_empty(), "판이 없을 때도 시계가 없다");
-    view.screens.open(Screen::Keys);
-    assert!(
-        view.clock_faces().is_empty(),
-        "판이 떠 있는데 시계가 그 위로 뚫고 나온다"
-    );
-}
-
-#[test]
-fn the_clock_faces_are_actually_handed_to_the_overlay() {
-    // ⛔ **「호출 제거」 뮤테이션을 잡는 자리다.** 위 오라클들은 값을 만드는 함수
-    //    (`clock_faces`)와 그리는 함수(`clock_rects`)를 각각 재는데, 그 둘을 **잇는 한
-    //    줄**을 지우면 화면에서 시계가 사라진 채로 전부 초록이다 — 이 저장소가 두 번
-    //    밟은 공허 통과가 정확히 그 모양이다.
-    //
-    //    ⚠ 씬에서 못 잰다: 헤드리스 글꼴은 칸 폭이 0 이라 `SplitterOverlay::paint` 가
-    //    오버레이를 통째로 건너뛴다(그 함수의 `cw <= 0.5` 가드). 그래서 남는 오라클은
-    //    **소스가 그 줄을 들고 있나**뿐이고, 그것을 이렇게 적어 둔다.
-    const VIEW: &str = include_str!("session_view.rs");
-    assert!(
-        VIEW.contains(".with_clocks(self.clock_faces())"),
-        "렌더가 시계 판을 오버레이에 안 넘긴다 — 그리는 함수가 멀쩡해도 화면에는 안 뜬다"
-    );
-    const OVERLAY: &str = include_str!("splitter.rs");
-    assert!(
-        OVERLAY.contains("self.paint_clock(origin, cw, ch, ctx);"),
-        "오버레이가 시계를 그리는 함수를 안 부른다"
-    );
-    assert!(
-        OVERLAY.contains("&& self.clocks.is_empty()"),
-        "그릴 것이 시계뿐일 때 오버레이가 일찍 빠져나간다 — 그러면 시계만 안 뜬다"
-    );
-}
-
-#[test]
-fn the_clock_reads_the_time_from_the_server_not_from_this_box() {
-    // ⛔ 클라가 제 시계를 읽으면 원격 세션에서 두 시각이 갈린다 — 그때 어느 쪽이
-    //    맞는지 알 길이 없다. 서버가 보낸 글자가 **그대로** 판에 실려야 한다.
-    let (mut view, tx, _sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(native_clock_frame("03:04:05")))).unwrap();
-    view.pump_headless();
-    let faces = view.clock_faces();
-    assert_eq!(faces.len(), 1, "패널 하나에 시계 하나가 아니다");
-    assert_eq!(faces[0].text, "03:04:05", "서버가 준 시각을 안 쓴다");
-}
-
-// ── 네이티브 달력(pytmux-460) ────────────────────────────────────────────────
-//
-// 시계와 갈리는 것 하나 — **per-client 상태가 왕복한다**. 그래서 재는 것도 하나 더 있다:
-// 단추를 누르면 **서버로 나가나**(큐 오라클)와, 되받은 `offset` 을 **그대로 그리나**.
-
-/// 달력이 실제로 그려지려면 **픽셀 자리**가 필요하다(패널 위에 얹는 위젯이라서).
-/// 제품에서는 자리표가 그 값을 주지만 헤드리스에는 창이 없어 자리표가 없다 — 그래서
-/// 오라클이 손으로 세운다. ⛔ 이 값을 안 세우면 위젯이 **정당하게** 안 그려지고,
-/// 그때 붉는 것은 제품이 아니라 오라클이다.
+/// 패널 위에 얹는 위젯은 **픽셀 자리**가 있어야 그려진다. 제품에서는 자리표가 그 값을
+/// 주지만 헤드리스에는 창이 없다 — 그래서 오라클이 손으로 세운다.
 fn measured(view: &mut SessionView) {
     view.note_cell_size(9., 18.);
     view.note_canvas_for_test(0., 40., 800., 600.);
 }
 
-/// 서버가 달력 상태를 실어 보내는 프레임.
-fn native_calendar_frame(offset: i64, title: &str, today: i64) -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_cells", "layer": "overlay",
-        "dim": [1], "runs": [], "zones": [], "keys": [],
-        "native": {"calendar": {"1": {
-            "offset": offset,
-            "title": title,
-            "heads": ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
-            "weeks": [[0, 0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11, 12]],
-            "today": today,
-        }}}
-    }))
-    .unwrap()
-}
+// ── 시계·달력은 서버가 준 글자를 격자에 찍는다(pytmux-1098) ─────────────────────
 
 #[test]
-fn the_native_calendar_paints_the_month_the_server_sent() {
-    // 양성 오라클 — 「없으면 안 뜬다」만 재면 배선이 통째로 빠져도 통과한다.
-    let plain = painted_after_setup(vec![layout_one_pane()], &[], measured);
-    assert!(
-        !plain.iter().any(|t| t == "2026-07"),
-        "달력을 안 켰는데 달 제목이 떴다"
-    );
-    let painted = painted_after_setup(
-        vec![layout_one_pane(), native_calendar_frame(-2, "2026-07", 0)],
-        &[],
-        measured,
-    );
-    assert!(
-        painted.iter().any(|t| t == "2026-07"),
-        "서버가 준 달이 안 떴다: {painted:?}"
-    );
-    for needle in ["Su", "Sa", "‹", "›"] {
-        assert!(
-            painted.iter().any(|t| t == needle),
-            "{needle:?} 가 안 떴다 — 요일 머리와 화살표는 이 위젯의 알맹이다"
-        );
-    }
-    // 이 달이 아닌 칸은 **빈 자리**다(정본과 같은 정보량 · 계획 §7 ②).
-    assert!(
-        painted.iter().any(|t| t == "12"),
-        "달 격자의 날짜가 안 떴다: {painted:?}"
-    );
-}
-
-#[test]
-fn a_different_offset_paints_a_different_month() {
-    // ⛔ 「무언가 그렸다」로 접지 않는다 — **받은 상태를** 그렸나를 잰다.
-    let july = painted_after_setup(
-        vec![layout_one_pane(), native_calendar_frame(-2, "2026-07", 0)],
-        &[],
-        measured,
-    );
-    let sept = painted_after_setup(
-        vec![layout_one_pane(), native_calendar_frame(0, "2026-09", 3)],
-        &[],
-        measured,
-    );
-    assert!(july.iter().any(|t| t == "2026-07"), "{july:?}");
-    assert!(sept.iter().any(|t| t == "2026-09"), "{sept:?}");
-    assert!(
-        !sept.iter().any(|t| t == "2026-07"),
-        "달을 바꿨는데 옛 제목이 남았다 — 상태를 안 읽고 그리고 있다"
-    );
-}
-
-#[test]
-fn a_screen_on_top_hides_the_native_calendar() {
-    let painted = painted_after_setup(
-        vec![layout_one_pane(), native_calendar_frame(0, "2026-09", 3)],
-        &[],
-        |view| {
-            measured(view);
-            view.screens.open(Screen::Keys);
-        },
-    );
-    assert!(
-        !painted.iter().any(|t| t == "2026-09"),
-        "판이 떠 있는데 달력이 그 위로 뚫고 나온다"
-    );
-}
-
-#[test]
-fn the_arrow_sends_the_name_the_server_gave_and_never_counts_months_itself() {
-    // ⛔ **이 이슈의 관문이다.** 단추는 「이전/다음」이라는 이름만 올리고, 몇 달인지는
-    //    서버가 정한다. 클라가 세면 상태가 두 벌이 되고 원격 보기·재접속에서 한쪽만
-    //    되돌아간다(플러그인 설계 §4.2).
-    let (mut view, tx, sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(native_calendar_frame(0, "2026-09", 3))))
-        .unwrap();
-    view.pump_headless();
-    for _ in 0..2 {
-        view.handle_action_for_test(ViewAction::OverlayAction {
-            name: "calendar",
-            pane: 1,
-            act: "prev",
-        });
-    }
-    view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    let asks: Vec<&Outgoing> = out
-        .iter()
-        .filter(|o| {
-            matches!(
-                o,
-                Outgoing::Command(Command::PluginOverlayAction { name, act, .. })
-                    if name == "calendar" && act == "prev"
-            )
-        })
-        .collect();
-    assert_eq!(asks.len(), 2, "`‹` 를 두 번 눌렀는데 나간 것이 {}: {out:?}", asks.len());
-    // ⛔ **클라가 스스로 그린 달이 없다** — 되받기 전에는 서버가 준 그대로다.
-    let painted = {
-        let faces = view.calendar_month_for_test(1);
-        faces.unwrap_or_default()
+fn the_clock_and_the_calendar_are_painted_as_the_text_the_server_sent() {
+    let frame = |x: u16, text: &str| -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "plugin_cells", "layer": "overlay", "dim": [1],
+            "runs": [{"x": x, "y": 1, "text": text, "style": {}}], "zones": [], "keys": []
+        }))
+        .unwrap()
     };
-    assert_eq!(
-        painted, "2026-09",
-        "단추를 눌렀다고 클라가 달을 혼자 넘겼다 — offset 은 서버 것이다"
-    );
-
-    // 서버가 되돌려준 상태로 그린다.
-    tx.send(LinkEvent::Message(Box::new(native_calendar_frame(-2, "2026-07", 0))))
-        .unwrap();
-    view.pump_headless();
-    assert_eq!(
-        view.calendar_month_for_test(1).unwrap_or_default(),
-        "2026-07",
-        "되받은 상태를 안 그린다"
-    );
-}
-
-#[test]
-fn the_calendar_widgets_are_actually_handed_to_the_frame() {
-    // ⛔ **「호출 제거」 뮤테이션을 잡는 자리다**(시계의 짝). 위 오라클들은 픽셀 자리를
-    //    손으로 세우고 재므로, 그 자리를 못 재는 프레임에서 위젯이 정당하게 빠지는 것과
-    //    **렌더가 아예 안 부르는 것**을 못 가른다.
-    const VIEW: &str = include_str!("session_view.rs");
-    assert!(
-        VIEW.contains("for overlay in self.calendar_overlays()"),
-        "렌더가 달력 위젯을 프레임에 안 넣는다 — 만드는 함수가 멀쩡해도 화면에는 안 뜬다"
-    );
+    for text in ["12:34:56", "< 2026-12 >"] {
+        let plain = painted_after(vec![layout_one_pane()], &[]);
+        assert!(!plain.iter().any(|t| t.contains(text)), "안 켰는데 떴다: {plain:?}");
+        let painted = painted_after(vec![layout_one_pane(), frame(2, text)], &[]);
+        assert!(painted.iter().any(|t| t.contains(text)), "글자가 안 떴다: {painted:?}");
+    }
 }
 
 // ── `debug-stats` — GUI 가 **제 런타임**을 재는 판(pytmux-457) ─────────────────

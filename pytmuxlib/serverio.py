@@ -729,7 +729,7 @@ class ServerIOMixin:
                 # An upstream status is never a local GUI focus message.
                 rs.pop(issue_focus.GUI_FIELD, None)
                 rs.pop(issue_focus.GUI_COMMAND, None)
-                if full and "native_overlay" in getattr(client, "caps", ()):
+                if full and not issue_focus.GUI_CAPS.isdisjoint(getattr(client, "caps", ())):
                     rs[issue_focus.GUI_COMMAND] = True
                 return rs
         win = sess.active_window
@@ -791,7 +791,8 @@ class ServerIOMixin:
             "disabled_plugins": [],
         }
         if full:
-            if client is not None and "native_overlay" in getattr(client, "caps", ()):
+            if client is not None and not issue_focus.GUI_CAPS.isdisjoint(
+                    getattr(client, "caps", ())):
                 msg[issue_focus.GUI_COMMAND] = True
             # 옛 관리 화면의 전체 개요 칸 — 위 `disabled_plugins` 와 같은 까닭으로 빈 목록
             # (R8 · S19 에서 걷는다). 구판 GUI 의 관리 화면은 빈 목록을 그린다.

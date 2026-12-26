@@ -14,6 +14,8 @@ from . import ipc, issue_pane_context as context, protocol
 REQUEST_TYPE = "issue-focus"
 GUI_COMMAND = "__pytmux_issue_focus_v1"
 GUI_FIELD = "_issue_focus_v1"
+#: 이 기능을 받는 GUI 의 광고. 둘째는 이 이름이 따로 없던 때의 GUI 다(pytmux-1098).
+GUI_CAPS = frozenset({"issue_focus", "native_overlay"})
 TIMEOUT = 8
 _TARGET_FIELDS = {
     "gid": 512, "registrationId": 160, "deviceId": 160,

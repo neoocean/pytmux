@@ -63,7 +63,8 @@ impl Core {
     pub(super) fn feature_status(&self, m: &mut Value, full: bool, client: ClientId) {
         let conn = self.hub.conns.iter().find(|c| c.id == client);
         if let Some(c) = conn.filter(|_| full) {
-            if c.has("native_overlay") {
+            // `native_overlay` 는 이 이름이 따로 없던 때의 GUI 다.
+            if c.has("issue_focus") || c.has("native_overlay") {
                 m[issue::focus::ACTION] = true.into();
             }
             if c.has("plugin_surface") {
