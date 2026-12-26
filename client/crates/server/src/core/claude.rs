@@ -55,6 +55,8 @@ pub struct PaneClaude {
     pub generation: u64,
     pub path: Option<PathBuf>,
     pub prompts: Option<Arc<Vec<String>>>,
+    /// 기록의 마지막 응답이 말한 `(모델 id, 입력 토큰)`. 화면이 말하지 않을 때 상태줄이 쓴다.
+    pub meta: Option<(String, u64)>,
     anchors: u64,
     asked: Option<f64>,
     pub tail: Option<String>,
@@ -620,12 +622,20 @@ impl Core {
         let name = a.path.as_ref().and_then(|p| p.file_name());
         c.t.transcript = name.map(|n| n.to_string_lossy().into_owned());
         (c.path, c.prompts) = (a.path, a.prompts);
+        let told = c.meta != a.meta;
+        c.meta = a.meta;
         if let Some(tail) = a.tail {
             c.tail = Some(tail.clone());
             self.to_watchers(a.key.0, "claude", &json!({"t": "claude", "pane": a.key.0, "tail": tail}));
         }
         if !same {
             self.hub.claude.poke(self.hub.core.now());
+        }
+        // 모델·컨텍스트가 바뀌었다 — 화면은 그대로라 스캔이 status 를 안 낸다. 여기서 낸다.
+        if told {
+            for s in self.session_ids() {
+                self.status_all(s, false);
+            }
         }
     }
 
@@ -700,14 +710,24 @@ impl Core {
         let active = win.and_then(|w| c.panes.get(&w.active_pane())).unwrap_or(&blank);
         let a = &active.t.s;
         let on = a.claude.is_some();
-        let model = a.model.as_ref().filter(|_| on);
+        // 화면 서명으로 굳힌 모델이 먼저이고, 못 봤으면 이 패널 기록의 마지막 응답이 말한 모델이다.
+        let meta = active.meta.as_ref().filter(|_| on);
+        let said = meta.and_then(|(id, _)| crate::features::claude::usage::model_from_id(id));
+        let model = a.model.as_ref().filter(|_| on).or(said.as_ref());
         let sonnet = model.is_some_and(|m| m.starts_with("sonnet"));
+        // 컨텍스트도 같다: 화면의 `ctx:N%` 가 먼저이고, 없으면 기록의 입력 토큰(`ctx:184k`)이다.
+        let seen = a.usage.as_ref().filter(|u| on && !u.is_empty());
+        let counted = meta.and_then(|(_, used)| crate::features::claude::usage::ctx_tokens_text(*used));
+        let usage = match seen {
+            Some(u) if u.starts_with("ctx") => Some(u),
+            _ => counted.as_ref().or(seen),
+        };
         let used = c.usage.value.as_ref();
         let pct = |key: &str, when: bool| percent(used, key).filter(|_| on && when);
         let age = used.map(|_| (usagefetch::wall() - c.usage.at).max(0.0) as i64);
         let mut m = json!({
             "panes_claude": rows, "claude_active": on,
-            "claude_usage": a.usage.as_ref().filter(|u| on && !u.is_empty()),
+            "claude_usage": usage,
             "tok5h_pct": pct("session", !sonnet), "week_sonnet_pct": pct("week_sonnet", sonnet),
             "tok7d_pct": pct("week_all", !sonnet).map(|p| p.clamp(0, 100)),
             "claude_warn": a.warn, "claude_warn_kind": a.warn_kind, "claude_warn_n": a.warn_n,

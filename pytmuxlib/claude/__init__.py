@@ -727,7 +727,7 @@ def server_status(server, sess, win, msg, full):
     # Sonnet 사용 비율만 표시, 5h 는 숨김). 둘은 상호배타(한쪽만 채움) — 클라가
     # 받은 쪽으로 라벨('%/5h' vs '%/주(Sonnet)')한다.
     _is_sonnet = bool(ap and ap._claude
-                      and (ap._claude_model or "").startswith("sonnet"))
+                      and (server._model_text(ap) or "").startswith("sonnet"))
     if _is_sonnet:
         msg["tok5h_pct"] = None
         msg["week_sonnet_pct"] = server._week_sonnet_pct(ap)
@@ -752,7 +752,7 @@ def server_status(server, sess, win, msg, full):
                             if uts is not None else None)
     # (usage_shown_seq = 인패널 /usage 자동 팝업 신호는 2026-06-17 제거 — §3.9)
     # M14c: 활성 패널 모델 배지(없으면 None) + 계정 식별자.
-    msg["claude_model"] = (ap._claude_model
+    msg["claude_model"] = (server._model_text(ap)
                            if ap and ap._claude else None)
     msg["claude_account"] = ap._claude_account if ap else None
     # footer 전체 표시용 비별칭 계정(폭 충분 시 전체, 아니면 클라가 별칭으로 폴백).

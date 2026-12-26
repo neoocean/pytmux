@@ -97,7 +97,7 @@
   },
   {
    "name": "ime-autoswitch-mode",
-   "desc": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)",
+   "desc": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 on)",
    "cat": "설정/기타"
   },
   {

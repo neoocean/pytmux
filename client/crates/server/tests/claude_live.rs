@@ -358,6 +358,68 @@ fn a_restored_tab_with_a_fixed_name_keeps_it_when_claude_comes_back() {
 }
 
 /// 사용자가 편집기로 저장해 둔 규칙 — 정제하면 모양이 바뀌는 줄(양끝 공백 · 모르는 칸)을 섞었다.
+/// 화면에 모델 서명도 `ctx:N%` 도 없는 Claude(전체화면 Claude 가 그렇다 · pytmux-1107): 상태줄의 모델과
+/// 컨텍스트는 그 패널 기록의 마지막 응답에서 온다 — 그리고 기록이 자라면 화면이 그대로여도 따라 바뀐다.
+#[test]
+fn a_claude_that_names_nothing_on_screen_gets_its_model_and_context_from_the_record() {
+    use server::features::claude::transcript;
+    use std::io::Write as _;
+    let screen = "\x1b[H\x1b[J⏺ ready\r\n\r\n────────────\r\n❯ \r\n────────────\r\n  ? for shortcuts\x1b[4;3H";
+    let said = |model: &str, read: u64| {
+        let usage = json!({"input_tokens": 12, "cache_creation_input_tokens": 3000, "cache_read_input_tokens": read, "output_tokens": 9});
+        json!({"type": "assistant", "message": {"model": model, "usage": usage, "content": [{"type": "text", "text": "답"}]}}).to_string()
+    };
+    let s = Server::prepared("cm", false, |home| {
+        let (bin, shown) = (home.join("bin"), home.join("shown"));
+        std::fs::write(&shown, screen).unwrap();
+        script(
+            &bin,
+            &format!("@echo off\r\nchcp 65001 >nul\r\ntype {}\r\nset /p A=\r\n", shown.display()),
+            &format!("cat {}; read A", shown.display()),
+        );
+        vec![("PATH", only(&bin)), ("PYTMUX_SHELL_INTEGRATION", "0".into())]
+    });
+    let home = s.state("").parent().unwrap().to_owned();
+    let mut c = s.attach();
+    // 기록 폴더의 이름은 패널 셸의 작업 폴더에서 나온다 — 서버가 보는 그 값을 그대로 쓴다.
+    let name = if cfg!(windows) { "cmd.exe" } else { "sh" };
+    // 셸이 막 뜬 순간에는 작업 폴더를 아직 못 읽을 수 있다(부하에서 실측) — 읽힐 때까지 기다린다.
+    let shell_cwd = || below(s.pid(), name).and_then(pty::proc::process_cwd);
+    // 읽힌 그 값을 쥔다 — 한 번 읽혔다고 다음 읽기가 되는 것은 아니다(부하에서 두 번째 읽기가 비었다).
+    let seen = std::cell::RefCell::new(None);
+    wait("패널 셸의 작업 폴더를 못 읽었다", &s, || {
+        *seen.borrow_mut() = shell_cwd();
+        seen.borrow().is_some()
+    });
+    let cwd: std::path::PathBuf = seen.into_inner().expect("셸의 작업 폴더");
+    let logs = transcript::project_dir_for(&cwd.to_string_lossy(), &home.join("claude/projects"));
+    std::fs::create_dir_all(&logs).unwrap();
+    let ask = json!({"type": "user", "cwd": cwd, "message": {"content": "hi"}}).to_string();
+    let record = logs.join("s1.jsonl");
+    std::fs::write(&record, format!("{ask}\n{}\n", said("claude-fable-5-2", 181_309))).unwrap();
+    c.type_line("claude");
+    let badges = |m: &Value| -> Vec<(String, String)> {
+        let all = m["plugin_badges"].as_array().into_iter().flatten();
+        all.filter_map(|b| Some((b["kind"].as_str()?.to_owned(), b["text"].as_str()?.to_owned()))).collect()
+    };
+    let shows = |model: &'static str, ctx: &'static str| {
+        move |m: &Value| m["t"] == "status" && m["claude_model"] == model && m["claude_usage"] == ctx
+    };
+    let st = c.until(shows("fable-5.2", "ctx:184k"));
+    // 호출부까지: 클라가 그리는 것은 `plugin_badges` 다. 모델이 컨텍스트 앞이다.
+    let drawn = badges(&st);
+    assert_eq!(&drawn[..2], [("model".into(), "fable-5.2".into()), ("ctx".into(), "ctx:184k".into())], "{st}");
+
+    // 화면은 그대로인데 기록이 자랐다(모델을 바꿨고 컨텍스트가 줄었다).
+    let mut out = std::fs::File::options().append(true).open(&record).unwrap();
+    writeln!(out, "{}", said("claude-haiku-4-5-20251001", 40_488)).unwrap();
+    drop(out);
+    let st = c.until(shows("haiku-4.5", "ctx:44k"));
+    assert!(badges(&st).contains(&("ctx".into(), "ctx:44k".into())), "{st}");
+    assert!(!s.log().contains("Panic:"), "{}", s.log());
+    s.stop();
+}
+
 fn rules(home: &Path) -> Value {
     json!([{"host": "", "os": "", "path": home, "keyword": "app"}, {"path": " ~/x ", "keyword": " y ", "note": 1}])
 }

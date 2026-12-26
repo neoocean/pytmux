@@ -159,6 +159,41 @@ pub fn model(text: &str) -> Option<String> {
     model_with(model_rx(), text, false)
 }
 
+/// 기록의 `message.model`(API 모델 id) → 상태줄 표기(정본 `claude_model_from_id` · pytmux-1107).
+/// `claude-fable-5-2` → `fable-5.2`. 꼬리의 날짜(`-20250929`)와 표식(`[1m]`)은 이름이 아니라서 뗀다.
+pub fn model_from_id(id: &str) -> Option<String> {
+    if !id.starts_with("claude-") {
+        return None;
+    }
+    let mut name: Vec<char> = id.chars().take(64).collect();
+    loop {
+        let n = name.len();
+        let dated = n > 9 && name[n - 9] == '-' && name[n - 8..].iter().all(char::is_ascii_digit);
+        let open = name.iter().rposition(|c| *c == '[');
+        let tagged = name.last() == Some(&']')
+            && open.is_some_and(|i| n - i - 2 <= 16 && !name[i + 1..n - 1].contains(&']'));
+        match (dated, tagged, open) {
+            (true, ..) => name.truncate(n - 9),
+            (_, true, Some(i)) => name.truncate(i),
+            _ => break,
+        }
+    }
+    model(&name.into_iter().collect::<String>())
+}
+
+/// 컨텍스트에 실린 토큰 수 → `ctx:184k` · `ctx:1.2M`(정본 `ctx_tokens_text`). 0 이면 `None`.
+/// 퍼센트가 아니다 — 창 크기는 기록에 없다.
+pub fn ctx_tokens_text(tokens: u64) -> Option<String> {
+    match tokens {
+        0 => None,
+        t if t >= 999_500 => {
+            let tenths = (t + 50_000) / 100_000;
+            Some(format!("ctx:{}.{}M", tenths / 10, tenths % 10))
+        }
+        t => Some(format!("ctx:{}k", ((t + 500) / 1000).max(1))),
+    }
+}
+
 /// 화면이 **지금 모델이라고 밝힌** 자리의 이름만. 라이브 화면을 읽을 때 쓴다.
 pub fn model_badge(text: &str) -> Option<String> {
     model_with(model_rx(), text, true)

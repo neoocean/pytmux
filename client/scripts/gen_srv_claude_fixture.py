@@ -384,6 +384,44 @@ def turn_logs(root, turns):
     return out
 
 
+def metas(turns, claude):
+    """기록의 마지막 응답이 말한 모델·컨텍스트(pytmux-1107). 화면이 말하지 않을 때 상태줄이 쓰는 값이다."""
+    def said(model, sidechain=False, **usage):
+        ev = {"type": "assistant", "message": {"model": model, "usage": usage, "content": [{"type": "text", "text": "답"}]}}
+        if sidechain:
+            ev["isSidechain"] = True
+        return json.dumps(ev, ensure_ascii=False)
+
+    ask = json.dumps({"type": "user", "message": {"content": "질문"}})
+    logs = [
+        [ask],
+        [said("claude-fable-5-2", input_tokens=12, cache_creation_input_tokens=3000, cache_read_input_tokens=181309, output_tokens=900)],
+        [ask, said("claude-opus-4-8", input_tokens=4), said("claude-haiku-4-5-20251001", input_tokens=1500, cache_read_input_tokens=0)],
+        # 서브에이전트·합성 응답·깨진 값은 직전 값을 못 바꾼다.
+        [ask, said("claude-sonnet-5", cache_read_input_tokens=999499), said("claude-haiku-4-5", True, input_tokens=77),
+         said("<synthetic>", input_tokens=0, output_tokens=0), said("claude-opus-5", input_tokens="많다", cache_read_input_tokens=-5),
+         json.dumps({"type": "assistant", "message": {"model": "claude-opus-5", "content": []}}),
+         json.dumps({"type": "assistant", "message": {"model": 7, "usage": {"input_tokens": 9}, "content": []}}), "{broken"],
+        [said("claude-opus-4-8[1m]", input_tokens=2, cache_read_input_tokens=1234565)],
+        [said("gpt-oss", input_tokens=50000)],
+        [said("claude-opus-5", input_tokens=True, cache_creation_input_tokens=2.5, cache_read_input_tokens=640)],
+    ]
+    out = []
+    for lines in logs:
+        p = turns.TurnParser()
+        p.feed_lines(lines)
+        m = p.meta
+        out.append({"lines": lines, "meta": list(m) if m else None,
+                    "model": claude.claude_model_from_id(m[0]) if m else None,
+                    "ctx": claude.ctx_tokens_text(m[1]) if m else None})
+    ids = ["claude-fable-5-2", "claude-opus-4-8", "claude-haiku-4-5-20251001", "claude-3-5-sonnet-20241022", "claude-opus-4-8[1m]",
+           "claude-sonnet-5-20270101[1m]", "claude-opus-5[1m]-20270101", "claude-opus-5[]", "claude-opus-5[" + "x" * 17 + "]",
+           "claude-opus-5-2027010", "claude-", "claude-zebra-9", "<synthetic>", "opus-5", "", "Claude-opus-5"]
+    counts = [0, 1, 499, 500, 1499, 1500, 184321, 999499, 999500, 1049999, 1050000, 1234567, 19950000]
+    return {"logs": out, "ids": [[i, claude.claude_model_from_id(i)] for i in ids],
+            "counts": [[n, claude.ctx_tokens_text(n)] for n in counts]}
+
+
 def encodes(transcript):
     trees = [[[10, 1, "zsh"], [11, 10, "node"], [12, 11, "Claude"], [13, 1, "claude"]], [[2, 1, "x"], [1, 2, "y"]], [[5, 1, "vim"], [6, 5, "claude.exe"], [7, 1, "claude"]], []]
     return {"names": [[p, transcript.encode_project_name(p)] for p in (
@@ -547,7 +585,8 @@ def main():
     from pytmuxlib.nativescreen import NativeScrollbackScreen
     _write(args.out, "panels.json", {"zones": zones(root, claude, footerzones), "badges": badges(i18n, statusbadges),
                                      "specs": specs(root, i18n, screenspec, detail), "pane": pane_state(panestate)})
-    _write(args.out, "records.json", {"turns": turn_logs(root, turns), "paths": encodes(transcript), "api": usage_api(usageapi)})
+    _write(args.out, "records.json", {"turns": turn_logs(root, turns), "paths": encodes(transcript), "api": usage_api(usageapi),
+                                      "meta": metas(turns, claude)})
     _write(args.out, "blocks.json", blocks(claude, promptblocks, NativeScrollbackScreen, line_text))
 
 

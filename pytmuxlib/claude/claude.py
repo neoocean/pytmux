@@ -483,6 +483,36 @@ def claude_model_badge(text):
     return f"{fam}-{ver.replace('-', '.')}" if ver else fam
 
 
+# ---- 화면이 말하지 않을 때의 출처: 이 패널의 세션 기록(pytmux-1107) ----
+# 전체화면 Claude(`tui: fullscreen`)처럼 화면에 모델 서명도 `ctx:N%` 도 없는 세션에서는 상태줄에
+# 한도 배지만 남았다(제보 2026-12-26). 그때는 이 패널의 기록 파일 마지막 응답이 말하는 것을 쓴다:
+# `message.model`(API 모델 id)과 `message.usage`(그 호출에 실린 입력 토큰 = 지금 컨텍스트).
+# ⛔ 세거나 쌓지 않는다 — 마지막 한 건을 읽을 뿐이다(토큰 회계는 pytmux-885 에서 걷었다).
+# id 꼬리의 날짜(`-20250929`)와 표식(`[1m]`)은 이름이 아니라서 뗀다.
+_MODEL_ID_TAIL_RE = re.compile(r"(?:-\d{8}|\[[^\]]{0,16}\])+$")
+
+
+def claude_model_from_id(model_id):
+    """API 모델 id → 상태줄 표기. `claude-fable-5-2` → `fable-5.2`, `claude-haiku-4-5-20251001`
+    → `haiku-4.5`. Claude 의 id 가 아니면(`<synthetic>` 등) None."""
+    if not isinstance(model_id, str) or not model_id.startswith("claude-"):
+        return None
+    return claude_model(_MODEL_ID_TAIL_RE.sub("", model_id[:64]))
+
+
+def ctx_tokens_text(tokens):
+    """컨텍스트에 실린 토큰 수 → `ctx:184k` · `ctx:1.2M`. 0 이하나 수가 아니면 None.
+
+    ⚠ 퍼센트가 아니다 — 창 크기(200k · 1M)는 기록에 없어서 비율을 지으면 거짓이 된다. 화면이
+    `ctx:N%` 를 보이면 그쪽이 이긴다(`servermixin._usage_text`)."""
+    if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens <= 0:
+        return None
+    if tokens >= 999_500:
+        tenths = (tokens + 50_000) // 100_000
+        return f"ctx:{tenths // 10}.{tenths % 10}M"
+    return f"ctx:{max(1, (tokens + 500) // 1000)}k"
+
+
 # (배지 문자열에서 컨텍스트 윈도우 토큰 수를 뽑던 `ctx_window_tokens` 는 세션 토큰 누계로
 #  짓던 근사 `ctx:~N%` 의 분모였다 — 그 근사와 함께 pytmux-885 에서 걷었다.)
 

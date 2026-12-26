@@ -73,6 +73,28 @@ fn turns_group_the_same_way_however_the_file_grows() {
     }
 }
 
+/// 화면이 말하지 않을 때 상태줄이 쓰는 값: 기록의 마지막 응답이 말한 모델·컨텍스트(pytmux-1107).
+#[test]
+fn the_last_answer_names_the_model_and_the_context() {
+    use server::features::claude::usage::{ctx_tokens_text, model_from_id};
+    let fx = &fixture()["meta"];
+    assert!(arr(&fx["logs"]).iter().any(|c| !c["meta"].is_null()), "픽스처가 비었다");
+    for (n, c) in arr(&fx["logs"]).iter().enumerate() {
+        let whole: String = arr(&c["lines"]).iter().map(|ln| format!("{}\n", text(ln))).collect();
+        let mut p = TurnParser::default();
+        p.feed(&whole);
+        assert_eq!(json!(p.meta()), c["meta"], "기록 {n}");
+        assert_eq!(json!(p.meta().and_then(|m| model_from_id(&m.0))), c["model"], "모델 {n}");
+        assert_eq!(json!(p.meta().and_then(|m| ctx_tokens_text(m.1))), c["ctx"], "컨텍스트 {n}");
+    }
+    for c in arr(&fx["ids"]) {
+        assert_eq!(json!(model_from_id(text(&c[0]))), c[1], "{}", c[0]);
+    }
+    for c in arr(&fx["counts"]) {
+        assert_eq!(json!(ctx_tokens_text(c[0].as_u64().unwrap())), c[1], "{}", c[0]);
+    }
+}
+
 #[test]
 fn a_shrunk_file_is_read_again_and_a_missing_one_keeps_the_last_answer() {
     let dir = Dir::new("shrink");

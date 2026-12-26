@@ -247,6 +247,13 @@ _REMOTE_RELAY_ACTIONS = set(_RELAY_ACTIONS_BEFORE_CAPS) | {
     # close-tab(pytmux-1113): 원격 탭의 앱·셸까지 **원격 서버가** 끝내고 닫는다. 종전에는 거부였다
     # (pytmux-722 의 첫 구현이 로컬 한정). `remote_detach` 는 숨김일 뿐이라 갈음이 못 된다.
     "close_window",
+    # 시계·달력 오버레이(pytmux-1108 · 사용자 요청 2026-12-26): 원격 탭을 보는 동안 시각·날짜를
+    # 눌러도 아무 일이 없었다 — 명령이 로컬 표로 떨어져 로컬 클라 상태에만 적히고, 그림은 «원격
+    # 보기 중에는 안 그린다»(`serverio._plugin_cells_frame`) 로 버려졌다. 패널 자리를 아는 것은
+    # 상류라 **상류가 그린다**: 켜기·끄기와 달력의 ‹ › 를 그대로 넘기고, 상류가 링크에게 보내는
+    # `plugin_cells` 는 `_remote_reader` 가 보는 클라에게 그대로 전달한다(Claude footer 클릭존이
+    # 이미 타는 길). 시각은 상류 서버의 시계다.
+    "plugin_overlay", "plugin_overlay_action",
 }
 
 

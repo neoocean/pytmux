@@ -133,11 +133,30 @@ pub struct TurnParser {
     dropped: usize,
     /// 결과를 기다리는 도구: id → (버린 것까지 센 턴 번호, 도구 번호).
     pending: HashMap<String, (usize, usize)>,
+    /// 마지막 응답이 말한 `(모델 id, 그 호출의 입력 토큰)`. 상태줄이 화면에서 못 읽을 때 쓴다.
+    meta: Option<(String, u64)>,
 }
 
 impl TurnParser {
     pub fn turns(&self) -> &[Turn] {
         &self.turns
+    }
+
+    pub fn meta(&self) -> Option<&(String, u64)> {
+        self.meta.as_ref()
+    }
+
+    /// 이 응답의 모델과 입력 토큰(새 입력 + 캐시 쓰기 + 캐시 읽기). 마지막 것만 남는다.
+    fn note_usage(&mut self, message: &Value) {
+        let (Some(model), Some(usage)) = (text_of(message.get("model")), message.get("usage")) else {
+            return;
+        };
+        let keys = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+        let used: u64 = keys.iter().filter_map(|k| usage.get(*k)?.as_u64()).sum();
+        // `<synthetic>` 응답은 0 이다 — 직전 값을 지킨다.
+        if used > 0 {
+            self.meta = Some((model.to_owned(), used));
+        }
     }
 
     /// 완성된 JSONL 줄들. 턴 목록이 바뀌었으면 참. 깨진 줄은 그 줄만 건너뛴다.
@@ -169,7 +188,10 @@ impl TurnParser {
         let content = message.get("content");
         match text_of(ev.get("type")) {
             Some("user") => self.user(ev, content),
-            Some("assistant") => self.assistant(content),
+            Some("assistant") => {
+                self.note_usage(message);
+                self.assistant(content)
+            }
             _ => false,
         }
     }
@@ -318,6 +340,10 @@ impl TurnFile {
 
     pub fn turns(&self) -> &[Turn] {
         self.parser.turns()
+    }
+
+    pub fn meta(&self) -> Option<&(String, u64)> {
+        self.parser.meta()
     }
 
     /// 새로 적힌 것을 읽는다(블로킹). 턴 목록이 바뀌었으면 참. 파일이 줄었으면 처음부터 다시 묶는다.

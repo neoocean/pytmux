@@ -120,7 +120,7 @@
   ["clock-mode", "현재 패널을 큰 시계로 덮기(토글, 패널 클릭/Shift+ESC 로 닫기)", "설정/기타"],
   ["open-clock", "현재 패널에 큰 시계 표시(이미 떠 있으면 유지)", "설정/기타"],
   ["close-clock", "현재 패널의 큰 시계 닫기", "설정/기타"],
-  ["ime-autoswitch-mode", "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)", "설정/기타"],
+  ["ime-autoswitch-mode", "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 on)", "설정/기타"],
   ["ime-indicator", "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글", "설정/기타"],
   ["ime-autoswitch", "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 [on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 on)", "설정/기타"],
   ["ncd", "디렉토리 트리(Norton Change Directory 풍) — 루트→cwd 펼침·↑↓ 탐색·타이핑 찾기·Enter cd·⇧Enter/^O 새 패널(별칭 nc)", "탐색"],

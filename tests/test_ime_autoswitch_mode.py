@@ -96,7 +96,16 @@ async def test_server_option_defaults_and_roundtrips():
     ime.server_opts_init(server, {})
     status = {}
     ime.server_status(server, None, None, status, True)
-    assert status["ime_autoswitch_mode"] == "off"
+    # 저장된 값이 없으면 켜져 있다(pytmux-1110) — 낱말 교정(`ime_autoswitch`)도 함께 on 이다.
+    assert status["ime_autoswitch_mode"] == "on"
+    assert status["ime_autoswitch"] == "on"
+    # 저장된 `off` 는 기본값이 덮지 않는다.
+    action, args = ime.plugin_command_action("ime-autoswitch-mode", ["off"])
+    assert ime.server_command(server, None, None, action, args) == "broadcast"
+    saved = ime.server_opts_serialize(server)
+    assert saved["ime_autoswitch_mode"] == "off"
+    ime.server_opts_init(server, {"plugin_opts": saved})
+    assert server.ime_autoswitch_mode == "off"
     action, args = ime.plugin_command_action("ime-autoswitch-mode", ["on"])
     assert ime.server_command(server, None, None, action, args) == "broadcast"
     saved = ime.server_opts_serialize(server)

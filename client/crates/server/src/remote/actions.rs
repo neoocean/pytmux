@@ -42,7 +42,7 @@ pub const RELAY_BEFORE_CAPS: &[&str] = &[
 ];
 
 /// 광고 뒤에 더한 중계 action. 광고로 안다고 밝힌 상류에게만 간다.
-pub const RELAY_ADDED: &[&str] = &[IME_FIX, "close_window"];
+pub const RELAY_ADDED: &[&str] = &[IME_FIX, "close_window", "plugin_overlay", "plugin_overlay_action"];
 
 /// 한/영 교정. 사용자의 스페이스를 싣고 있어서, 못 보내면 알림이 아니라 거절 바이트로 떨어진다.
 pub const IME_FIX: &str = "ime-fix";

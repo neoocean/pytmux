@@ -44,7 +44,7 @@ from . import oskbd
 i18n.register({
     "ko": {"cmd.ime-autoswitch": "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 "
                                  "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 on)",
-           "cmd.ime-autoswitch-mode": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)",
+           "cmd.ime-autoswitch-mode": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 on)",
            "cmd.ime-indicator": "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글",
            "ime.autoswitch.os_unavailable": "OS 입력 모드를 전환할 수 없습니다",
            "ime.autoswitch.now": "한/영 자동 전환: {mode}",
@@ -52,7 +52,7 @@ i18n.register({
            "ime.autoswitch.now_claude": "한/영 자동 전환: claude (Claude Code 패널에서만 켜짐)"},
     "en": {"cmd.ime-autoswitch": "IME auto-switch — correct words typed with the wrong keyboard layout when you type a space or . , ? ! "
                                  "[on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default on)",
-           "cmd.ime-autoswitch-mode": "Switch the OS input mode after a word correction [on|off] (default off)",
+           "cmd.ime-autoswitch-mode": "Switch the OS input mode after a word correction [on|off] (default on)",
            "cmd.ime-indicator": "Toggle the IME status badge at the right end of the cursor row in the active pane",
            "ime.autoswitch.os_unavailable": "Could not switch the OS input mode",
            "ime.autoswitch.now": "IME auto-switch: {mode}",
@@ -139,13 +139,15 @@ def server_opts_init(server, opts):
     from .cmdmap import AUTOSWITCH_MODES
     mode = po.get("ime_autoswitch", "on")
     server.ime_autoswitch = mode if mode in AUTOSWITCH_MODES else "off"
-    server.ime_autoswitch_mode = "on" if po.get("ime_autoswitch_mode") == "on" else "off"
+    # 교정 뒤 OS 입력 모드 전환 — 저장된 값이 없으면 `on`(pytmux-1110 · 사용자 결정 2026-12-26).
+    # 저장된 `off` 는 그대로 따른다(위 `ime_autoswitch` 와 같은 규칙).
+    server.ime_autoswitch_mode = "off" if po.get("ime_autoswitch_mode") == "off" else "on"
 
 
 def server_opts_serialize(server):
     return {"ime_show": bool(getattr(server, "ime_show", True)),
             "ime_autoswitch": getattr(server, "ime_autoswitch", "on"),
-            "ime_autoswitch_mode": getattr(server, "ime_autoswitch_mode", "off")}
+            "ime_autoswitch_mode": getattr(server, "ime_autoswitch_mode", "on")}
 
 
 def server_status(server, sess, win, msg, full):
@@ -154,7 +156,7 @@ def server_status(server, sess, win, msg, full):
     if full:
         msg["ime_show"] = bool(getattr(server, "ime_show", True))
         msg["ime_autoswitch"] = getattr(server, "ime_autoswitch", "on")
-        msg["ime_autoswitch_mode"] = getattr(server, "ime_autoswitch_mode", "off")
+        msg["ime_autoswitch_mode"] = getattr(server, "ime_autoswitch_mode", "on")
 
 
 def next_autoswitch(cur, value):

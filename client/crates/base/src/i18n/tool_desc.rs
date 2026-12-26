@@ -82,7 +82,7 @@ pub static EN: &[(&str, &str)] = &[
     ),
     (
         "ime-autoswitch-mode",
-        "Switch the OS input mode after a word correction [on|off] (default off)",
+        "Switch the OS input mode after a word correction [on|off] (default on)",
     ),
     (
         "ime-indicator",

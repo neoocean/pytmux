@@ -118,7 +118,7 @@ _CLOCK = [
     ("close-clock", "현재 패널의 큰 시계 닫기", "설정/기타"),
 ]
 _IME = [
-    ("ime-autoswitch-mode", "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)", "설정/기타"),
+    ("ime-autoswitch-mode", "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 on)", "설정/기타"),
     ("ime-indicator", "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글", "설정/기타"),
     ("ime-autoswitch", "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 "
                        "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · "

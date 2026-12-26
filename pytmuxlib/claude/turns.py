@@ -140,6 +140,9 @@ class TurnParser:
     def __init__(self):
         self.turns: list[Turn] = []
         self._pending: dict[str, Tool] = {}
+        # 마지막 응답이 말한 `(모델 id, 그 호출의 입력 토큰)` — 상태줄이 화면에서 못 읽을 때 쓴다
+        # (pytmux-1107). 서브에이전트 대화는 이 패널의 컨텍스트가 아니라서 안 본다.
+        self.meta = None
 
     # ---- 입력 ----
     def feed_lines(self, lines) -> bool:
@@ -177,8 +180,22 @@ class TurnParser:
         if kind == "user":
             return self._user(ev, content)
         if kind == "assistant":
+            self._note_usage(message)
             return self._assistant(content)
         return False
+
+    def _note_usage(self, message):
+        """이 응답의 모델과 입력 토큰(새 입력 + 캐시 쓰기 + 캐시 읽기)을 적어 둔다. 마지막 것만 남는다."""
+        model, usage = message.get("model"), message.get("usage")
+        if not isinstance(model, str) or not isinstance(usage, dict):
+            return
+        used = 0
+        for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+            v = usage.get(key)
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                used += v
+        if used > 0:                     # `<synthetic>` 응답은 0 이다 — 직전 값을 지킨다
+            self.meta = (model, used)
 
     def _user(self, ev, content) -> bool:
         if ev.get("isMeta") is True:

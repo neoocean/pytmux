@@ -32,7 +32,7 @@ from .claude import (claude_account, claude_account_full,
                      claude_auto_yes_ready, claude_box_holds_cursor,
                      claude_select_panel,
                      claude_managed_settings_yes,
-                     claude_model_badge,
+                     claude_model_badge, claude_model_from_id, ctx_tokens_text,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
                      claude_interrupted, claude_running_tokens, claude_state,
                      claude_usage, claude_welcome)
@@ -1313,6 +1313,9 @@ class ServerClaudeMixin:
                 # 기록은 PTY 출력이 멎은 뒤에도 자란다.
                 if p._claude:
                     self._xc_refresh_prompt_anchors(p)
+                if getattr(p, "_xc_meta_dirty", False):
+                    p._xc_meta_dirty = False
+                    changed = True
                 # 출력이 멎어도 완료·헤더·프롬프트·모델의 확정과 경고 해제는 진행한다.
                 pending = ((p._was_busy and p._claude == "idle"
                             and p._idle_frames < _DONE_IDLE_FRAMES)
@@ -1496,7 +1499,23 @@ class ServerClaudeMixin:
         회계와 함께 걷었다 — 시나리오 §2.1 «화면에서만 읽는다».)"""
         if p is None:
             return None
-        return p._claude_usage or None
+        seen = p._claude_usage or None
+        if seen and seen.startswith("ctx"):
+            return seen
+        # 화면에 컨텍스트 글이 없다(전체화면 Claude 등 · pytmux-1107) — 이 패널 기록의 마지막 응답이
+        # 실은 입력 토큰을 보인다(`ctx:184k`). 퍼센트가 아니다: 창 크기는 기록에 없다.
+        meta = getattr(p, "_xc_meta", None)
+        return (ctx_tokens_text(meta[1]) if meta else None) or seen
+
+    def _model_text(self, p):
+        """상태줄 모델 — 화면 서명으로 굳힌 값이 먼저이고, 한 번도 못 봤으면 이 패널 기록의 마지막
+        응답이 말한 모델이다(pytmux-1107). 그림자 프로브의 모델은 끌어오지 않는다(pytmux-910)."""
+        if p is None:
+            return None
+        if p._claude_model:
+            return p._claude_model
+        meta = getattr(p, "_xc_meta", None)
+        return claude_model_from_id(meta[0]) if meta else None
 
     def _tok5h_pct(self, p, _total=None):
         """세션(5h) 한도 근접도 %(int)|None — **실측만**(S6 T3).
@@ -1807,6 +1826,10 @@ class ServerClaudeMixin:
             pane._xc_anchor_file = None
             pane._xc_anchor_next = 0
             promptblocks.set_anchor_prompts(pane, None)
+            # 다른 기록 = 다른 세션이다. 옛 세션의 모델·컨텍스트를 끌고 가지 않는다(pytmux-1107).
+            if getattr(pane, "_xc_meta", None) is not None:
+                pane._xc_meta = None
+                pane._xc_meta_dirty = True
         pane._xc_path = new_path
         # 첫 제출 때 파일이 생기는 경우를 위해 경로가 없으면 더 일찍 재시도한다.
         pane._xc_resolve_n = _XC_RESOLVE_FRAMES if new_path else 4
@@ -1848,6 +1871,11 @@ class ServerClaudeMixin:
             if (getattr(pane, "_xc_anchor_file", None) is turnfile
                     and self._pane_shell_pid(pane) == pid):
                 promptblocks.set_anchor_prompts(pane, prompts)
+                # 마지막 응답의 모델·컨텍스트(pytmux-1107) — 바뀌었으면 다음 스캔이 status 를 낸다.
+                meta = turnfile.parser.meta
+                if meta != getattr(pane, "_xc_meta", None):
+                    pane._xc_meta = meta
+                    pane._xc_meta_dirty = True
 
         future.add_done_callback(apply)
 

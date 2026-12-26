@@ -472,3 +472,103 @@ def test_the_declared_zone_is_what_the_canon_lights_up():
     got = _mod().badges({"claude_active": True, "claude_model": "opus-5", "claude_usage": "ctx:1%",
                          "tok5h_pct": 1, "claude_warn": "⚠ x"})
     assert {b["kind"] for b in got if b.get("zone")} == {"ctx", "usage"}, got
+
+
+# ── pytmux-1107: 화면이 모델·컨텍스트를 말하지 않는 Claude(전체화면 Claude) ─────────────────
+#
+# 제보(2026-12-26): 상태줄에 한도 배지 하나만 있었다. 모델과 컨텍스트는 화면 글자에서만 읽는데
+# 그 화면에는 모델 서명도 `ctx:N%` 도 없다. 그때는 그 패널 기록의 마지막 응답이 말하는 것을 쓴다.
+#
+# 되돌리면 실패해야 하는 오라클(손으로 확인):
+#   · `_model_text` 의 기록 폴백을 지우면 → …gets_its_model_and_context_from_the_record(모델)
+#   · `_usage_text` 의 기록 폴백을 지우면 → 같은 시험(ctx)
+#   · `_scan_claude` 의 `_xc_meta_dirty` 를 지우면 → 같은 시험(«기록이 자랐다» — status 가 안 나간다)
+#   · 화면 우선을 뒤집으면 → test_what_the_screen_says_wins_over_the_record
+
+def _said(model, read):
+    import json
+    usage = {"input_tokens": 12, "cache_creation_input_tokens": 3000,
+             "cache_read_input_tokens": read, "output_tokens": 9}
+    return json.dumps({"type": "assistant", "message": {
+        "model": model, "usage": usage, "content": [{"type": "text", "text": "답"}]}}) + "\n"
+
+
+def _kinds(st):
+    return [(b.get("kind"), b.get("text")) for b in st.get("plugin_badges", [])]
+
+
+async def _claude_pane_with_record(tmp):
+    """Claude 화면(모델·ctx 글 없음)이 뜬 패널 + 그 패널의 기록 파일."""
+    import json
+    from harness import server_only
+    fix = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "claude", "idle.txt")
+    raw = open(fix, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    record = os.path.join(tmp, "s1.jsonl")
+    with open(record, "w", encoding="utf-8", newline="") as fh:
+        fh.write(json.dumps({"type": "user", "message": {"content": "hi"}}) + "\n")
+        fh.write(_said("claude-fable-5-2", 181_309))
+    srv, task, sock = await server_only()
+    srv._xc_find_path = lambda pane, pid: record       # 프로세스 탐색 대신 이 파일
+    sess = srv.ensure_default_session(80, 24)
+    win = sess.active_window
+    p = win.active_pane
+    p.pty.write = lambda b: None
+    srv._ingest_slice(p, raw)
+    srv._scan_claude(sess, win)
+    assert p._claude, "fixture 가 Claude 화면으로 안 읽혔다"
+    assert not p._claude_model and not p._claude_usage, "이 화면은 모델·ctx 를 말하지 않아야 한다"
+    return srv, task, sock, sess, win, p, record
+
+
+async def test_a_claude_that_names_nothing_on_screen_gets_its_model_and_context_from_the_record():
+    import tempfile
+    from harness import teardown, wait_for
+    with tempfile.TemporaryDirectory() as tmp:
+        srv, task, sock, sess, win, p, record = await _claude_pane_with_record(tmp)
+        try:
+            def kinds():
+                srv._scan_claude(sess, win)
+                return _kinds(srv._status_msg(sess, full=True))
+            want = [("model", "fable-5.2"), ("ctx", "ctx:184k")]
+            assert await wait_for(lambda: kinds()[:2] == want), kinds()
+            st = srv._status_msg(sess, full=True)
+            assert (st["claude_model"], st["claude_usage"]) == ("fable-5.2", "ctx:184k"), st
+
+            # 화면은 그대로인데 기록이 자랐다 — 스캔이 «바뀌었다» 고 답해야 status 가 나간다.
+            with open(record, "a", encoding="utf-8", newline="") as fh:
+                fh.write(_said("claude-haiku-4-5-20251001", 40_488))
+            changed = []
+
+            def grew():
+                changed.append(srv._scan_claude(sess, win))
+                return getattr(p, "_xc_meta", None) == ("claude-haiku-4-5-20251001", 43_500)
+            assert await wait_for(grew, timeout=8.0), getattr(p, "_xc_meta", None)
+            changed.append(srv._scan_claude(sess, win))
+            assert any(changed), "기록이 자랐는데 스캔이 «안 바뀌었다» 고 했다 — status 가 안 나간다"
+            assert _kinds(srv._status_msg(sess, full=True))[:2] == [("model", "haiku-4.5"), ("ctx", "ctx:44k")]
+        finally:
+            await teardown(srv, task, sock)
+
+
+async def test_what_the_screen_says_wins_over_the_record():
+    import tempfile
+    from harness import teardown, wait_for
+    with tempfile.TemporaryDirectory() as tmp:
+        srv, task, sock, sess, win, p, _record = await _claude_pane_with_record(tmp)
+        try:
+            def meta():
+                srv._scan_claude(sess, win)
+                return getattr(p, "_xc_meta", None)
+            assert await wait_for(lambda: meta() is not None)
+            p._claude_model, p._claude_usage = "opus-5", "ctx:42%"
+            st = srv._status_msg(sess, full=True)
+            assert _kinds(st)[:2] == [("model", "opus-5"), ("ctx", "ctx:42%")], _kinds(st)
+            # 배지만 있는 값(`1M ctx`)은 정본이 안 그리던 글이다 — 그때는 기록의 수가 그려진다.
+            p._claude_usage = "1M ctx"
+            assert srv._usage_text(p) == "ctx:184k"
+            # Claude 가 아니게 된 패널은 기록이 남아 있어도 아무것도 안 그린다.
+            p._claude = None
+            st = srv._status_msg(sess, full=True)
+            assert st["claude_model"] is None and not _kinds(st), st
+        finally:
+            await teardown(srv, task, sock)

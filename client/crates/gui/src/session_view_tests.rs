@@ -4314,11 +4314,18 @@ fn the_notices_badge_sits_at_the_head_of_the_right_hand_group_like_the_canon() {
     let painted = painted_after_setup(vec![layout_one_pane()], &[], |v| {
         v.state.note_notice(String::from("무언가 알림"));
     });
+    // 배지는 편지 아이콘 + 개수다(pytmux-1109) — 낱말(`알림`·`Notices`)은 더 안 그린다.
+    let icon = SessionView::NOTICES_ICON;
+    let chip = format!("{icon} 1");
     let line = painted
         .iter()
-        .find(|l| l.contains("알림"))
-        .unwrap_or_else(|| panic!("알림 배지가 어느 줄에도 없다: {painted:?}"));
-    let notices_at = line.find("알림").expect("방금 찾은 글자가 사라졌다");
+        .find(|l| l.contains(&chip))
+        .unwrap_or_else(|| panic!("알림 배지(`{chip}`)가 어느 줄에도 없다: {painted:?}"));
+    assert!(
+        !painted.iter().any(|l| l.contains("알림 1") || l.contains("Notices 1")),
+        "알림 배지가 아직 낱말로 그려진다: {painted:?}"
+    );
+    let notices_at = line.find(icon).expect("방금 찾은 글자가 사라졌다");
     // `⇕`(터치 스크롤)는 정본에서도 **왼쪽**이라 그대로다 — 알림만 오른쪽으로 갔다.
     if let Some(touch_at) = line.find('⇕') {
         assert!(
@@ -21587,4 +21594,110 @@ fn set_opens_the_palette_with_the_option_list() {
             assert!((top..top + budget).contains(&pick), "{pick} 번째를 골랐는데 안 보인다");
         }
     }
+}
+
+// ── pytmux-1111 · 풀다운 메뉴의 안쪽 여백과 폭 ───────────────────────────────────
+//
+// 항목 글자가 상자 왼쪽 선에 붙어 있었고(약 8px) 폭이 248 고정이라 긴 항목이 잘렸다. 다섯 메뉴가
+// **같은 값**으로 들여 쓰고, 가장 긴 줄이 들어가는 폭을 갖는지 잰다. ⚠ 시험 폰트는 글자 폭이 0이라
+// 글자 **시작 자리**(origin_x)와 상자 폭(= 칸 수 어림)으로 잰다.
+
+/// (상자 왼쪽, 상자 폭, 글자들 [시작 x, 글]) — `menu` 번째 메뉴의 목록을 연 화면.
+fn dropdown_geometry(menu: usize, locale: &'static str) -> (f32, f32, Vec<(f32, String)>) {
+    let mut keys = vec![(Key::Function(10), Mods::NONE)];
+    keys.extend(std::iter::repeat((Key::Right, Mods::NONE)).take(menu));
+    keys.push((Key::Enter, Mods::NONE));
+    base::i18n::with_locale(locale, || {
+        painted_scene(vec![layout_one_pane()], &keys, |scene| {
+            let b = scene
+                .layers()
+                .flat_map(|layer| layer.rects.iter())
+                .find(|r| {
+                    matches!(r.background, warpui::elements::Fill::Solid(c) if c == theme::ELEV)
+                        && r.bounds.origin_y() == 26.
+                        && r.bounds.height() > 60.
+                })
+                .expect("풀다운 상자가 안 그려졌다")
+                .bounds;
+            let texts = scene
+                .painted_texts()
+                .filter(|t| t.bounds.origin_y() > 26. && b.contains_point(t.bounds.origin()))
+                .map(|t| (t.bounds.origin_x(), t.text.clone()))
+                .collect();
+            (b.origin_x(), b.width(), texts)
+        })
+    })
+}
+
+#[test]
+fn dropdown_item_text_is_inset_from_the_left_edge_in_all_five_menus() {
+    let min_inset = 24.; // 종전 약 8px · P4V 약 38px(물리) = 약 25 논리
+    for menu in 0..5 {
+        let (left, _, texts) = dropdown_geometry(menu, "ko");
+        assert!(texts.len() >= 3, "{menu}번 메뉴의 줄이 안 그려졌다: {texts:?}");
+        for (x, text) in &texts {
+            assert!(x - left >= min_inset, "{menu}번 메뉴 «{text}» 글자가 왼쪽 선에서 {}px 만 들어갔다", x - left);
+            assert!((x - texts[0].0).abs() < 0.5, "{menu}번 메뉴 «{text}» 글자 시작이 첫 줄과 다르다");
+        }
+    }
+}
+
+#[test]
+fn dropdown_is_wide_enough_for_its_longest_item_in_both_languages() {
+    for locale in ["ko", "en"] {
+        for menu in 0..5 {
+            let (_, width, texts) = dropdown_geometry(menu, locale);
+            for (_, text) in &texts {
+                let need = menu_box_width_for(menu_label_cells(text), 1.);
+                assert!(width + 0.5 >= need.min(MENU_MAX_W), "[{locale}] {menu}번 메뉴 «{text}» 가 잘린다: 폭 {width} < {need}");
+            }
+        }
+    }
+    // 종전 고정 폭(248)으로는 영어 Pane 메뉴의 긴 두 줄이 잘렸다.
+    let (_, width, _) = dropdown_geometry(0, "en");
+    assert!(width > MENU_MIN_W, "폭이 내용에 맞춰 안 늘었다: {width}");
+}
+
+#[test]
+fn clicking_the_left_padding_of_a_dropdown_row_runs_that_row() {
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    use warpui_core::event::{Event, ModifiersState};
+    use warpui_core::presenter::DispatchedActionKind;
+    warpui::App::test((), move |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        view.config.mouse = true;
+        for key in [Key::Function(10), Key::Enter] {
+            view.handle_key(key, Mods::NONE);
+        }
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut presenter = Presenter::new(window_id);
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(window_id).unwrap());
+        let invalidation = WindowInvalidation { updated, ..Default::default() };
+        app.update(move |ctx| {
+            presenter.invalidate(invalidation, ctx);
+            let scene = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+            let text = scene.painted_texts().find(|t| t.text == "패널 분할 │ (좌우)").unwrap().bounds;
+            // 글자보다 왼쪽(들여쓴 빈 자리)을 누른다.
+            let at = vec2f(text.origin_x() - MENU_TEXT_LEFT * 0.5, text.center().y());
+            for event in [
+                Event::LeftMouseDown { position: at, modifiers: ModifiersState::default(), click_count: 1, is_first_mouse: false },
+                Event::LeftMouseUp { position: at, modifiers: ModifiersState::default() },
+            ] {
+                let result = presenter.dispatch_event(event, ctx);
+                for action in &result.actions {
+                    if let DispatchedActionKind::Typed(action) = &action.kind {
+                        let action = action.as_ref().as_any().downcast_ref::<ViewAction>().unwrap();
+                        handle.update(ctx, |view, vc| view.handle_action(action, vc));
+                    }
+                }
+            }
+            handle.update(ctx, |view, _| {
+                assert_eq!(view.screens.top(), None, "들여쓴 빈 자리를 눌렀는데 줄이 안 눌렸다");
+            });
+        });
+    });
 }

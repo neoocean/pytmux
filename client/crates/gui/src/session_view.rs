@@ -10110,6 +10110,9 @@ impl SessionView {
     /// `badges` 안 위치로 색인을 짓는다 — 그래야 알림을 오른쪽에 그려도 그 색인이 안
     /// 움직이고, 아래 우측 구간·기능 배지의 색인과도 안 겹친다(`chrome_slot_end`
     /// 가 같은 산수를 쓴다).
+    /// 알림 배지의 편지 아이콘(pytmux-1109).
+    pub(crate) const NOTICES_ICON: &'static str = "\u{2709}";
+
     fn status_badge_chip(
         &self,
         badge: base::Badge,
@@ -10120,8 +10123,10 @@ impl SessionView {
         let mut text = badge.label().to_string();
         // 곁가지(개수·호스트 이름)는 뷰가 붙인다 — core 는 그 값을 모른다.
         match badge {
+            // 알림은 낱말 대신 **편지 아이콘 + 개수**로 그린다(pytmux-1109 · 사용자 요청
+            // 2026-12-26 — `Notices 1` → `✉ 1`). 허용 갈림 ⓑ(그림)이고 누르는 일은 그대로다.
             base::Badge::Notices => {
-                text.push_str(&format!(" {}", self.state.notices().len()))
+                text = format!("{} {}", Self::NOTICES_ICON, self.state.notices().len())
             }
             base::Badge::Host => {
                 if let Some(host) = self.state.active_remote_host() {
@@ -13770,19 +13775,34 @@ impl SessionView {
         use base::MenuRow;
         let selected = self.screens.menu_cursor();
         let toggles = self.menu_toggles();
-        let rows = self
-            .screens
-            .menu_rows()
+        let menu_rows = self.screens.menu_rows();
+        let box_width = self.menu_box_width(menu_rows.iter().filter_map(|entry| match entry {
+            MenuRow::Item(entry) => Some(match base::menu_toggle_mark(entry.key, &toggles) {
+                Some(mark) => format!("{}  {mark}", t(entry.label)),
+                None => t(entry.label).to_owned(),
+            }),
+            MenuRow::Feature(i) => {
+                self.screens.surface().menu_items.get(*i).map(|item| t(&item.label).to_owned())
+            }
+            _ => None,
+        }));
+        let rows = menu_rows
             .into_iter()
             .enumerate()
             .map(|(row, entry)| {
                 let label = match entry {
                     MenuRow::Separator => {
-                        return Container::new(
-                            Align::new(self.text("─".repeat(24), 11., palette::DIM)).left().finish(),
+                        // 상자 폭에 맞춘 실제 선 — 글자 `─` 를 고정 개수로 찍으면 폭이 바뀔 때 어긋난다.
+                        let line = ConstrainedBox::new(
+                            Container::new(Empty::new().finish())
+                                .with_background_color(theme::BORDER)
+                                .finish(),
                         )
-                        .with_uniform_padding(1.)
+                        .with_height(1.)
                         .finish();
+                        return Container::new(Align::new(line).finish())
+                            .with_horizontal_margin(self.scaled(MENU_TEXT_LEFT * 0.5))
+                            .finish();
                     }
                     MenuRow::Item(entry) => match base::menu_toggle_mark(entry.key, &toggles) {
                         Some(mark) => format!("{}  {mark}", t(entry.label)),
@@ -13799,8 +13819,8 @@ impl SessionView {
                     MenuRow::Group(_) => unreachable!("풀다운에는 실행 항목과 구분선만 있다"),
                 };
                 let id = bar_items + row;
-                let child = self.menu_box(
-                    Align::new(self.text(label, 13., palette::FG)).left().finish(),
+                let child = self.menu_item_box(
+                    Align::new(self.text(label, MENU_FONT, palette::FG)).left().finish(),
                     selected == Some(row),
                     self.panel_hovered(id),
                 );
@@ -13809,7 +13829,7 @@ impl SessionView {
             .collect();
         let list = MenuList {
             rows,
-            row_height: self.scaled(23.),
+            row_height: self.scaled(MENU_ROW_H),
             top: self.screens.list_top(),
             page_rows: self.menu_page_rows.clone(),
             visible: 0..0,
@@ -13818,33 +13838,63 @@ impl SessionView {
         };
         ConstrainedBox::new(
             Container::new(Clipped::new(list.finish()).finish())
-                .with_uniform_padding(4.)
+                .with_horizontal_padding(self.scaled(MENU_BOX_PAD_X))
+                .with_vertical_padding(self.scaled(MENU_BOX_PAD_Y))
                 .with_background_color(theme::ELEV)
                 .with_corner_radius(theme::PANEL_RADIUS)
                 .with_border(Border::all(1.).with_border_color(theme::BORDER))
                 .with_drop_shadow(theme::panel_shadow())
                 .finish(),
         )
-        .with_width(self.scaled(248.))
+        // 창보다 넓으면 부모 제약(창 폭)이 이긴다 — 상자는 창 안에 남는다.
+        .with_width(box_width)
         .finish()
+    }
+
+    /// 풀다운 상자의 바깥 폭 — 가장 긴 줄이 안 잘리는 값(최소·최대 안에서). 글자 폭은
+    /// 제 글꼴로 못 재므로(시험 폰트는 폭이 0) 칸 수 × 글자 폭 추정이다. 넉넉한 쪽으로 어림한다.
+    fn menu_box_width(&self, labels: impl Iterator<Item = String>) -> f32 {
+        let cells = labels.map(|l| menu_label_cells(&l)).fold(0f32, f32::max);
+        let want = menu_box_width_for(cells, self.config.font_scale);
+        want.clamp(self.scaled(MENU_MIN_W), self.scaled(MENU_MAX_W))
+    }
+
+    /// 풀다운 한 줄의 상자 — 글자는 왼쪽 선에서 [`MENU_TEXT_LEFT`] 만큼 들어가고, 고른·올린 강조는
+    /// 모서리가 둥글고 상자 가장자리에서 떨어진다. 막대 칸은 이것이 아니라 [`menu_box`] 를 쓴다.
+    fn menu_item_box(&self, label: Box<dyn Element>, selected: bool, hovered: bool) -> Box<dyn Element> {
+        let inner = Container::new(label)
+            .with_padding_left(self.scaled(MENU_TEXT_LEFT))
+            .with_padding_right(self.scaled(MENU_TEXT_RIGHT))
+            .with_corner_radius(theme::TAB_RADIUS);
+        let inner = if selected {
+            inner.with_background_color(palette::SELECTED_BG)
+        } else if hovered {
+            inner.with_background_color(theme::HOVER)
+        } else {
+            inner
+        };
+        Container::new(inner.finish()).with_vertical_margin(1.).finish()
     }
 
     /// F10 메뉴와 같은 줄 상자·클릭 표를 눌린 칸 옆에 띄운다.
     fn render_block_copy_menu(&self, menu: &BlockCopyMenu) -> Box<dyn Element> {
-        let width = self.scaled(172.);
+        let width = self.menu_box_width(BLOCK_COPY_ITEMS.iter().map(|(_, l)| t(l).to_owned()))
+            .max(self.scaled(172.));
         let mut column = Flex::column()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch);
         for (row, (_, label)) in BLOCK_COPY_ITEMS.iter().enumerate() {
-            let child = self.menu_box(
-                self.text(t(label), 13., palette::FG),
+            let child = self.menu_item_box(
+                Align::new(self.text(t(label), MENU_FONT, palette::FG)).left().finish(),
                 row == menu.selected,
                 self.panel_hovered(row),
             );
+            let child = ConstrainedBox::new(child).with_height(self.scaled(MENU_ROW_H)).finish();
             column = column.with_child(self.clickable_panel(row, base::PanelTarget::Row(row), child));
         }
         let panel = Container::new(PanelBox::new(column.finish(), width).finish())
-            .with_uniform_padding(4.)
+            .with_horizontal_padding(self.scaled(MENU_BOX_PAD_X))
+            .with_vertical_padding(self.scaled(MENU_BOX_PAD_Y))
             .with_background_color(theme::ELEV)
             .with_corner_radius(theme::PANEL_RADIUS)
             .with_border(Border::all(1.).with_border_color(theme::BORDER))
@@ -13856,7 +13906,9 @@ impl SessionView {
                 let left = cv.left + f32::from(x) * cw;
                 let row_top = cv.top + f32::from(y) * ch;
                 let max_left = (cv.win_w - width - 10.).max(0.);
-                let height = self.scaled(24.) * BLOCK_COPY_ITEMS.len() as f32 + 10.;
+                let height = self.scaled(MENU_ROW_H) * BLOCK_COPY_ITEMS.len() as f32
+                    + 2. * self.scaled(MENU_BOX_PAD_Y)
+                    + 2.;
                 let below = row_top + ch;
                 let top = if below + height <= cv.win_h { below } else { row_top - height };
                 Align::new(
@@ -17771,6 +17823,35 @@ fn real_server_starter(origin: &str) -> Result<(), String> {
 /// 기록판(소켓 없는 시험 링크)은 띄울 서버가 없다.
 fn detached_server_starter(_: &str) -> Result<(), String> {
     Err(t("서버를 시작할 수 없습니다").to_string())
+}
+
+// ── 풀다운 메뉴 여백(논리 px · `scaled` 로 배율을 탄다 · pytmux-1111) ──────────────────────
+// 다섯 메뉴와 블록 복사 메뉴가 **같은 값**을 쓴다. 글자는 상자 왼쪽 선에서
+// 1(선) + MENU_BOX_PAD_X + MENU_TEXT_LEFT 만큼 들어간다.
+const MENU_FONT: f32 = 13.;
+const MENU_ROW_H: f32 = 27.;
+const MENU_TEXT_LEFT: f32 = 20.;
+const MENU_TEXT_RIGHT: f32 = 16.;
+const MENU_BOX_PAD_X: f32 = 5.;
+const MENU_BOX_PAD_Y: f32 = 6.;
+const MENU_MIN_W: f32 = 248.;
+const MENU_MAX_W: f32 = 560.;
+
+/// 한 줄의 글자 칸 수(넓은 글자 둘 · 기호 1.5 · 나머지 하나) — 폭 어림용.
+fn menu_label_cells(s: &str) -> f32 {
+    s.chars()
+        .map(|c| match c as u32 {
+            0..=0x7e => 1.,
+            0x1100..=0x11ff | 0x2e80..=0xd7ff | 0xf900..=0xfaff | 0xff00..=0xff60 => 2.,
+            _ => 1.5,
+        })
+        .sum()
+}
+
+/// 글자 칸 수 → 상자 바깥 폭(px). 시험이 같은 식을 쓴다.
+fn menu_box_width_for(cells: f32, font_scale: f32) -> f32 {
+    let cell = 0.61 * MENU_FONT;
+    (2. + 2. * MENU_BOX_PAD_X + MENU_TEXT_LEFT + MENU_TEXT_RIGHT + cells * cell) * font_scale
 }
 
 const BLOCK_COPY_ITEMS: [(base::block::BlockCopy, &str); 3] = [

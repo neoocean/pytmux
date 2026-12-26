@@ -104,6 +104,8 @@ pub struct Anchor {
     pub prompts: Option<Arc<Vec<String>>>,
     /// 꼬리가 바뀌었을 때만 있다.
     pub tail: Option<String>,
+    /// 마지막 응답의 `(모델 id, 입력 토큰)`. 기록이 없거나 아직 응답이 없으면 `None`.
+    pub meta: Option<(String, u64)>,
 }
 
 pub struct TurnsDone {
@@ -349,6 +351,7 @@ impl Watched {
             path: self.file.as_ref().map(|f| f.path().to_owned()),
             prompts: self.sent.clone(),
             tail: text,
+            meta: self.file.as_ref().and_then(|f| f.meta().cloned()),
         }
     }
 }

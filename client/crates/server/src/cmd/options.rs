@@ -288,8 +288,9 @@ impl Options {
                 Some(v) => v.as_str().and_then(|s| pick(AUTOSWITCH_MODES, s)).unwrap_or("off"),
             },
             ime_autoswitch_mode: match po.get("ime_autoswitch_mode").and_then(Value::as_str) {
-                Some("on") => "on",
-                _ => "off",
+                // 저장된 값이 없으면 `on` 이다(pytmux-1110). 저장된 `off` 는 그대로 따른다.
+                Some("off") => "off",
+                _ => "on",
             },
             migrated: match opts.get(MIGRATED_KEY) {
                 Some(Value::Array(a)) => a.iter().map(py_str).collect(),
