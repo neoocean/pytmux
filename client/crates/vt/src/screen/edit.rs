@@ -62,6 +62,7 @@ impl Screen {
     }
 
     pub fn cursor_position(&mut self, line: u32, column: u32) {
+        self.undo_taller_repaint(line);
         self.repaint_left_top();
         let mut y = count(line) - 1;
         if let Some((top, bottom)) = self.margins
@@ -167,6 +168,7 @@ impl Screen {
         let Some(history) = &mut self.history else { return };
         if let Some(w) = &mut self.repaint {
             w.overflowed = std::mem::take(&mut w.painting);
+            w.lost = w.overflowed.then(|| self.rows[y].clone());
         }
         history.push(&self.rows[y], &self.styles, &self.clusters, self.decscnm);
     }
@@ -175,6 +177,31 @@ impl Screen {
 
     fn top_text(&self) -> String {
         self.row(0).map_or_else(String::new, |r| r.text(0, self.columns - 1))
+    }
+
+    /// 늘린 호스트가 칠한 화면이면 그 넘침을 되돌린다. 호스트는 우리보다 한 줄 크므로 칠하기가 맨
+    /// 아래에서 한 줄 넘치고, 곧이어 온 CUP 은 넘치기 **전** 의 줄을 말한다 — 그대로 두면 되돌린
+    /// 화면이 다시 올 때까지 글이 한 줄 위에 있고, 그동안 친 글이 프롬프트 아랫줄에 찍힌다
+    /// (pytmux-1104). 늘어난 줄이 빈 줄이고 커서가 우리 화면 안일 때만 한다 — 글을 안 버린다.
+    fn undo_taller_repaint(&mut self, line: u32) {
+        let bottom = self.lines - 1;
+        let Some(lost) = self.repaint.as_mut().and_then(|w| w.lost.take()) else { return };
+        if count(line) > self.lines || self.cursor.y != bottom || self.margins.is_some() {
+            return;
+        }
+        if !self.row(bottom).is_some_and(|r| r.text(0, self.columns - 1).trim().is_empty()) {
+            return;
+        }
+        self.rows.rotate_right(1);
+        self.rows[0] = lost;
+        if let Some(h) = &mut self.history {
+            h.pop_newest();
+        }
+        self.scrolled -= 1;
+        if let Some(w) = &mut self.repaint {
+            w.overflowed = false;
+        }
+        self.mark_all();
     }
 
     /// 커서를 옮긴 뒤. 홈으로 왔으면 다시 칠하기가 시작됐을 수 있다.

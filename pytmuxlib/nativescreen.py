@@ -2108,6 +2108,9 @@ class NativeScrollbackScreen(_NativeBase):
         # 예산(늘린 행 수)을 쓰고 시한은 안 쓰인 예산을 거두는 안전장치로만 둔다.
         self.history_hold_until = 0.0
         self.history_skip = 0
+        # 늘린 호스트가 홈부터 칠하는 중인가 · 그러다 딱 한 번 넘쳐 밀려난 맨 윗줄(pytmux-1104).
+        self._nudge_painting = False
+        self._nudge_lost = None
         super().__init__(columns, lines)
 
     def erase_in_display(self, how=0, *args, **kwargs) -> None:
@@ -2147,9 +2150,12 @@ class NativeScrollbackScreen(_NativeBase):
     #   이 그 일을 한다). 종전 SU 만 `top == 0` 일 때 담아 두 경로가 다른 답을 냈고,
     #   Claude classic 렌더러가 `ESC[2;16r`+`ESC[1S` 로 굴린 본문은 스크롤백에 안 남았다.
     def _collect(self, row) -> None:
+        painting, self._nudge_painting, self._nudge_lost = self._nudge_painting, False, None
         if self.history_skip:
             if time.monotonic() < self.history_hold_until:
                 self.history_skip -= 1
+                if painting:
+                    self._nudge_lost = row
                 return
             self.history_skip = 0       # 시한이 지났다 — 안 쓰인 예산은 버린다
         self.history.top.append(row)
@@ -2159,6 +2165,32 @@ class NativeScrollbackScreen(_NativeBase):
         if self.cursor.y == bottom:
             self._collect(self.buffer[top])
         super().index()
+
+    def cursor_position(self, line=None, column=None) -> None:
+        lost, self._nudge_lost = self._nudge_lost, None
+        if lost is not None:
+            self._undo_taller_repaint(lost, line or 1)
+        super().cursor_position(line, column)
+        self._nudge_painting = bool(
+            self.history_skip and self.margins is None and not (self.cursor.x or self.cursor.y))
+
+    def _undo_taller_repaint(self, lost, line) -> None:
+        """늘린 호스트가 칠한 화면의 넘침을 되돌린다(pytmux-1104 · Rust `undo_taller_repaint`).
+
+        호스트가 우리보다 한 줄 커서 칠하기가 맨 아래에서 한 줄 넘치고, 곧이어 온 CUP 은 넘치기
+        **전** 의 줄을 말한다. 그대로 두면 되돌린 화면이 다시 올 때까지 글이 한 줄 위에 있고, 그동안
+        친 글이 프롬프트 아랫줄에 찍힌다. 늘어난 줄이 비었고 커서가 우리 화면 안일 때만 한다."""
+        bottom = self.lines - 1
+        if line > self.lines or self.cursor.y != bottom or self.margins is not None:
+            return
+        if any(c.data not in (" ", "") for c in self.buffer[bottom].values()):
+            return
+        for y in range(bottom, 0, -1):
+            self.buffer[y] = self.buffer[y - 1]
+        self.buffer[0] = lost
+        self.scrolled -= 1
+        self.history_skip += 1      # 안 버렸다 — 다음에 넘칠 때 쓸 몫으로 돌려놓는다
+        self.dirty.update(range(self.lines))
 
     def _scroll_region_up(self, top, bottom) -> None:
         self._collect(self.buffer[top])

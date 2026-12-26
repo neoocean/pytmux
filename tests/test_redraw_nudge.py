@@ -135,6 +135,41 @@ def test_windows_nudge_holds_the_scrollback():
     assert len(p._main.history.top) == before + 1
 
 
+def test_typing_while_the_host_is_taller_stays_on_the_prompt_line():
+    """늘린 화면(H+1 행)만 온 때에도 줄이 제자리다(pytmux-1104). 되돌린 화면보다 친 글이 먼저
+    올 수 있고, 그 글은 커서 자리에서 바로 이어 쓴다(실 conhost 26300 의 바이트).
+    Rust `vt/tests/repaint_watch.rs` 와 같은 차례다."""
+    from pytmuxlib.model import Pane
+    from pytmuxlib.panetext import render_pane_lines
+
+    def frame(rows, cur=""):
+        return ("\x1b[?25l\x1b[H" + "\x1b[K\r\n".join(rows) + "\x1b[K" + cur
+                + "\x1b[?25h").encode()
+
+    def make(text):
+        p = Pane(1, -1, 20, 5)
+        p.feed(text)
+        with patched(pty_backend, IS_WINDOWS=True):
+            p.pty = _Pane(rows=5, cols=20).pty
+            _Srv(_Loop())._nudge_winsize(p)
+        return p
+
+    def lines(p):
+        top = ["".join(r[x].data for x in range(20)).rstrip() for r in p._main.history.top]
+        return top + [s.rstrip() for s in render_pane_lines(p)][:5]
+
+    p = make(b"a\r\nb\r\n>")
+    for _ in range(2):
+        p.feed(frame(["a", "b", ">", "", "", ""], "\x1b[3;2H"))
+        assert lines(p) == ["a", "b", ">", "", ""], lines(p)
+    p.feed(b"\x1b[?25lecho x\r\nx\x1b[5;1H>\x1b[?25h")
+    assert lines(p) == ["a", "b", ">echo x", "x", ">"], lines(p)
+    # 늘어난 줄에 글이 있으면 되돌리지 않는다.
+    p = make(b"a\r\nb\r\nc\r\nd\r\ne")
+    p.feed(frame(["a", "b", "c", "d", "e", "f"], "\x1b[3;2H"))
+    assert lines(p)[-5:] == ["b", "c", "d", "e", "f"], lines(p)
+
+
 async def test_real_conhost_keeps_the_buffer_in_place():
     """실 conhost E2E — 리사이즈에 반응하지 않는 자식(=앱이 다시 안 그리는 최악의 경우)을
     띄워 넛지 뒤 conhost 가 다시 칠한 화면을 읽는다(2026-10-15 실측의 회귀 가드).

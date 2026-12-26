@@ -65,6 +65,7 @@ impl CellText<'_> {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Row {
     pub(crate) cells: Vec<Cell>,
     /// 이 값부터 뒤는 전부 안 쓴 칸이다(앞쪽에도 안 쓴 칸이 있을 수 있다).

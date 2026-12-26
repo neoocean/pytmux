@@ -46,6 +46,35 @@ fn an_idle_repaint_leaves_no_copy() {
     }
 }
 
+/// 늘린 화면만 온 때에도 줄이 제자리다. 되돌린 화면은 나중에 오거나, 그 전에 친 글이 먼저 온다 — 그 글은
+/// 커서 자리에서 바로 이어 쓴다(실 conhost 26300 의 바이트 · pytmux-1104).
+#[test]
+fn typing_while_the_host_is_taller_stays_on_the_prompt_line() {
+    let mut p = pane();
+    p.feed(b"a\r\nb\r\n>");
+    for _ in 0..2 {
+        p.watch_repaint(100.0);
+        p.feed(&frame(&["a", "b", ">", "", "", ""], "\x1b[3;2H"));
+        assert_eq!(all(&p), ["a", "b", ">", "", ""]);
+    }
+    p.feed(b"\x1b[?25lecho x\r\nx\x1b[5;1H>\x1b[?25h");
+    assert_eq!(all(&p), ["a", "b", ">echo x", "x", ">"]);
+    p.feed(&frame(&["a", "b", ">echo x", "x", ">"], ""));
+    assert_eq!(all(&p), ["a", "b", ">echo x", "x", ">"]);
+}
+
+/// 늘어난 줄에 글이 있거나 커서가 거기 있으면 되돌리지 않는다 — 글을 버리지 않는다.
+#[test]
+fn a_taller_frame_with_text_on_its_last_row_is_kept() {
+    for (last, cursor) in [("f", "\x1b[3;2H"), ("", "\x1b[6;1H")] {
+        let mut p = pane();
+        p.feed(b"a\r\nb\r\nc\r\nd\r\ne");
+        p.watch_repaint(100.0);
+        p.feed(&frame(&["a", "b", "c", "d", "e", last], cursor));
+        assert_eq!(all(&p), ["a", "b", "c", "d", "e", last]);
+    }
+}
+
 /// 쏟아지는 중: 이미 밀려난 줄부터 다시 칠한다.
 #[test]
 fn a_repaint_in_the_middle_of_a_flood_keeps_one_of_each() {

@@ -103,6 +103,9 @@ struct RepaintWatch {
     painting: bool,
     /// 스크롤백의 마지막 줄은 칠하던 것이 넘쳐 밀려난 줄이다.
     overflowed: bool,
+    /// 이번에 칠하다 딱 한 번 넘쳤을 때의 맨 윗줄. 다음 커서 이동까지만 쥔다
+    /// ([`Screen::undo_taller_repaint`]).
+    lost: Option<Row>,
 }
 
 pub struct Screen {
@@ -402,7 +405,7 @@ impl Screen {
             Some(w) => w.until = until,
             None => {
                 self.repaint =
-                    Some(RepaintWatch { until, top: None, painting: false, overflowed: false });
+                    Some(RepaintWatch { until, top: None, painting: false, overflowed: false, lost: None });
             }
         }
     }
