@@ -257,9 +257,15 @@ fn poll_until(
         if now >= deadline && !(alive == Some(true) && now < hard) {
             return false;
         }
-        std::thread::sleep(delay.min(POLL_INTERVAL));
-        delay = delay.mul_f64(1.5);
+        std::thread::sleep(delay);
+        delay = next_delay(delay);
     }
+}
+
+/// 다음 폴링 간격. ⛔ 값 자체를 묶는다 — 자는 시간만 묶으면 백몇 번(약 2.5초) 만에 `Duration` 이
+/// 넘쳐 패닉한다(pytmux-1099).
+fn next_delay(delay: Duration) -> Duration {
+    delay.mul_f64(1.5).min(POLL_INTERVAL)
 }
 
 // ───────────────────────── 인증·예약 ─────────────────────────

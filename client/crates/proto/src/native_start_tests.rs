@@ -91,6 +91,16 @@ fn state_base_matches_the_endpoint_kinds() {
 // ───── 대기·예약 ─────
 
 #[test]
+fn the_polling_interval_stops_growing_however_long_the_wait_is() {
+    let mut delay = POLL_INITIAL;
+    for _ in 0..10_000 {
+        delay = next_delay(delay);
+        assert!(delay <= POLL_INTERVAL);
+    }
+    assert_eq!(delay, POLL_INTERVAL);
+}
+
+#[test]
 fn poll_until_gives_up_at_the_budget_without_a_child_and_waits_for_a_live_child() {
     let t = Instant::now();
     assert!(!poll_until(|| false, 5, None, None));
