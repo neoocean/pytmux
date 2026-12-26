@@ -7,9 +7,12 @@ POSIX 검증 / Windows 스킵."""
 import asyncio
 import os
 import shutil
+import socket
+import sys
 import tempfile
 
-from harness import wait_for   # 폴링 규약(고정 sleep 금지)
+from harness import patched, wait_for   # 폴링 규약(고정 sleep 금지)
+from run import skip
 from pytmuxlib import ptyhost, pty_backend
 from pytmuxlib.ptyhostclient import PtyHostClient
 
@@ -45,6 +48,34 @@ async def test_shutdown_op_terminates_host():
         for pid in list(host.panes):
             host._close_pane(pid)
         shutil.rmtree(d, ignore_errors=True)
+
+
+async def test_host_removes_only_its_own_socket_file():
+    """pytmux-1093 — 3.12 이하 asyncio 는 소켓 파일을 안 지운다. host 가 스스로 지우되 그
+    자리를 차지한 다른 소켓은 남긴다. 3.13+ 의 자동 정리는 꺼서 같은 조건으로 잰다."""
+    if pty_backend.IS_WINDOWS:
+        skip("유닉스 소켓 파일이 없다")
+    real = asyncio.start_unix_server
+
+    async def no_auto_cleanup(*args, **kw):
+        if sys.version_info >= (3, 13):
+            kw["cleanup_socket"] = False
+        return await real(*args, **kw)
+
+    for replaced in (False, True):
+        with patched(ptyhost.asyncio, start_unix_server=no_auto_cleanup):
+            host, htask, endpoint, d = await _inproc_host()
+        try:
+            if replaced:
+                os.rename(endpoint, endpoint + ".old")   # inode 재사용을 막는다
+                with socket.socket(socket.AF_UNIX) as other:
+                    other.bind(endpoint)
+            host._stop.set()
+            await asyncio.wait_for(htask, 5.0)
+            assert os.path.exists(endpoint) is replaced
+        finally:
+            htask.cancel()
+            shutil.rmtree(d, ignore_errors=True)
 
 
 async def test_on_lost_fires_on_disconnect():

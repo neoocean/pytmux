@@ -7,10 +7,12 @@ OS 별 분기(데몬화/소켓)는 직접 알지 않고 추상층만 부른다(d
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ipaddress
 import json
 import os
 import re
+import stat
 import sys
 import time
 
@@ -1103,6 +1105,15 @@ def _cold_restart_file_present(path: str) -> bool:
     return True
 
 
+def _socket_inode(path: str) -> int | None:
+    """path 가 유닉스 소켓이면 그 inode, 아니면(없음·포트 파일) None."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    return info.st_ino if stat.S_ISSOCK(info.st_mode) else None
+
+
 def restart_cold(endpoint: str, *, timeout: float = 30.0,
                  expected_token: str | None = None,
                  expected_orphan_token: str | None = None) -> tuple[bool, str]:
@@ -1199,6 +1210,7 @@ def restart_cold(endpoint: str, *, timeout: float = 30.0,
                     return False, stop_failed
 
             host_shutdown_sent = False
+            host_socket = _socket_inode(host_address) if host_pid is not None else None
             while time.monotonic() < deadline:
                 if (ipc.read_server_pid(endpoint) not in (None, server_pid)
                         or ipc.read_token(endpoint) not in (None, token)
@@ -1206,6 +1218,12 @@ def restart_cold(endpoint: str, *, timeout: float = 30.0,
                         or ptyhostmgr._read_host_token(endpoint) not in (None, host_token)):
                     return False, stop_failed
                 if server_exited() and not ipc.probe(endpoint):
+                    # 파이썬 3.12 이하의 옛 pty-host 는 소켓 파일을 남기고 끝난다(pytmux-1093).
+                    # 죽은 것을 확인한 그 host 의 소켓일 때만 치운다.
+                    if (host_socket is not None and host_exited()
+                            and _socket_inode(host_address) == host_socket):
+                        with contextlib.suppress(FileNotFoundError):
+                            os.unlink(host_address)
                     if (host_exited()
                             and not any(map(_cold_restart_file_present, host_files + server_files))):
                         if time.monotonic() >= deadline:

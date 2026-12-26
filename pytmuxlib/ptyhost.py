@@ -125,6 +125,7 @@ class PtyHost:
         self._idle_since: float | None = None
         self._watchdog: asyncio.Task | None = None
         self._published_pid: int | None = None             # pidfile 에 게시한 pid
+        self._sock_ino: int | None = None                  # 내가 바인드한 unix 소켓
         # 셸이 스스로 끝나 `exit` 를 보내고 거둔 패널(pytmux-727 갈래 2): pane -> (pty, 기한).
         # 서버가 그 exit 를 처리하기 **전에** close-tab 을 정했으면 `signal tree` 가 이미 없는
         # 패널로 온다 — 그때 «이미 없음(ok=None)» 으로 답하면 서버가 알림 없이 넘어가고
@@ -820,6 +821,8 @@ class PtyHost:
                 self._handle_conn, path=kind[1])
             with contextlib.suppress(OSError):   # 메인 서버와 동형: 소켓 0600 으로 좁힘
                 os.chmod(kind[1], 0o600)
+            with contextlib.suppress(OSError):
+                self._sock_ino = os.stat(kind[1]).st_ino
         else:
             self._server = await asyncio.start_server(
                 self._handle_conn, host=kind[1], port=kind[2])
@@ -892,6 +895,12 @@ class PtyHost:
             # 콜드 스타트를 늦춘다. best-effort(os._exit 크래시 종료는 못 지움 —
             # 그 경우는 ensure_connected 폴링이 흡수).
             self._cleanup_published(portfile, tokenfile, pidfile)
+            # unix 소켓 파일도 내 것이면 지운다(pytmux-1093). asyncio 는 3.13 부터만 스스로
+            # 지운다 — 3.12 이하에서는 남아서 콜드 재시작이 «아직 안 끝났다» 로 시간 초과했다.
+            if kind[0] == "unix" and self._sock_ino is not None:
+                with contextlib.suppress(OSError):
+                    if os.stat(kind[1]).st_ino == self._sock_ino:
+                        os.unlink(kind[1])
 
     def _cleanup_published(self, portfile: str | None,
                            tokenfile: str | None,

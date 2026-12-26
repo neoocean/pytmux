@@ -16,6 +16,7 @@ import harness
 from pytmuxlib import client, clientutil, i18n, ipc, launcher, proc, ptyhost, ptyhostmgr
 from pytmuxlib import protocol, ptyhostproto as host_proto
 from pytmuxlib.clientscreens import ConfirmScreen
+from run import skip
 
 
 ENDPOINT = "tcp:cold-test@127.0.0.1:0"
@@ -642,6 +643,40 @@ async def test_cold_restart_replaces_real_server_host_and_pane():
         assert new_token and new_token != old_token
         assert ptyhostmgr._read_host_token(ENDPOINT) not in (None, old_host_token)
         await asyncio.wait_for(attach_one_pane(new_token), 25)
+
+
+async def test_cold_restart_clears_the_socket_an_old_host_left_behind():
+    """pytmux-1093 — 이미 떠 있던 옛 판 pty-host(파이썬 3.12 이하)는 소켓 파일을 남기고 끝난다.
+    host 가 끝난 순간 같은 inode 를 되살려 그 상태를 만든다."""
+    if sys.platform == "win32":
+        skip("유닉스 소켓 파일이 없다")
+    real_watch = proc.watch_process_exit
+    left = []
+
+    @contextmanager
+    def watch(pid):
+        with real_watch(pid) as exited:
+            def probe():
+                done = exited()
+                if done and pid == old_host and not left:
+                    left.append(pid)
+                    if not os.path.lexists(sock):
+                        os.link(side, sock)
+                return done
+            yield probe
+
+    with _server_children("1"):
+        assert await asyncio.to_thread(launcher.run_start_server, ENDPOINT, quiet=True) == 0
+        old, old_host = ipc.read_server_pid(ENDPOINT), ptyhostmgr.read_host_pid(ENDPOINT)
+        sock = ptyhostmgr.listen_endpoint(ENDPOINT)
+        side = sock + ".side"
+        os.link(sock, side)
+        with harness.patched(proc, watch_process_exit=watch):
+            ok, message = await asyncio.to_thread(
+                launcher.restart_cold, ENDPOINT, expected_token=ipc.read_token(ENDPOINT))
+        assert left, "옛 host 가 끝나는 것을 못 봤다"
+        assert ok, message
+        assert ipc.read_server_pid(ENDPOINT) not in (None, old)
 
 
 async def test_cold_restart_from_another_process_while_the_parent_never_reaps():
