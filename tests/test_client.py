@@ -4746,8 +4746,13 @@ async def test_infoscreen_down_jumps_over_divider():
         scr = app.screen_stack[-1]
         assert scr.__class__.__name__ == "InfoScreen"
         lv = scr.query_one(ListView)
-        texts = [" ".join(str(l.render()) for l in it.query(Label))
-                 for it in lv.children]
+
+        def read():
+            return [" ".join(str(l.render()) for l in it.query(Label))
+                    for it in lv.children]
+        # 줄(ListItem)이 떠도 그 안의 Label 은 아직일 수 있다 — 글이 다 뜬 뒤에 읽는다.
+        await wait_until(pilot, lambda: len(read()) == 4 and all(read()))
+        texts = read()
         assert any("─" in t for t in texts), ("구분선 표시", texts)
         ridx = next(i for i, t in enumerate(texts) if "[r]" in t)
         p2idx = next(i for i, t in enumerate(texts) if "p2" in t)
